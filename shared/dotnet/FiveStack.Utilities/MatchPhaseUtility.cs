@@ -44,6 +44,15 @@ public static class MatchPhaseUtility
             || nextPhase == eMatchPhase.InPlay;
     }
 
+    // CS2 fires the win panel, which sends the last round and ends the map, about
+    // 3s after game over, and the plugin then waits tv_delay and changes the map
+    // itself. CS2's own restart has to stay behind all of that, or the map
+    // restarts into warmup with its last round never sent.
+    public static int MatchRestartDelay(int tvDelay, bool onGameNode)
+    {
+        return System.Math.Max(tvDelay, 0) + (onGameNode ? 30 : 300);
+    }
+
     // The wait for the broadcast is a timer in the process that ended the map,
     // so a server that starts into that wait has nothing to finish the map.
     public static bool StartsIntoTvWait(eMapStatus known, eMapStatus reported)
