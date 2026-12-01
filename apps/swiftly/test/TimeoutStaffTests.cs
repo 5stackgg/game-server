@@ -152,7 +152,6 @@ public class TimeoutStaffTests
         Assert.Equal($"timeout.not_allowed.resume.{who}", TimeoutUtility.ResumeRefusal(setting));
     }
 
-    // A spectator's .tac used to spend CT's timeout.
     [Fact]
     public void Nobody_Off_The_Two_Sides_Can_Call_A_Tactical_Timeout()
     {
