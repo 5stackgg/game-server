@@ -196,7 +196,7 @@ public class BreakWiringTests
     public void Only_Connected_Staff_Force_A_Break()
     {
         Assert.Matches(
-            @"BreakUtility\.OverridesResume\(\s*IsBreak\(\),\s*IsHeld\(\),\s*ConnectedRole\(player, matchData\),\s*LineupRole\(player, matchData\),\s*InMatch\(player, matchData\),\s*readyCommand\s*\)",
+            @"BreakUtility\.OverridesResume\(\s*_breakPause,\s*_breakHeld,\s*ConnectedRole\(player, matchData\),\s*LineupRole\(player, matchData\),\s*InMatch\(player, matchData\),\s*readyCommand\s*\)",
             Timeouts("public void RequestResume(")
         );
         Assert.Contains(
