@@ -662,6 +662,69 @@ public class ReloadPauseTests : IDisposable
         Assert.Equal(2, _server.Pending.Count);
     }
 
+    private void PassRestoreVote()
+    {
+        _server.Backups.RequestRestoreBackupRound(3, _server.Player(FakeServer.Player1));
+        _server.Tick();
+        _server.Backups.restoreRoundVote!.CastVote(_server.Player(FakeServer.Player3), true);
+        _server.Tick();
+    }
+
+    // The api has undone the rounds by then, and Live would play on over them. A roster
+    // pause it took over would too, once its player is back.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ePauseReason.Roster)]
+    public void A_Passed_Restore_Vote_Survives_A_Reload(ePauseReason? over)
+    {
+        _server = new FakeServer();
+        _server.Map.pause_reason = null;
+
+        if (over != null)
+        {
+            _server.Match.PauseMatch(over.Value);
+        }
+
+        PassRestoreVote();
+
+        ReloadFromWhatWasSent(5);
+
+        AssertPaused(ePauseReason.Restore);
+
+        _server.Surrender.ResumeIfRosterWhole();
+        _server.Tick();
+
+        AssertPaused(ePauseReason.Restore);
+
+        Resume(FakeServer.Player1);
+
+        AssertPlaying();
+    }
+
+    [Fact]
+    public void Offline_A_Passed_Restore_Vote_Is_Kept()
+    {
+        _server = new FakeServer();
+        _server.Offline();
+
+        PassRestoreVote();
+
+        Assert.Equal("Paused", _server.Map.status);
+        Assert.Equal("Restore", _server.Map.pause_reason);
+        Assert.True(
+            SpinWait.SpinUntil(
+                () =>
+                {
+                    _server.Tick();
+                    return _server.Commands.Any(command =>
+                        command.StartsWith("mp_backup_restore_load_file")
+                    );
+                },
+                TimeSpan.FromSeconds(10)
+            )
+        );
+    }
+
     [Fact]
     public void Offline_The_Reason_Is_Kept_With_The_Status()
     {

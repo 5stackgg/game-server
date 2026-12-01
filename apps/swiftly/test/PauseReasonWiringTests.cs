@@ -49,6 +49,7 @@ public class PauseReasonWiringTests
     [InlineData("FiveStack.Events", "RoundStart.cs", "public HookResult OnRoundStart(", "Roster")]
     [InlineData("FiveStack.Services", "CameraSystem.cs", "private void OnCamerasLost(", "Camera")]
     [InlineData("FiveStack.Services", "GameBackUpRounds.cs", "public void RestoreRound(", "Restore")]
+    [InlineData("FiveStack.Services", "GameBackUpRounds.cs", "public void RequestRestoreBackupRound(", "Restore")]
     [InlineData("FiveStack.Services", "TimeoutSystem.cs", "private void PauseTechMatch(", "Tech")]
     [InlineData("FiveStack.Services", "TimeoutSystem.cs", "private bool ArmBreak(", "Break")]
     public void Every_Pause_Says_Why(string folder, string file, string signature, string reason)
@@ -143,11 +144,7 @@ public class PauseReasonWiringTests
             "public void EndVotePause(bool pausedAlready)"
         );
 
-        Assert.Matches(
-            @"bool pausedAlready =\s*match\.IsPaused\(\) \|\| \(match\.IsHeldForResume\(\) && _restore\.PassedVote != false\);",
-            request
-        );
-        Before(request, "bool pausedAlready =", "mp_pause_match");
+        Before(request, "bool pausedAlready = match.IsHeldForResume();", "mp_pause_match");
         Before(declined, "if (recovering", "EndVotePause(pausedAlready);");
         Assert.DoesNotContain("ResumeMatch(", request);
         Assert.DoesNotContain("ResumeMatch(", end);
