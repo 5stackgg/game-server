@@ -122,12 +122,11 @@ public class BreakWiringTests
     {
         string resume = Timeouts("public void RequestResume(");
 
-        Assert.Contains("BreakUtility.WhoReadies(", resume);
+        Assert.Contains("BreakUtility.OverridesResume(", resume);
         Before(resume, "if (overrides)", "ReadyForBreak(match, matchData, player);");
         Before(resume, "ReadyForBreak(match, matchData, player);", "if (!CanPause(player))");
         Assert.Contains("&& !overrides\n            && _cameraSystem.IsBlocking()", resume);
         Assert.Contains("!overrides && IsATeamEmpty()", resume);
-        Assert.DoesNotContain("IsAdminOrOrganizer(player, matchData))", resume);
     }
 
     [Fact]
@@ -148,11 +147,22 @@ public class BreakWiringTests
     public void Ready_Readies_The_Team_During_A_Break()
     {
         string ready = Method(Code("FiveStack.Commands", "Ready.cs"), "public void OnReady(");
+        string answer = Timeouts("public bool AnswerReady(");
 
-        Before(ready, "timeoutSystem.IsBreak()", "ToggleWarmupReady(");
-        Assert.Contains("RequestResume(player, readyCommand: true);", ready);
+        Assert.Matches(
+            @"if \(player != null && match != null && match\.timeoutSystem\.AnswerReady\(player\)\)\s*\{\s*return;\s*\}\s*ToggleWarmupReady\(",
+            ready
+        );
+        Assert.Matches(
+            @"BreakUtility\.ReadyCommand\(\s*_breakPause,\s*_breakHeld,\s*_matchService\.GetCurrentMatch\(\)\?\.IsPaused\(\) == true\s*\)",
+            answer
+        );
+        Assert.Matches(
+            @"case eReadyCommand\.Break:\s*RequestResume\(player, readyCommand: true\);\s*return true;",
+            answer
+        );
         Assert.DoesNotContain(
-            "IsBreak()",
+            "AnswerReady(",
             Method(Code("FiveStack.Commands", "Ready.cs"), "public void OnUnready(")
         );
     }
@@ -185,7 +195,10 @@ public class BreakWiringTests
     [Fact]
     public void Only_Connected_Staff_Force_A_Break()
     {
-        Assert.Contains("IsBreakStaff(player, matchData)", Timeouts("public void RequestResume("));
+        Assert.Matches(
+            @"BreakUtility\.OverridesResume\(\s*IsBreak\(\),\s*IsHeld\(\),\s*ConnectedRole\(player, matchData\),\s*LineupRole\(player, matchData\),\s*InMatch\(player, matchData\),\s*readyCommand\s*\)",
+            Timeouts("public void RequestResume(")
+        );
         Assert.Contains(
             "TimeoutUtility.IsStaff(ConnectedRole(player, matchData), null)",
             Timeouts("private static bool IsBreakStaff(")
@@ -196,14 +209,15 @@ public class BreakWiringTests
     [Fact]
     public void A_Held_Break_Says_An_Admin_Holds_It()
     {
-        string ready = Method(Code("FiveStack.Commands", "Ready.cs"), "public void OnReady(");
         string hint = Timeouts("BreakHint()\n");
 
-        Before(ready, "timeoutSystem.IsHeld()", "ToggleWarmupReady(");
-        Assert.Contains("timeoutSystem.TellHeld(player);", ready);
+        Assert.Matches(
+            @"case eReadyCommand\.Held:\s*TellHeld\(player\);\s*return true;",
+            Timeouts("public bool AnswerReady(")
+        );
         Before(hint, "if (_breakHeld)", "if (!_breakPause");
         Assert.Contains("\"break.held\"", hint);
-        Assert.Contains("\"break.held\"", Timeouts("public void TellHeld("));
+        Assert.Contains("\"break.held\"", Timeouts("private void TellHeld("));
     }
 
     [Fact]
@@ -334,7 +348,7 @@ public class BreakWiringTests
     {
         Before(
             Timeouts("public void CallTacTimeout("),
-            "if (_breakPause || _breakHeld)",
+            "_breakPause || _breakHeld",
             "TimeoutUtility.TacticalTimeoutRefusal("
         );
     }

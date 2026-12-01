@@ -216,6 +216,11 @@ public class TimeoutSystem
 
     private void CannotPauseMessage(CCSPlayerController? player, string refusalKey)
     {
+        if (player == null)
+        {
+            return;
+        }
+
         _gameServer.Message(
             HudDestination.Chat,
             _gameServer.Localize(player, refusalKey, ChatColors.Red),
@@ -233,24 +238,24 @@ public class TimeoutSystem
             return;
         }
 
-        bool overrides = player != null && IsAdminOrOrganizer(player, matchData);
+        bool overrides =
+            player != null
+            && BreakUtility.OverridesResume(
+                IsBreak(),
+                IsHeld(),
+                ConnectedRole(player, matchData),
+                LineupRole(player, matchData),
+                InMatch(player, matchData),
+                readyCommand
+            );
 
-        if (player != null && IsBreak())
-        {
-            overrides =
-                BreakUtility.WhoReadies(
-                    IsBreakStaff(player, matchData),
-                    InMatch(player, matchData),
-                    readyCommand
-                ) == eBreakReady.Force;
-        }
-
-        bool somethingToResume = TimeoutUtility.HasPauseToResume(
-            match.GetCurrentMapStatus(),
-            MatchUtility.Rules()?.MatchWaitingForResume == true
-        );
-
-        if (player != null && !somethingToResume)
+        if (
+            player != null
+            && !TimeoutUtility.HasPauseToResume(
+                match.GetCurrentMapStatus(),
+                MatchUtility.Rules()?.MatchWaitingForResume == true
+            )
+        )
         {
             if (!IsTimeoutActive())
             {
@@ -469,7 +474,29 @@ public class TimeoutSystem
         return _breakHeld && _matchService.GetCurrentMatch()?.IsPaused() == true;
     }
 
-    public void TellHeld(CCSPlayerController player)
+    // False when .r is not about a break.
+    public bool AnswerReady(CCSPlayerController player)
+    {
+        switch (
+            BreakUtility.ReadyCommand(
+                _breakPause,
+                _breakHeld,
+                _matchService.GetCurrentMatch()?.IsPaused() == true
+            )
+        )
+        {
+            case eReadyCommand.Break:
+                RequestResume(player, readyCommand: true);
+                return true;
+            case eReadyCommand.Held:
+                TellHeld(player);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void TellHeld(CCSPlayerController player)
     {
         _gameServer.Message(HudDestination.Chat, _gameServer.Localize(player, "break.held"), player);
     }
@@ -1273,16 +1300,14 @@ public class TimeoutSystem
             return;
         }
 
-        // CS2 drops its pause when a tactical timeout ends, which would start the round mid-break.
-        if (_breakPause || _breakHeld)
-        {
-            SendAlreadyPausedMessage(player);
-            return;
-        }
+        string? blocked = TimeoutUtility.TacticalTimeoutBlocked(
+            IsTimeoutActive(),
+            _breakPause || _breakHeld
+        );
 
-        if (IsTimeoutActive())
+        if (blocked != null)
         {
-            SendTimeoutAlreadyActiveMessage(player);
+            CannotPauseMessage(player, blocked);
             return;
         }
 
@@ -1396,14 +1421,6 @@ public class TimeoutSystem
         );
 
         return timeoutSetting;
-    }
-
-    private bool IsAdminOrOrganizer(CCSPlayerController player, MatchData matchData)
-    {
-        return TimeoutUtility.IsStaff(
-            ConnectedRole(player, matchData),
-            LineupRole(player, matchData)
-        );
     }
 
     private static ePlayerRoles? ConnectedRole(CCSPlayerController player, MatchData? matchData)

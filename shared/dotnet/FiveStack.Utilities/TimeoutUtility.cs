@@ -83,6 +83,18 @@ namespace FiveStack.Utilities
             return null;
         }
 
+        // null lets the call through. CS2 drops its pause when a tactical timeout
+        // ends, which would start the round mid-break.
+        public static string? TacticalTimeoutBlocked(bool timeoutActive, bool onBreak)
+        {
+            if (onBreak)
+            {
+                return "timeout.already_paused";
+            }
+
+            return timeoutActive ? "timeout.already_active" : null;
+        }
+
         public static string ResumeRefusal(eTimeoutSettings setting)
         {
             switch (setting)

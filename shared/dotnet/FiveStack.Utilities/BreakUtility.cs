@@ -74,6 +74,40 @@ public static class BreakUtility
         return staff && !readyCommand ? eBreakReady.Force : eBreakReady.Refused;
     }
 
+    // A lineup player's own staff role does not end the other team's break.
+    public static bool OverridesResume(
+        bool onBreak,
+        bool held,
+        ePlayerRoles? connectedRole,
+        ePlayerRoles? lineupRole,
+        bool inMatch,
+        bool readyCommand
+    )
+    {
+        if (onBreak)
+        {
+            return WhoReadies(TimeoutUtility.IsStaff(connectedRole, null), inMatch, readyCommand)
+                == eBreakReady.Force;
+        }
+
+        return TimeoutUtility.IsStaff(connectedRole, lineupRole);
+    }
+
+    public static eReadyCommand ReadyCommand(bool onBreak, bool held, bool paused)
+    {
+        if (!paused)
+        {
+            return eReadyCommand.Warmup;
+        }
+
+        if (onBreak)
+        {
+            return eReadyCommand.Break;
+        }
+
+        return held ? eReadyCommand.Held : eReadyCommand.Warmup;
+    }
+
     public static Guid? LineupOf(MatchData matchData, string steamId)
     {
         if (string.IsNullOrEmpty(steamId))
