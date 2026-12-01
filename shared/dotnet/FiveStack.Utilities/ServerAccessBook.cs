@@ -128,6 +128,15 @@ public class ServerAccessBook
     {
         lock (_lock)
         {
+            int visits = _visits.GetValueOrDefault(steamId);
+
+            if (visits > 1)
+            {
+                _visits[steamId] = visits - 1;
+                return;
+            }
+
+            _visits.Remove(steamId);
             _denied.Remove(steamId);
         }
     }

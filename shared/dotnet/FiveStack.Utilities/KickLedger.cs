@@ -14,14 +14,14 @@ public class KickLedger
     // its kick arms the refusal of a rejoin at the door.
     public static eEnforceStep Step(bool awaiting, eSanctionChange changes, bool denied)
     {
-        if (denied)
-        {
-            return eEnforceStep.Refuse;
-        }
-
         if (!awaiting && changes.HasFlag(eSanctionChange.Banned))
         {
             return eEnforceStep.KickBanned;
+        }
+
+        if (denied)
+        {
+            return eEnforceStep.Refuse;
         }
 
         return awaiting ? eEnforceStep.Await : eEnforceStep.Apply;
@@ -31,26 +31,26 @@ public class KickLedger
     // wait, then kicked.
     public eAccessRefusal Refused(ulong steamId, DateTimeOffset now, TimeSpan wait)
     {
-        if (_refusing.TryGetValue(steamId, out DateTimeOffset due))
-        {
-            if (now < due)
-            {
-                return eAccessRefusal.Hold;
-            }
-
-            _refusing.Remove(steamId);
-
-            return eAccessRefusal.Kick;
-        }
-
-        if (!_kicked.Add(steamId))
+        if (_kicked.Contains(steamId))
         {
             return eAccessRefusal.Done;
         }
 
-        _refusing[steamId] = now + wait;
+        if (!_refusing.TryGetValue(steamId, out DateTimeOffset due))
+        {
+            _refusing[steamId] = now + wait;
+            return eAccessRefusal.Warn;
+        }
 
-        return eAccessRefusal.Warn;
+        if (now < due)
+        {
+            return eAccessRefusal.Hold;
+        }
+
+        _refusing.Remove(steamId);
+        _kicked.Add(steamId);
+
+        return eAccessRefusal.Kick;
     }
 
     public void NotRefused(ulong steamId)
