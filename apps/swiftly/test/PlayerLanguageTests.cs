@@ -776,7 +776,8 @@ public class PlayerLanguageTests
     {
         string timeout = Compact(Path.Combine("FiveStack.Services", "TimeoutSystem.cs"));
 
-        Assert.Equal(2, Regex.Matches(timeout, @"CannotPauseMessage\(player,").Count);
+        Assert.Equal(3, Regex.Matches(timeout, @"CannotPauseMessage\(player,").Count);
+        Assert.Contains("CannotPauseMessage(player,blocked)", timeout);
         Assert.Contains(
             "CannotPauseMessage(player,TimeoutUtility.ResumeRefusal(GetTechnicalPauseSetting()))",
             timeout
