@@ -54,15 +54,4 @@ public partial class FiveStackPlugin
 
         match?.UpdateMapStatus(status);
     }
-
-    [Command(OvertimeMoney.ReapplyCommand, registerRaw: true, permission: "")]
-    public void OnOvertimeMoney(ICommandContext context)
-    {
-        if (context.IsSentByPlayer)
-        {
-            return;
-        }
-
-        _matchService.GetCurrentMatch()?.ApplyOvertimeMoney(_gameServer.GetTotalRoundsPlayed());
-    }
 }

@@ -916,8 +916,6 @@ public class GameBackUpRounds
                     }
                 );
 
-                // The restored cash is capped by mp_maxmoney as it loads.
-                _matchService.GetCurrentMatch()?.ApplyOvertimeMoney(round);
                 _gameServer.SendCommands(
                     [$"mp_backup_restore_load_file {backupRoundFileName}"]
                 );
