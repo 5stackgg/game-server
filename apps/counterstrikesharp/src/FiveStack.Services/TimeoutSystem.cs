@@ -171,47 +171,38 @@ public class TimeoutSystem
         );
     }
 
-    private bool CanCallTacticalTimeout(CCSPlayerController? player)
+    // Coaches watch from spectators, so a coach's side is their lineup's.
+    private CsTeam TimeoutSide(CCSPlayerController player)
     {
-        if (player == null)
+        if (player.Team == CsTeam.Terrorist || player.Team == CsTeam.CounterTerrorist)
         {
-            return true;
+            return player.Team;
         }
 
-        bool isCoach = _coachSystem.IsCoach(player, player.Team);
-        bool isCaptain = _captainSystem.IsCaptain(player, player.Team);
+        MatchManager? match = _matchService.GetCurrentMatch();
+        MatchData? matchData = match?.GetMatchData();
+        MatchMap? currentMap = match?.GetCurrentMap();
 
-        switch (GetTacticalTimeoutSetting())
+        if (matchData == null || currentMap == null || !_coachSystem.IsCoach(player, player.Team))
         {
-            case eTimeoutSettings.Coach:
-                if (!isCoach)
-                {
-                    return false;
-                }
-                break;
-            case eTimeoutSettings.CoachAndCaptains:
-                if (!isCoach && !isCaptain)
-                {
-                    return false;
-                }
-                break;
-            case eTimeoutSettings.Admin:
-                return false;
+            return CsTeam.None;
         }
 
-        return true;
+        return TeamUtility.GetLineupSide(
+            matchData,
+            currentMap,
+            player.SteamID.ToString() == matchData.lineup_1.coach_steam_id
+                ? matchData.lineup_1_id
+                : matchData.lineup_2_id,
+            _gameServer.GetTotalRoundsPlayed()
+        );
     }
 
-    private void CannotPauseMessage(CCSPlayerController? player, string refusedKey)
+    private void CannotPauseMessage(CCSPlayerController? player, string refusalKey)
     {
         _gameServer.Message(
             HudDestination.Chat,
-            _gameServer.Localize(
-                player,
-                "timeout.not_allowed",
-                ChatColors.Red,
-                _gameServer.Localize(player, refusedKey)
-            ),
+            _gameServer.Localize(player, refusalKey, ChatColors.Red),
             player
         );
     }
@@ -294,11 +285,16 @@ public class TimeoutSystem
 
                 if (!CanPause(player))
                 {
-                    CannotPauseMessage(player, "timeout.not_allowed.resume");
+                    CannotPauseMessage(
+                        player,
+                        TimeoutUtility.ResumeRefusal(GetTechnicalPauseSetting())
+                    );
                     return;
                 }
 
-                if (!_teamsPendingResume.Contains(player.Team))
+                CsTeam side = TimeoutSide(player);
+
+                if (!_teamsPendingResume.Contains(side))
                 {
                     _gameServer.Message(
                         HudDestination.Chat,
@@ -308,11 +304,11 @@ public class TimeoutSystem
                     return;
                 }
 
-                _teamsPendingResume.Remove(player.Team);
+                _teamsPendingResume.Remove(side);
                 if (ShouldRequireTeamResume())
                 {
                     string teamResumedBy = player.PlayerName;
-                    CsTeam resumedFor = player.Team;
+                    CsTeam resumedFor = side;
 
                     _gameServer.MessageEach(
                         HudDestination.Alert,
@@ -891,16 +887,24 @@ public class TimeoutSystem
 
         if (player != null)
         {
-            if (!CanCallTacticalTimeout(player))
+            CsTeam side = TimeoutSide(player);
+            string? refusal = TimeoutUtility.TacticalTimeoutRefusal(
+                GetTacticalTimeoutSetting(),
+                side == CsTeam.Terrorist || side == CsTeam.CounterTerrorist,
+                _coachSystem.IsCoach(player, player.Team),
+                _captainSystem.IsCaptain(player, player.Team)
+            );
+
+            if (refusal != null)
             {
-                CannotPauseMessage(player, "timeout.not_allowed.tactical_timeout");
+                CannotPauseMessage(player, refusal);
                 return;
             }
 
             // Read timeout count from CS2's native game rules
             var rules = MatchUtility.Rules();
             int timeoutsAvailable =
-                player.Team == CsTeam.Terrorist
+                side == CsTeam.Terrorist
                     ? rules?.TerroristTimeOuts ?? 0
                     : rules?.CTTimeOuts ?? 0;
 
@@ -916,7 +920,7 @@ public class TimeoutSystem
 
             // Let CS2 handle the timeout natively
             _gameServer.SendCommands([
-                $"timeout_{(player.Team == CsTeam.Terrorist ? "terrorist" : "ct")}_start",
+                $"timeout_{(side == CsTeam.Terrorist ? "terrorist" : "ct")}_start",
             ]);
 
             // After CS2 processes the timeout, sync state to DB
