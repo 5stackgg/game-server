@@ -3,14 +3,12 @@ using FiveStack.Enums;
 
 namespace FiveStack.Utilities;
 
-// A match with a halftime break waits for both teams at regulation halftime and
-// before each overtime. The side swap inside an overtime is not a break.
+// Breaks fall at regulation halftime and before each overtime, never at an overtime's side swap.
 public static class BreakUtility
 {
     public const int Halftime = 0;
 
-    // By the rounds already played at a round start: Halftime, the number of
-    // the overtime about to start, or null for no break.
+    // Halftime, the number of the overtime about to start, or null for no break.
     public static int? BreakBefore(
         int roundsPlayed,
         int mr,
@@ -41,8 +39,7 @@ public static class BreakUtility
             : null;
     }
 
-    // An overtime only starts from a tied score; any other score at that round
-    // count means the map is decided.
+    // An overtime only starts from a tied score; any other score at that round count means the map is decided.
     public static bool Owed(
         bool optionOn,
         bool inPlay,
@@ -60,13 +57,13 @@ public static class BreakUtility
         return breakNumber == Halftime || tied;
     }
 
+    // A technical or admin pause already running keeps going, and the break starts when it is resumed.
     public static bool WaitsFor(ePauseReason? running)
     {
-        return false;
+        return running == ePauseReason.Tech || running == ePauseReason.Admin;
     }
 
-    // .r readies the caller's own team, staff included; staff force the break
-    // with .resume, or with .r when they are not in the match.
+    // Staff force the break only with .resume, so a spectating admin's .r readies nobody.
     public static eBreakReady WhoReadies(bool staff, bool inMatch, bool readyCommand)
     {
         if (inMatch && (readyCommand || !staff))
@@ -74,10 +71,9 @@ public static class BreakUtility
             return eBreakReady.Team;
         }
 
-        return staff ? eBreakReady.Force : eBreakReady.Refused;
+        return staff && !readyCommand ? eBreakReady.Force : eBreakReady.Refused;
     }
 
-    // A lineup's players and, when the match has coaches, its coach.
     public static Guid? LineupOf(MatchData matchData, string steamId)
     {
         if (string.IsNullOrEmpty(steamId))

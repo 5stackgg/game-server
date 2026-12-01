@@ -55,6 +55,11 @@ namespace FiveStack.Utilities
                 data[ReplayKey] = true;
             }
 
+            if (pauseReason != null && status == eMapStatus.Paused)
+            {
+                data["pause_reason"] = pauseReason.Value.ToString();
+            }
+
             return data;
         }
     }

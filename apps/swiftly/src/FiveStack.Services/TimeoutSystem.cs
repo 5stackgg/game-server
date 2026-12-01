@@ -22,8 +22,10 @@ public class TimeoutSystem
     private bool _reconnectTimeoutOwed;
     private bool _waitsOnEmptyLineup;
     private bool _breakPause;
+    private bool _breakHeld;
     private readonly HashSet<(Guid MapId, int Round)> _breaksTaken = new();
     private (Guid MapId, int Round)? _breakKey;
+    private (Guid MapId, int Round)? _breakAfterPause;
     private readonly ISwiftlyCore _core;
     private readonly MatchEvents _matchEvents;
     private readonly GameServer _gameServer;
@@ -94,6 +96,13 @@ public class TimeoutSystem
         if (IsTimeoutActive())
         {
             SendTimeoutAlreadyActiveMessage(player);
+            return;
+        }
+
+        if (IsBreak() && (player == null || IsBreakStaff(player, match.GetMatchData())))
+        {
+            HoldBreak(match);
+            _gameServer.MessageEach(MessageType.Alert, localizer => localizer["timeout.admin_paused"]);
             return;
         }
 
@@ -232,10 +241,9 @@ public class TimeoutSystem
 
         if (player != null && IsBreak())
         {
-            // A lineup player's own staff role does not end the other team's break.
             overrides =
                 BreakUtility.WhoReadies(
-                    TimeoutUtility.IsStaff(ConnectedRole(player, matchData), null),
+                    IsBreakStaff(player, matchData),
                     InMatch(player, matchData),
                     readyCommand
                 ) == eBreakReady.Force;
@@ -313,6 +321,12 @@ public class TimeoutSystem
                 if (_breakPause)
                 {
                     ReadyForBreak(match, matchData, player);
+                    return;
+                }
+
+                if (_breakHeld)
+                {
+                    CannotPauseMessage(player, "timeout.not_allowed.resume");
                     return;
                 }
 
@@ -437,6 +451,7 @@ public class TimeoutSystem
         _teamsPendingResume.Clear();
         _requiresTeamResumeForCurrentPause = false;
         _breakPause = false;
+        _breakHeld = false;
     }
 
     public bool IsBreak()
@@ -444,22 +459,30 @@ public class TimeoutSystem
         return _breakPause && _matchService.GetCurrentMatch()?.IsPaused() == true;
     }
 
-    // Called at each round start. A round held for a restore never gets here,
-    // and each break is taken once per map, so a replayed round count does not
-    // take it again.
     public void StartBreak()
     {
+        _breakAfterPause = null;
         ArmBreak(false);
     }
 
-    // A plugin reload during a break comes back paused with no reason; in the
-    // freeze time of a break round that pause is the break again.
+    // A reload mid-break comes back paused with no reason: in a break round's freeze time that is the break.
     public bool RearmBreak()
     {
         return _matchService.GetCurrentMatch()?.IsFreezePeriod() == true && ArmBreak(true);
     }
 
-    private bool ArmBreak(bool reloaded)
+    // Instead of resuming, the pause that held the break off becomes the break.
+    public bool StartBreakAfterPause()
+    {
+        (Guid MapId, int Round)? owed = _breakAfterPause;
+        _breakAfterPause = null;
+
+        return owed != null
+            && _matchService.GetCurrentMatch()?.IsFreezePeriod() == true
+            && ArmBreak(false, owed);
+    }
+
+    private bool ArmBreak(bool reloaded, (Guid MapId, int Round)? owedAfterPause = null)
     {
         MatchManager? match = _matchService.GetCurrentMatch();
         MatchData? matchData = match?.GetMatchData();
@@ -494,6 +517,17 @@ public class TimeoutSystem
             return false;
         }
 
+        if (owedAfterPause != null && !owedAfterPause.Value.Equals(key))
+        {
+            return false;
+        }
+
+        if (owedAfterPause == null && !reloaded && BreakUtility.WaitsFor(match.GetPauseReason()))
+        {
+            _breakAfterPause = key;
+            return false;
+        }
+
         _breaksTaken.Add(key);
         _breakKey = key;
 
@@ -521,6 +555,12 @@ public class TimeoutSystem
                     : localizer["break.overtime", overtime, trigger]
         );
 
+        if (owedAfterPause != null)
+        {
+            match.HandPauseTo(ePauseReason.Break);
+            return true;
+        }
+
         match.PauseMatch(
             ePauseReason.Break,
             skipUpdate: reloaded,
@@ -530,8 +570,15 @@ public class TimeoutSystem
         return true;
     }
 
-    // A restore or a missing player takes the pause over from the break. A
-    // restore gives the break back, as the rounds before it are played again.
+    // Staff hold the match past the teams' ready, as for a broadcast.
+    private void HoldBreak(MatchManager match)
+    {
+        _breakPause = false;
+        _breakHeld = true;
+        match.HandPauseTo(ePauseReason.Admin);
+    }
+
+    // A restore gives the break back, as the rounds before it are played again.
     public void EndBreakFor(ePauseReason reason)
     {
         if (!_breakPause)
@@ -548,8 +595,7 @@ public class TimeoutSystem
         _matchService.GetCurrentMatch()?.HandPauseTo(reason);
     }
 
-    // ResumeMatch refuses during a tactical timeout or a restore, and the break
-    // must still be there after it does.
+    // ResumeMatch refuses during a tactical timeout or a restore, and the break must outlast that.
     private bool BreakResumeWaits(IPlayer? player)
     {
         if (!_breakPause)
@@ -572,8 +618,6 @@ public class TimeoutSystem
         return false;
     }
 
-    // Both teams ready with a player still gone: the roster's own pause takes
-    // over, with its reconnect timeout, as at any other round start.
     private bool HandBreakToRoster(MatchManager match, MatchData matchData)
     {
         List<(string SteamId, string Name)> players = MatchUtility
@@ -618,8 +662,7 @@ public class TimeoutSystem
             localizer["break.center_one", localizer[TeamUtility.TeamNameKey(waiting)], trigger];
     }
 
-    // The side comes from the lineup, so a coach readies the team they coach
-    // wherever they stand.
+    // By lineup, so a coach readies their team wherever they stand.
     private void ReadyForBreak(MatchManager match, MatchData matchData, IPlayer player)
     {
         Guid? lineupId = BreakUtility.LineupOf(matchData, player.SteamID.ToString());
@@ -699,6 +742,12 @@ public class TimeoutSystem
     private bool InMatch(IPlayer player, MatchData matchData)
     {
         return BreakUtility.LineupOf(matchData, player.SteamID.ToString()) != null;
+    }
+
+    // A lineup player's own staff role does not end the other team's break.
+    private static bool IsBreakStaff(IPlayer player, MatchData? matchData)
+    {
+        return TimeoutUtility.IsStaff(ConnectedRole(player, matchData), null);
     }
 
     private static bool ScoresTied()
@@ -1173,8 +1222,7 @@ public class TimeoutSystem
             return;
         }
 
-        // CS2 does not hold its pause around a tactical timeout, so one called in
-        // the break would start the round when it ends.
+        // CS2 drops its pause when a tactical timeout ends, which would start the round mid-break.
         if (_breakPause)
         {
             SendAlreadyPausedMessage(player);

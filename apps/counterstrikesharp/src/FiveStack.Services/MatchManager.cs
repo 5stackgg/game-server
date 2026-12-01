@@ -404,7 +404,6 @@ public class MatchManager
         UpdateMapStatus(eMapStatus.Paused);
     }
 
-    // Only for the break, which ranks above the pauses that take it over.
     public void HandPauseTo(ePauseReason reason)
     {
         if (IsPaused())
@@ -457,6 +456,11 @@ public class MatchManager
         {
             _logger.LogInformation("Resetting round, cannot resume match");
             _backUpManagement.TellWhyResumeWaits();
+            return;
+        }
+
+        if (!skipUpdate && IsPaused() && _timeoutSystem.StartBreakAfterPause())
+        {
             return;
         }
 
@@ -630,7 +634,7 @@ public class MatchManager
             PublishConnectedPlayers(status);
         }
 
-        _matchEvents.PublishMapStatus(status, winningLineupId, replay);
+        _matchEvents.PublishMapStatus(status, winningLineupId, replay, _pauseReason);
         eMapStatus previousStatus = _currentMapStatus;
         _currentMapStatus = status;
 
@@ -1355,8 +1359,7 @@ public class MatchManager
         {
             string value = cvar.Value;
 
-            // A match that asks for a halftime break gets the plugin's own,
-            // which waits for both teams, so CS2's stays off whatever a cfg says.
+            // The plugin runs the halftime break itself, so CS2's stays off whatever a cfg says.
             if (cvar.Key == "mp_halftime_pausematch" && _matchData.options.halftime_pausematch)
             {
                 _gameServer.SendCommands([$"{cvar.Key} 0"]);

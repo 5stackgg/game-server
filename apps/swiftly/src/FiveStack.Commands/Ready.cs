@@ -7,7 +7,6 @@ namespace FiveStack;
 
 public partial class FiveStackPlugin
 {
-    // During a halftime or overtime break .r readies the player's team.
     [Command("r", registerRaw: false, permission: "")]
     [CommandAlias("ready", registerRaw: false)]
     public void OnReady(ICommandContext context)

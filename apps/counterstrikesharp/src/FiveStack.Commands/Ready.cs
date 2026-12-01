@@ -7,7 +7,6 @@ namespace FiveStack;
 
 public partial class FiveStackPlugin
 {
-    // During a halftime or overtime break .r readies the player's team.
     [
         ConsoleCommand("css_r", "Toggles the player as ready"),
         ConsoleCommand("css_ready", "Toggles the player as ready")
