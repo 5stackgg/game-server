@@ -307,14 +307,19 @@ public class BreakWiringTests
     [Fact]
     public void A_Break_Is_Not_Cleared_By_A_Refused_Resume()
     {
-        string resume = Timeouts("public void RequestResume(");
         string ready = Timeouts("private void ReadyForBreak(");
-        string waits = Timeouts("private bool BreakResumeWaits(");
+        string waits = Timeouts("private bool ResumeWaits(");
 
-        Before(resume, "if (!BreakResumeWaits(player))", "Resume(match, resumeMessage);");
-        Before(ready, "BreakResumeWaits(player)", "_teamsPendingResume.Remove(side);");
-        Assert.Contains("IsTimeoutActive()", waits);
-        Assert.Contains("IsResettingRound()", waits);
+        Assert.Matches(
+            @"\{\s*if \(ResumeWaits\(player\)\)\s*\{\s*return;\s*\}\s*ClearPendingTeamResumes\(\);\s*match\.ResumeMatch\(message\);",
+            Timeouts("private void Resume(")
+        );
+        Before(ready, "ResumeWaits(player)", "_teamsPendingResume.Remove(side);");
+        Assert.Matches(
+            @"if \(_backUpManagement\.IsResettingRound\(\)\)\s*\{[^{}]*return true;\s*\}\s*if \(IsTimeoutActive\(\)\)\s*\{[^{}]*return true;\s*\}\s*return false;",
+            waits
+        );
+        Assert.DoesNotContain("_breakPause", waits);
     }
 
     [Fact]
@@ -326,6 +331,10 @@ public class BreakWiringTests
         Before(ready, "HandBreakToRoster(match, matchData)", "\"break.both_ready\"");
         Assert.Contains("ReconnectPauseUtility.ShouldPause(", hand);
         Before(hand, "EndBreakFor(ePauseReason.Roster);", "HoldForRoster(players)");
+        Assert.Matches(
+            @"if \(!HoldForRoster\(players\)\)\s*\{\s*return false;\s*\}\s*RosterPauseLanded\(\);",
+            hand
+        );
         Assert.Contains("match.waiting_reconnect", hand);
     }
 
@@ -346,10 +355,18 @@ public class BreakWiringTests
     [Fact]
     public void No_Tactical_Timeout_In_A_Break()
     {
-        Before(
-            Timeouts("public void CallTacTimeout("),
-            "_breakPause || _breakHeld",
-            "TimeoutUtility.TacticalTimeoutRefusal("
+        Assert.Matches(
+            @"string\? blocked = TimeoutUtility\.TacticalTimeoutBlocked\(\s*IsTimeoutActive\(\),\s*_breakPause \|\| _breakHeld\s*\);\s*if \(blocked != null\)\s*\{\s*CannotPauseMessage\(player, blocked\);\s*return;\s*\}[\s\S]*TimeoutUtility\.TacticalTimeoutRefusal\(",
+            Timeouts("public void CallTacTimeout(")
+        );
+    }
+
+    [Fact]
+    public void Ready_During_The_Timeout_A_Break_Waits_For_Says_When_To_Ready()
+    {
+        Assert.Matches(
+            @"case eReadyCommand\.Queued:\s*_gameServer\.Message\([^;]*""break\.queued"", CommandUtility\.PublicChatTrigger[^;]*,\s*player\s*\);\s*return true;",
+            Timeouts("public bool AnswerReady(")
         );
     }
 

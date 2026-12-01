@@ -183,6 +183,170 @@ public class BreakUtilityTests
         Assert.Equal(eBreakReady.Force, BreakUtility.WhoReadies(true, true, false));
     }
 
+    private static readonly ePlayerRoles?[] EveryRole = Enum
+        .GetValues<ePlayerRoles>()
+        .Select(role => (ePlayerRoles?)role)
+        .Prepend(null)
+        .ToArray();
+
+    // A hold goes by the role a player connected with: an admin or organizer
+    // playing in the match ends it no more than a break.
+    [Theory]
+    [InlineData(ePlayerRoles.Administrator, true)]
+    [InlineData(ePlayerRoles.Administrator, false)]
+    [InlineData(ePlayerRoles.MatchOrganizer, true)]
+    [InlineData(ePlayerRoles.MatchOrganizer, false)]
+    [InlineData(ePlayerRoles.TournamentOrganizer, true)]
+    [InlineData(ePlayerRoles.TournamentOrganizer, false)]
+    public void A_Lineup_Role_Never_Ends_A_Hold(ePlayerRoles lineupRole, bool inMatch)
+    {
+        Assert.False(BreakUtility.OverridesResume(false, true, null, lineupRole, inMatch, false));
+    }
+
+    [Theory]
+    [InlineData(ePlayerRoles.Administrator, true)]
+    [InlineData(ePlayerRoles.Administrator, false)]
+    [InlineData(ePlayerRoles.MatchOrganizer, true)]
+    [InlineData(ePlayerRoles.MatchOrganizer, false)]
+    [InlineData(ePlayerRoles.TournamentOrganizer, true)]
+    [InlineData(ePlayerRoles.TournamentOrganizer, false)]
+    public void Staff_Who_Connected_As_Staff_End_A_Hold_With_Resume(
+        ePlayerRoles connectedRole,
+        bool inMatch
+    )
+    {
+        Assert.True(BreakUtility.OverridesResume(false, true, connectedRole, null, inMatch, false));
+        Assert.True(
+            BreakUtility.OverridesResume(
+                false,
+                true,
+                connectedRole,
+                ePlayerRoles.User,
+                inMatch,
+                false
+            )
+        );
+    }
+
+    [Fact]
+    public void Ready_Never_Ends_A_Hold()
+    {
+        Assert.False(
+            BreakUtility.OverridesResume(
+                false,
+                true,
+                ePlayerRoles.Administrator,
+                null,
+                false,
+                true
+            )
+        );
+    }
+
+    [Fact]
+    public void A_Break_Is_Overridden_By_Whoever_Forces_It()
+    {
+        foreach (ePlayerRoles? connected in EveryRole)
+        {
+            foreach (ePlayerRoles? lineup in EveryRole)
+            {
+                foreach (bool inMatch in new[] { true, false })
+                {
+                    foreach (bool ready in new[] { true, false })
+                    {
+                        Assert.Equal(
+                            BreakUtility.WhoReadies(
+                                TimeoutUtility.IsStaff(connected, null),
+                                inMatch,
+                                ready
+                            ) == eBreakReady.Force,
+                            BreakUtility.OverridesResume(
+                                true,
+                                false,
+                                connected,
+                                lineup,
+                                inMatch,
+                                ready
+                            )
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void Any_Other_Pause_Is_Overridden_By_Either_Role()
+    {
+        foreach (ePlayerRoles? connected in EveryRole)
+        {
+            foreach (ePlayerRoles? lineup in EveryRole)
+            {
+                foreach (bool inMatch in new[] { true, false })
+                {
+                    Assert.Equal(
+                        TimeoutUtility.IsStaff(connected, lineup),
+                        BreakUtility.OverridesResume(
+                            false,
+                            false,
+                            connected,
+                            lineup,
+                            inMatch,
+                            false
+                        )
+                    );
+                }
+            }
+        }
+    }
+
+    // Behind a tactical timeout the break is armed before it can pause, and its
+    // prompt has already told both teams to type .r.
+    [Fact]
+    public void Ready_Is_Answered_While_A_Break_Waits_For_A_Timeout_To_End()
+    {
+        Assert.Equal(eReadyCommand.Queued, BreakUtility.ReadyCommand(true, false, false));
+    }
+
+    [Theory]
+    [InlineData(true, false, true, eReadyCommand.Break)]
+    [InlineData(false, true, true, eReadyCommand.Held)]
+    [InlineData(false, false, true, eReadyCommand.Warmup)]
+    [InlineData(false, false, false, eReadyCommand.Warmup)]
+    public void Ready_Goes_To_The_Break_The_Hold_Or_Warmup(
+        bool onBreak,
+        bool held,
+        bool paused,
+        eReadyCommand expected
+    )
+    {
+        Assert.Equal(expected, BreakUtility.ReadyCommand(onBreak, held, paused));
+    }
+
+    // A break waiting behind a tactical timeout has paused nothing yet.
+    [Fact]
+    public void A_Tactical_Timeout_During_Another_Is_Told_About_The_Timeout_Not_The_Break()
+    {
+        Assert.Equal(
+            "timeout.already_active",
+            TimeoutUtility.TacticalTimeoutBlocked(true, true)
+        );
+        Assert.Equal(
+            "timeout.already_active",
+            TimeoutUtility.TacticalTimeoutBlocked(true, false)
+        );
+    }
+
+    [Fact]
+    public void A_Tactical_Timeout_Waits_For_The_Break_To_End()
+    {
+        Assert.Equal(
+            "timeout.already_paused",
+            TimeoutUtility.TacticalTimeoutBlocked(false, true)
+        );
+        Assert.Null(TimeoutUtility.TacticalTimeoutBlocked(false, false));
+    }
+
     private const string Player1 = "76561198000000001";
     private const string Player2 = "76561198000000002";
     private const string Coach1 = "76561198000000101";

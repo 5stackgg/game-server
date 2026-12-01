@@ -749,6 +749,87 @@ public class MatchPhaseTests
         Assert.True((bool)Call(server.Timeout, "IsHeld")!);
     }
 
+    // Nothing resumes over a .reset vote, so the engine is never asked.
+    private static Exception? ResumeFromTheWebDuringARestoreVote(Server server)
+    {
+        RoundRestoreState restore = new RoundRestoreState();
+        restore.StartVote();
+
+        GameBackUpRounds backUps = Bare<GameBackUpRounds>();
+        Set(backUps, "_restore", restore);
+        Set(server.Timeout, "_backUpManagement", backUps);
+
+        return Record.Exception(() => server.Timeout.RequestResume(null));
+    }
+
+    [Fact]
+    public void A_Refused_Resume_Keeps_The_Break()
+    {
+        Server server = OnBreak();
+
+        Exception? thrown = ResumeFromTheWebDuringARestoreVote(server);
+
+        Assert.True(server.Timeout.IsBreak());
+        Assert.True(server.Timeout.ShouldRequireTeamResume());
+        Assert.Equal(Reason("Break"), server.Match.GetPauseReason());
+        Assert.Null(thrown);
+    }
+
+    [Fact]
+    public void A_Refused_Resume_Keeps_The_Hold()
+    {
+        Server server = OnBreak();
+        Call(server.Timeout, "HoldBreak", server.Match);
+
+        Exception? thrown = ResumeFromTheWebDuringARestoreVote(server);
+
+        Assert.True(server.Timeout.IsHeld());
+        Assert.True(server.Timeout.ShouldRequireTeamResume());
+        Assert.Equal(Reason("Admin"), server.Match.GetPauseReason());
+        Assert.Null(thrown);
+    }
+
+    [Fact]
+    public void A_Refused_Resume_Keeps_The_Teams_A_Tech_Pause_Waits_On()
+    {
+        Server server = PausedFor("Tech");
+        WaitingOn(server.Timeout, CsTeam.CounterTerrorist, CsTeam.Terrorist);
+
+        Exception? thrown = ResumeFromTheWebDuringARestoreVote(server);
+
+        Assert.True(server.Timeout.ShouldRequireTeamResume());
+        Assert.Null(thrown);
+    }
+
+    [Fact]
+    public void A_Restore_In_A_Hold_Takes_The_Pause_And_Gives_The_Break_Back()
+    {
+        Server server = OnBreak();
+        (Guid, int) key = (Guid.NewGuid(), 12);
+        BreaksTaken(server).Add(key);
+        Set(server.Timeout, "_breakKey", key);
+        Call(server.Timeout, "HoldBreak", server.Match);
+
+        server.Timeout.EndBreakFor(ePauseReason.Restore);
+
+        Assert.False(server.Timeout.IsHeld());
+        Assert.False(server.Timeout.ShouldRequireTeamResume());
+        Assert.Null(server.Timeout.BreakHint());
+        Assert.Equal(Reason("Restore"), server.Match.GetPauseReason());
+        Assert.Empty(BreaksTaken(server));
+    }
+
+    // Only staff end a hold, so nothing tells the players to type .resume.
+    [Fact]
+    public void Cameras_Coming_Back_In_A_Hold_Say_Nothing()
+    {
+        Server server = OnBreak();
+        Call(server.Timeout, "HoldBreak", server.Match);
+
+        Assert.Null(Record.Exception(() => Call(server.Camera, "OnCamerasRestored")));
+        Assert.True(server.Timeout.IsHeld());
+    }
+
     [Fact]
     public void A_Held_Break_Ends_With_Its_Pause()
     {
