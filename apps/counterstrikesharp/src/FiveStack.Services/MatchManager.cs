@@ -511,7 +511,11 @@ public class MatchManager
             return;
         }
 
-        if (!skipUpdate && IsPaused() && _timeoutSystem.StartBreakAfterPause())
+        if (
+            !skipUpdate
+            && (IsPaused() || _backUpManagement.IsVotePauseOn())
+            && _timeoutSystem.StartBreakAfterPause()
+        )
         {
             return;
         }
@@ -521,6 +525,7 @@ public class MatchManager
 
         KillPhaseTimer(_resumeMessageTimer);
         _resumeMessageTimer = null;
+        _backUpManagement.ForgetPassedVote();
         _timeoutSystem.Reset();
 
         if (!IsPaused())

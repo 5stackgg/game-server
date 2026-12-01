@@ -20,6 +20,10 @@ namespace FiveStack.Utilities
         // the hold early costs a second vote. Waiting costs a few paused minutes.
         public const int OwedSeconds = 300;
 
+        // Nobody is behind here, so this only has to outlast an answer. Resuming by
+        // hand ends the wait, and a load that comes later still loads.
+        public const int PassedSeconds = 60;
+
         // A hold on this has rounds recorded ahead of it and no backup of any of
         // them. There is nothing to vote on, and playing would go over them, so it
         // stays held until Restart Map.
@@ -28,6 +32,7 @@ namespace FiveStack.Utilities
         private bool _voting;
         private bool _recoveryVote;
         private int _owing;
+        private int _passing;
         private int? _owedRound;
         private Guid? _map;
         private Guid? _heldMap;
@@ -36,6 +41,10 @@ namespace FiveStack.Utilities
         public int? HeldRound { get; private set; }
 
         public int? OwedRound => _owedRound;
+
+        // A players' vote that passed, until something takes the pause over from it:
+        // whether the match was paused before it.
+        public bool? PassedVote { get; private set; }
 
         public bool LoadingBackup { get; private set; }
 
@@ -69,7 +78,7 @@ namespace FiveStack.Utilities
         {
             bool left = false;
 
-            if ((_voting || _owedRound != null) && _map != map)
+            if ((_voting || _owedRound != null || PassedVote != null) && _map != map)
             {
                 End();
                 left = true;
@@ -101,6 +110,27 @@ namespace FiveStack.Utilities
             _voting = true;
             _recoveryVote = recovering;
             _map = map;
+        }
+
+        public int VotePassed(bool pausedAlready, Guid? map)
+        {
+            PassedVote = pausedAlready;
+            _map = map;
+
+            return ++_passing;
+        }
+
+        public bool? TakePassedVote()
+        {
+            bool? passed = PassedVote;
+            PassedVote = null;
+
+            return passed;
+        }
+
+        public bool PassedTimedOut(int passing, Guid? map)
+        {
+            return PassedVote != null && passing == _passing && !LoadingBackup && _map == map;
         }
 
         public int StartOwing(int round, Guid? map)
@@ -156,6 +186,7 @@ namespace FiveStack.Utilities
             _map = null;
             _loadOwed = null;
             LoadingBackup = false;
+            PassedVote = null;
         }
 
         public void Abandon()

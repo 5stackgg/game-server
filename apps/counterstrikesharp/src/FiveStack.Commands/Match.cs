@@ -36,8 +36,8 @@ public partial class FiveStackPlugin
                 return;
             }
 
-            // A recovery hold, a restore vote or a restore pauses the game, and
-            // nothing shows that warmup takes that pause off.
+            // A recovery hold or a restore vote pauses the game, and nothing
+            // shows that warmup takes that pause off.
             bool held = _gameBackupRounds.HoldsTheMatch();
 
             _gameBackupRounds.AbandonRestore();
