@@ -689,6 +689,42 @@ public class RoundRestoreStateTests
         Assert.Null(WhyResumeWaits());
     }
 
+    private static readonly DateTime Now = new(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void ALoadIsExpectedForSoLong()
+    {
+        Assert.False(_state.LoadExpected(Now));
+
+        _state.ExpectLoad(Now);
+
+        Assert.True(_state.LoadExpected(Now));
+        Assert.True(_state.LoadExpected(Now.AddSeconds(RoundRestoreState.ExpectedSeconds - 1)));
+        Assert.False(_state.LoadExpected(Now.AddSeconds(RoundRestoreState.ExpectedSeconds)));
+        Assert.False(_state.Resetting);
+    }
+
+    [Fact]
+    public void ALoadThatStartsOrIsRefusedIsNoLongerExpected()
+    {
+        Action[] since =
+        [
+            () => _state.StartLoad(),
+            () => _state.FailedLoad(),
+            () => _state.StartVote(),
+            () => _state.Abandon(),
+            () => _state.End(),
+        ];
+
+        foreach (Action next in since)
+        {
+            _state.ExpectLoad(Now);
+            next();
+
+            Assert.False(_state.LoadExpected(Now));
+        }
+    }
+
     private static MatchData Coached(bool coaches)
     {
         return new MatchData

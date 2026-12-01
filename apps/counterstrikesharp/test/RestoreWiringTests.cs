@@ -375,6 +375,25 @@ public class RestoreWiringTests
         Assert.True(unsent > recovering && paused > unsent, "a vote that sent nothing is paused for");
     }
 
+    // Resuming before the load is only undone by it.
+    [Fact]
+    public void TheResumeHintWaitsForALoadOnItsWay()
+    {
+        string pause = Method(Code("FiveStack.Services", "MatchManager.cs"), "public void PauseMatch(");
+        string passed = PassedVote();
+        int expected = passed.IndexOf("_restore.ExpectLoad(DateTime.UtcNow);", StringComparison.Ordinal);
+
+        Assert.Matches(
+            @"!IsFreezePeriod\(\)\s*\|\| !IsPaused\(\)\s*\|\| _backUpManagement\.IsResettingRound\(\)\s*\|\| _backUpManagement\.IsLoadExpected\(\)\s*\)\s*\{\s*return;",
+            pause
+        );
+        Assert.True(expected > passed.IndexOf("if (!sent)", StringComparison.Ordinal));
+        Assert.True(
+            expected < passed.IndexOf("PauseMatch(ePauseReason.Restore);", StringComparison.Ordinal),
+            "the hint can run before the load is expected"
+        );
+    }
+
     [Fact]
     public void ALoadThatIsRefusedOrFailsResumesNothing()
     {

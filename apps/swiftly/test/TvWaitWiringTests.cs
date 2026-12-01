@@ -56,7 +56,7 @@ public class TvWaitWiringTests
         );
 
         int decided = At(setup, "MatchPhaseUtility.StartsIntoTvWait(");
-        int adopted = At(setup, "UpdateMapStatus(reported);");
+        int adopted = At(setup, "TakeStatus(reported, missesOurStatus && wasAlreadySetup);");
         int told = At(setup, "_matchService.ReportMapLeftWaitingForTV();");
 
         Assert.True(decided < adopted, "the status is taken before the start is judged");

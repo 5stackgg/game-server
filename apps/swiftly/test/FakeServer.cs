@@ -41,6 +41,7 @@ public sealed class FakeServer : IDisposable
 
     private readonly ConcurrentQueue<Action> _ticks = new();
     private readonly List<Delay> _delays = new();
+    private readonly List<Delay> _repeats = new();
     private readonly List<IPlayer> _players = new();
     private readonly Dictionary<ulong, List<string>> _told = new();
     private readonly Channel<(
@@ -337,6 +338,11 @@ public sealed class FakeServer : IDisposable
         return ((ReconnectTimeouts)Get(Timeouts, "_reconnectTimeouts")!).Used(lineup);
     }
 
+    public void Acknowledge()
+    {
+        ((System.Collections.IDictionary)Get(Events, "_pendingMessages")!).Clear();
+    }
+
     // An event the api has not acknowledged, which is sent again until it has.
     public void Unacknowledged(string name)
     {
@@ -402,6 +408,17 @@ public sealed class FakeServer : IDisposable
         {
             _delays.Remove(delay);
             delay.Run();
+        }
+
+        Tick();
+    }
+
+    // A pass of every repeating timer. SwiftlyS2 runs the first at once.
+    public void Repeat()
+    {
+        foreach (Delay repeat in _repeats.Where(repeat => !repeat.Cancel.IsCancellationRequested).ToList())
+        {
+            repeat.Run();
         }
 
         Tick();
@@ -597,10 +614,9 @@ public sealed class FakeServer : IDisposable
             case "RepeatBySeconds":
                 CancellationTokenSource cancel = new();
 
-                if (name == "DelayBySeconds")
-                {
-                    _delays.Add(new Delay((float)args[0]!, (Action)args[1]!, cancel));
-                }
+                (name == "DelayBySeconds" ? _delays : _repeats).Add(
+                    new Delay((float)args[0]!, (Action)args[1]!, cancel)
+                );
 
                 return cancel;
             default:

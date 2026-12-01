@@ -1,6 +1,7 @@
 using FiveStack;
 using FiveStack.Entities;
 using FiveStack.Enums;
+using FiveStack.Utilities;
 using SwiftlyS2.Shared.Players;
 using Xunit;
 
@@ -1019,6 +1020,211 @@ public class RestoreVoteFlowTests : IDisposable
 
         Assert.True(_server.Timeouts.IsBreak());
         AssertStillPaused(ePauseReason.Break);
+    }
+
+    private bool HintShows()
+    {
+        IPlayer player = _server.Player(FakeServer.Player1);
+        _server.Told(player);
+        _server.Repeat();
+
+        return _server.Told(player).Any(line => line.Contains("match.resume_hint"));
+    }
+
+    [Fact]
+    public void No_Resume_Hint_While_The_Restore_Is_On_Its_Way()
+    {
+        OpenVote();
+        PassVote();
+
+        Assert.False(HintShows(), "players are told to resume before the load");
+
+        Loaded(3);
+
+        Assert.False(HintShows(), "players are told to resume while it loads");
+
+        _server.Elapse(5);
+
+        Assert.True(HintShows());
+    }
+
+    [Fact]
+    public void No_Resume_Hint_Over_A_Pause_That_Was_There_Either()
+    {
+        _server.Match.PauseMatch(ePauseReason.Tech);
+        _server.Tick();
+
+        Assert.True(HintShows());
+
+        OpenVote();
+        PassVote();
+
+        Assert.False(HintShows());
+    }
+
+    [Fact]
+    public void The_Resume_Hint_Shows_Once_The_Restore_Is_Refused()
+    {
+        OpenVote();
+        PassVote();
+        RestoreIsRefused();
+
+        Assert.True(HintShows());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_Resume_Hint_Shows_Once_The_Load_Fails(bool offline)
+    {
+        if (offline)
+        {
+            _server.Offline();
+        }
+
+        OpenVote();
+        Directory.Delete(Path.Join(_server.GameDirectory, "csgo"), true);
+        PassVote();
+
+        if (!offline)
+        {
+            _server.Backups.RestoreRound(3);
+        }
+
+        WaitFor(() => !_server.Restore.LoadingBackup);
+
+        Assert.True(HintShows());
+    }
+
+    [Fact]
+    public void The_Resume_Hint_Shows_By_Itself_When_The_Restore_Does_Not_Come()
+    {
+        OpenVote();
+        PassVote();
+
+        _server.Restore.ExpectLoad(
+            DateTime.UtcNow.AddSeconds(1 - RoundRestoreState.ExpectedSeconds)
+        );
+        Assert.False(HintShows());
+
+        _server.Restore.ExpectLoad(DateTime.UtcNow.AddSeconds(-RoundRestoreState.ExpectedSeconds));
+        Assert.True(HintShows());
+    }
+
+    [Fact]
+    public void A_Player_Can_Resume_While_The_Restore_Is_On_Its_Way()
+    {
+        OpenVote();
+        PassVote();
+
+        Resume(_server.Player(FakeServer.Player1));
+
+        AssertPlaysOn();
+    }
+
+    // What a refetch does with the status the api answered.
+    private void Refetched(eMapStatus status, int? asOf, bool sameMap = true)
+    {
+        _server.Match.TakeStatus(status, _server.Match.MissesOurStatus(asOf) && sameMap);
+        _server.Tick();
+        _server.Tick();
+    }
+
+    // The socket was down when the vote passed, so the api still has the map Live.
+    [Theory]
+    [InlineData(eMapStatus.Live)]
+    [InlineData(eMapStatus.Overtime)]
+    public void A_Refetch_Behind_On_The_Pause_Leaves_It(eMapStatus stale)
+    {
+        OpenVote();
+        PassVote();
+        _server.Unacknowledged("mapStatus");
+
+        Refetched(stale, _server.Match.MapStatusAsOf());
+
+        AssertWaitsForSomeone();
+    }
+
+    // Answered as the api was before the status reached it, and applied after.
+    [Fact]
+    public void A_Refetch_That_Comes_After_The_Acknowledgement_Leaves_It_Too()
+    {
+        OpenVote();
+        PassVote();
+        _server.Unacknowledged("mapStatus");
+        int? asOf = _server.Match.MapStatusAsOf();
+
+        _server.Acknowledge();
+        Refetched(eMapStatus.Live, asOf);
+
+        AssertWaitsForSomeone();
+    }
+
+    [Fact]
+    public void A_Refetch_Asked_For_Before_The_Pause_Leaves_It()
+    {
+        int? asOf = _server.Match.MapStatusAsOf();
+        OpenVote();
+        PassVote();
+
+        Refetched(eMapStatus.Live, asOf);
+
+        AssertWaitsForSomeone();
+    }
+
+    [Fact]
+    public void A_Refetch_Behind_On_A_Resume_Pauses_Nothing()
+    {
+        _server.PausedFor(ePauseReason.Tech);
+        Resume(null);
+        _server.Unacknowledged("mapStatus");
+
+        Refetched(eMapStatus.Paused, _server.Match.MapStatusAsOf());
+
+        AssertPlaysOn();
+    }
+
+    [Fact]
+    public void A_Refetch_That_Has_Our_Status_Is_Taken()
+    {
+        OpenVote();
+        PassVote();
+
+        Refetched(eMapStatus.Live, _server.Match.MapStatusAsOf());
+
+        Assert.Equal(eMapStatus.Live, _server.Match.GetCurrentMapStatus());
+    }
+
+    // Ended, forfeited or started over while the socket was down.
+    [Theory]
+    [InlineData(eMapStatus.Finished)]
+    [InlineData(eMapStatus.WaitingForTV)]
+    [InlineData(eMapStatus.Surrendered)]
+    [InlineData(eMapStatus.Warmup)]
+    public void What_The_Api_Decided_Wins_Over_A_Status_Of_Ours(eMapStatus decided)
+    {
+        OpenVote();
+        PassVote();
+        _server.Unacknowledged("mapStatus");
+
+        _server.Match.TakeStatus(
+            decided,
+            _server.Match.MissesOurStatus(_server.Match.MapStatusAsOf())
+        );
+
+        Assert.Equal(decided, _server.Match.GetCurrentMapStatus());
+    }
+
+    [Fact]
+    public void Another_Maps_Status_Wins_Too()
+    {
+        OpenVote();
+        PassVote();
+        _server.Unacknowledged("mapStatus");
+
+        Refetched(eMapStatus.Live, _server.Match.MapStatusAsOf(), sameMap: false);
+
+        Assert.Equal(eMapStatus.Live, _server.Match.GetCurrentMapStatus());
     }
 
     // Round 13 starts with the vote still open and a player gone.
