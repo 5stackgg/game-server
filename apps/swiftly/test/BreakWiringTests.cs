@@ -272,6 +272,8 @@ public class BreakWiringTests
 
         Assert.Contains("IsBreak() && (player == null || IsBreakStaff(player, match.GetMatchData()))", pause);
         Before(pause, "HoldBreak(match);", "if (ShouldRequireTeamResume())");
+        Before(pause, "HoldBreak(match);", "match.RepublishPause();");
+        Before(pause, "match.RepublishPause();", "if (ShouldRequireTeamResume())");
         Assert.Contains("\"timeout.admin_paused\"", pause);
     }
 
@@ -330,7 +332,11 @@ public class BreakWiringTests
     [Fact]
     public void No_Tactical_Timeout_In_A_Break()
     {
-        Before(Timeouts("public void CallTacTimeout("), "if (_breakPause)", "CanCallTacticalTimeout(player)");
+        Before(
+            Timeouts("public void CallTacTimeout("),
+            "if (_breakPause || _breakHeld)",
+            "CanCallTacticalTimeout(player)"
+        );
     }
 
     // The new plugin knows nothing of the break, only that the api says paused.
