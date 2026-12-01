@@ -353,6 +353,15 @@ public class BreakWiringTests
     }
 
     [Fact]
+    public void A_Restored_Round_Says_What_The_Timeouts_Say()
+    {
+        Assert.Matches(
+            @"""backup\.round_restored""[\s\S]*_gameServer\.MessageEach\(\s*\w+\.Alert,\s*_matchService\.GetCurrentMatch\(\)\?\.timeoutSystem\.RestoredHint\(restored\) \?\? restored\s*\);",
+            Method(Code("FiveStack.Services", "GameBackUpRounds.cs"), "public void RestoreRound(")
+        );
+    }
+
+    [Fact]
     public void No_Tactical_Timeout_In_A_Break()
     {
         Assert.Matches(
