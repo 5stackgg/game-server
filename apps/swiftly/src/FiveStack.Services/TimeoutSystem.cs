@@ -102,6 +102,7 @@ public class TimeoutSystem
         if (IsBreak() && (player == null || IsBreakStaff(player, match.GetMatchData())))
         {
             HoldBreak(match);
+            match.RepublishPause();
             _gameServer.MessageEach(MessageType.Alert, localizer => localizer["timeout.admin_paused"]);
             return;
         }
@@ -469,7 +470,6 @@ public class TimeoutSystem
         _gameServer.Message(MessageType.Chat, _gameServer.LocalizerFor(player)["break.held"], player);
     }
 
-    // A map played again from warmup owes every break again.
     public void ForgetBreaks()
     {
         _breaksTaken.Clear();
@@ -1247,7 +1247,7 @@ public class TimeoutSystem
         }
 
         // CS2 drops its pause when a tactical timeout ends, which would start the round mid-break.
-        if (_breakPause)
+        if (_breakPause || _breakHeld)
         {
             SendAlreadyPausedMessage(player);
             return;
