@@ -363,6 +363,14 @@ public class MatchManager
                     return;
                 }
 
+                Func<CCSPlayerController?, string>? breakHint = _timeoutSystem.BreakHint();
+
+                if (breakHint != null)
+                {
+                    _gameServer.MessageEach(HudDestination.Center, breakHint);
+                    return;
+                }
+
                 int? reconnectSeconds = _timeoutSystem.ReconnectTimeoutSecondsLeft();
 
                 _gameServer.MessageEach(
@@ -390,6 +398,23 @@ public class MatchManager
         }
 
         UpdateMapStatus(eMapStatus.Paused);
+    }
+
+    public void HandPauseTo(ePauseReason reason)
+    {
+        if (IsPaused())
+        {
+            _pauseReason = reason;
+        }
+    }
+
+    // The api learns why a map paused only from its status, so a new reason is sent again.
+    public void RepublishPause()
+    {
+        if (IsPaused())
+        {
+            _matchEvents.PublishMapStatus(eMapStatus.Paused, null, false, _pauseReason);
+        }
     }
 
     private void HoldPauseFor(ePauseReason reason)
@@ -436,6 +461,11 @@ public class MatchManager
         {
             _logger.LogInformation("Resetting round, cannot resume match");
             _backUpManagement.TellWhyResumeWaits();
+            return;
+        }
+
+        if (!skipUpdate && IsPaused() && _timeoutSystem.StartBreakAfterPause())
+        {
             return;
         }
 
@@ -525,6 +555,7 @@ public class MatchManager
                 return;
             case eMapStatus.Warmup:
                 _surrenderSystem.EndVote();
+                _timeoutSystem.ForgetBreaks();
                 SetupTeams();
                 status = eMapStatus.Warmup;
                 StartWarmup();
@@ -561,6 +592,11 @@ public class MatchManager
                 if (IsWarmup())
                 {
                     _gameServer.SendCommands(["mp_warmup_end"]);
+                }
+
+                if (_pauseReason == null && _timeoutSystem.RearmBreak())
+                {
+                    break;
                 }
 
                 PauseMatch(_pauseReason ?? ePauseReason.Admin, null, true);
@@ -604,7 +640,7 @@ public class MatchManager
             PublishConnectedPlayers(status);
         }
 
-        _matchEvents.PublishMapStatus(status, winningLineupId, replay);
+        _matchEvents.PublishMapStatus(status, winningLineupId, replay, _pauseReason);
         eMapStatus previousStatus = _currentMapStatus;
         _currentMapStatus = status;
 
@@ -1373,13 +1409,11 @@ public class MatchManager
         {
             string value = cvar.Value;
 
-            // A per-match option beats the shared default. StartLive sets this
-            // one from the match config, and re-asserting the table value here
-            // would silently turn the halftime break back off for every match
-            // that asked for it.
-            if (cvar.Key == "mp_halftime_pausematch")
+            // The plugin runs the halftime break itself, so CS2's stays off whatever a cfg says.
+            if (cvar.Key == "mp_halftime_pausematch" && _matchData.options.halftime_pausematch)
             {
-                value = _matchData.options.halftime_pausematch ? "1" : "0";
+                _gameServer.SendCommands([$"{cvar.Key} 0"]);
+                continue;
             }
 
             foreach (var overrideCfg in overridesByPrecedence)
@@ -1423,9 +1457,7 @@ public class MatchManager
 
         ConVar.Find("mp_maxrounds")?.SetValue(_matchData.options.MaxRounds());
         ConVar.Find("mp_overtime_enable")?.SetValue(_matchData.options.OvertimeEnabled());
-        ConVar.Find("mp_halftime_pausematch")?.SetValue(
-            _matchData.options.halftime_pausematch
-        );
+        ConVar.Find("mp_halftime_pausematch")?.SetValue(false);
 
         _gameServer.SendCommands(MatchConfigExecCommands());
 

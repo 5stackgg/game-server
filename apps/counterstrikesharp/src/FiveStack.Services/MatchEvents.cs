@@ -128,7 +128,12 @@ public class MatchEvents
         PendingRoundResult = null;
     }
 
-    public void PublishMapStatus(eMapStatus status, Guid? winningLineupId, bool replay = false)
+    public void PublishMapStatus(
+        eMapStatus status,
+        Guid? winningLineupId,
+        bool replay = false,
+        ePauseReason? pauseReason = null
+    )
     {
         if (_environmentService.IsOfflineMode())
         {
@@ -144,7 +149,8 @@ public class MatchEvents
                 winningLineupId,
                 _mapStatusClock.Next(DateTime.UtcNow),
                 _matchService.GetCurrentMatch()?.GetActiveMapId(),
-                replay
+                replay,
+                pauseReason
             )
         );
     }

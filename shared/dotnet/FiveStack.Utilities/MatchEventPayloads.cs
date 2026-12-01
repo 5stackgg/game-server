@@ -34,7 +34,8 @@ namespace FiveStack.Utilities
             Guid? winningLineupId,
             DateTime time,
             Guid? mapId,
-            bool replay = false
+            bool replay = false,
+            ePauseReason? pauseReason = null
         )
         {
             var data = new Dictionary<string, object>
@@ -52,6 +53,11 @@ namespace FiveStack.Utilities
             if (replay && status == eMapStatus.Warmup)
             {
                 data[ReplayKey] = true;
+            }
+
+            if (pauseReason != null && status == eMapStatus.Paused)
+            {
+                data["pause_reason"] = pauseReason.Value.ToString();
             }
 
             return data;
