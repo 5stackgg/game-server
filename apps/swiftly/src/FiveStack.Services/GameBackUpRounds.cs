@@ -348,7 +348,7 @@ public class GameBackUpRounds
             return;
         }
 
-        GiveBackVotePause(passed);
+        GiveBackVotePause(null);
     }
 
     // A hold turns backups off itself and offers its vote straight away, so
@@ -364,7 +364,7 @@ public class GameBackUpRounds
         }
 
         SetBackupWriting(!IsHoldingForRestore());
-        GiveBackVotePause(passed);
+        GiveBackVotePause(null);
     }
 
     // A vote that passed and restored nothing gives back what one that failed does.
@@ -395,7 +395,6 @@ public class GameBackUpRounds
         }
 
         _logger.LogWarning("The restore the players voted for never came, giving the pause back");
-        _matchEvents.WithdrawRestoreRequests();
         GiveBackVotePause(_restore.TakePassedVote());
     }
 
@@ -411,7 +410,7 @@ public class GameBackUpRounds
 
     public bool HoldsTheMatch()
     {
-        return IsHoldingForRestore();
+        return IsHoldingForRestore() || IsPlayersVoteOpen() || IsVotePauseOn();
     }
 
     private Guid? ActiveMapId()
@@ -476,7 +475,7 @@ public class GameBackUpRounds
 
         _logger.LogInformation($"Resume refused:{refusal.English}");
 
-        if (player == null || refusal != null)
+        if (player == null)
         {
             TellEveryone(refusal);
             return;
@@ -682,7 +681,7 @@ public class GameBackUpRounds
 
         // A round still held by a vote that passed is not one anybody paused.
         bool pausedAlready =
-            match.IsHeldForResume();
+            match.IsPaused() || match.IsHeldForResume();
 
         _gameServer.SendCommands(["mp_pause_match"]);
 
@@ -746,7 +745,7 @@ public class GameBackUpRounds
 
                     if (!recovering)
                     {
-                        _logger.LogInformation("no wait");
+                        AwaitLoad(pausedAlready);
                     }
 
                     SendRestoreRoundToBackend(round);
@@ -1050,7 +1049,6 @@ public class GameBackUpRounds
                 _gameServer.SendCommands(
                     [$"mp_backup_restore_load_file {backupRoundFileName}"]
                 );
-                _restore.TakePassedVote();
                 _matchService.GetCurrentMatch()?.timeoutSystem.GiveBackBreaks(round);
                 _matchService.GetCurrentMatch()?.timeoutSystem.EndBreakFor(ePauseReason.Restore);
                 _matchService.GetCurrentMatch()?.PauseMatch(ePauseReason.Restore);
