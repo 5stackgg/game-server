@@ -22,6 +22,6 @@ public class MatchMap
 
     public bool KeepsPauseReason()
     {
-        return pause_reason != "";
+        return true;
     }
 }

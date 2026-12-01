@@ -428,8 +428,6 @@ public class MatchManager
 
         if (_environmentService.IsOfflineMode() && currentMap != null)
         {
-            OfflineMatchState.Record(currentMap, eMapStatus.Paused, null, _pauseReason);
-            _matchService.SaveOfflineProgress();
         }
     }
 
@@ -437,7 +435,7 @@ public class MatchManager
     // only alert again.
     public void PauseTakenOver()
     {
-        if (GetCurrentMap() == null)
+        if (_environmentService.IsOfflineMode() || GetCurrentMap()?.KeepsPauseReason() == true)
         {
             RepublishPause(takenOver: true);
         }
@@ -586,9 +584,7 @@ public class MatchManager
 
         // Only a plugin that knows nothing of the pause, or it would undo a newer one.
         ePauseReason? kept =
-            _currentMapStatus == eMapStatus.Unknown
-                ? PauseReasonUtility.Kept(currentMap?.pause_reason)
-                : null;
+            PauseReasonUtility.Kept(currentMap?.pause_reason);
 
         switch (status)
         {
@@ -641,7 +637,7 @@ public class MatchManager
                     break;
                 }
 
-                if (kept == null || kept == ePauseReason.Break)
+                if (kept == null)
                 {
                     kept = ePauseReason.Admin;
                 }

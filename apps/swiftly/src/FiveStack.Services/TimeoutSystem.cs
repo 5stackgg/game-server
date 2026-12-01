@@ -567,10 +567,8 @@ public class TimeoutSystem
             case ePauseReason.Break:
                 return RearmBreak();
             case ePauseReason.Admin:
-                RearmHold();
                 return false;
             case ePauseReason.Tech:
-                WaitForBothTeams();
                 return false;
             default:
                 return false;
@@ -580,14 +578,6 @@ public class TimeoutSystem
     // The timers a pause ran on went with the plugin that started them.
     public void CameBackTo(ePauseReason? reason)
     {
-        if (reason == ePauseReason.Roster)
-        {
-            WaitForRosterAgain();
-        }
-        else if (reason == ePauseReason.Camera)
-        {
-            _cameraSystem.PauseIfOwed();
-        }
     }
 
     // Staff hold a break, so an admin pause in a break round's freeze time is that hold.
@@ -738,7 +728,6 @@ public class TimeoutSystem
         if (owedAfterPause != null && match.IsPaused())
         {
             match.HandPauseTo(ePauseReason.Break);
-            match.PauseTakenOver();
             return true;
         }
 
