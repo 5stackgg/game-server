@@ -138,25 +138,45 @@ public class ServerAccessBookTests
         ServerAccessBook book = new();
         book.Answered(["1"], ["1"], null);
 
-        book.Left("1");
+        book.Left("1", false);
 
         Assert.False(book.IsDenied("1"));
     }
 
-    // A crash and a quick reconnect: the old session's disconnect lands after
-    // the new connect was refused, and must not let the new one stay.
+    // A crashed session still counts as connected when its player comes back,
+    // so the gate records nothing for the new one, and the old one times out
+    // with the new one in.
     [Fact]
-    public void AnOlderSessionLeavingKeepsANewerConnectsDenial()
+    public void ASessionLeavingWhileANewerOneWithItsIdIsInKeepsTheDenial()
+    {
+        ServerAccessBook book = new();
+
+        book.Connecting("1", false, false);
+        book.Answered(["1"], ["1"], null);
+        book.Connecting("1", false, true);
+        book.Left("1", true);
+
+        Assert.True(book.IsDenied("1"));
+
+        book.Left("1", false);
+
+        Assert.False(book.IsDenied("1"));
+    }
+
+    // A session already on its way out no longer counts as connected, so the
+    // new connect is recorded, and the old one's disconnect can land after it.
+    [Fact]
+    public void ASessionOnItsWayOutLeavingAfterANewerConnectKeepsThatOnesDenial()
     {
         ServerAccessBook book = new();
 
         book.Connecting("1", false, false);
         book.Connecting("1", true, false);
-        book.Left("1");
+        book.Left("1", false);
 
         Assert.True(book.IsDenied("1"));
 
-        book.Left("1");
+        book.Left("1", false);
 
         Assert.False(book.IsDenied("1"));
     }

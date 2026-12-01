@@ -100,12 +100,18 @@ public partial class PlayerManagementPlugin : BasePlugin, IPluginConfig<PlayerMa
             }
 
             ulong steamId = SteamIdOf(player);
+            bool stillHere = Humans()
+                .Any(other =>
+                    other.Slot != slot
+                    && SteamIdOf(other) == steamId
+                    && other.Connected == PlayerConnectedState.Connected
+                );
 
             _book.Left(steamId.ToString());
-            _access.Left(steamId.ToString());
+            _access.Left(steamId.ToString(), stillHere);
             _applied.Remove(steamId);
             _mutedByUs.Remove(steamId);
-            _kicks.Left(steamId);
+            _kicks.Left(steamId, stillHere);
         });
 
         RegisterListener<Listeners.OnMapEnd>(() =>
@@ -338,23 +344,23 @@ public partial class PlayerManagementPlugin : BasePlugin, IPluginConfig<PlayerMa
         {
             ulong steamId = SteamIdOf(player);
             bool awaiting = _book.IsAwaiting(steamId.ToString());
-            SanctionState state = awaiting
-                ? SanctionState.None
-                : _book.StateFor(steamId.ToString(), now);
+            SanctionState cached = _book.StateFor(steamId.ToString(), now);
+            SanctionState state = awaiting ? SanctionState.None : cached;
             SanctionState previous = _applied.GetValueOrDefault(steamId, SanctionState.None);
             eSanctionChange changes = SanctionState.Changes(previous, state);
 
-            // A refused player is dealt with before the awaiting skip: they
-            // must not play while the sanctions answer is still out.
+            // A refused player and a banned rejoin are dealt with before the
+            // awaiting skip: they must not play while the sanctions answer is out.
             eEnforceStep step = KickLedger.Step(
                 awaiting,
                 changes,
-                _access.IsDenied(steamId.ToString())
+                _access.IsDenied(steamId.ToString()),
+                _rejoin.Holds(steamId, cached)
             );
 
             if (step == eEnforceStep.KickBanned)
             {
-                _applied[steamId] = state;
+                _applied[steamId] = cached;
 
                 if (_kicks.Kick(steamId))
                 {

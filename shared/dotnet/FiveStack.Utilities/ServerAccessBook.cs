@@ -123,8 +123,9 @@ public class ServerAccessBook
     // A denial is only good for the visit it was given on: a player removed
     // and later re-added must not be kicked on the way back in by a stale one.
     // A session that leaves after a newer one connected, as after a crash and
-    // a quick reconnect, must not clear the newer one's.
-    public void Left(string steamId)
+    // a quick reconnect, must not clear the newer one's, nor one leaving while
+    // the newer one is already in.
+    public void Left(string steamId, bool stillHere)
     {
         lock (_lock)
         {

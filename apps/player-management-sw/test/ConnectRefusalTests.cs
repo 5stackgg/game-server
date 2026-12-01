@@ -110,7 +110,7 @@ public class ConnectRefusalTests
         Assert.True(enforce >= 0, "Enforce is gone or renamed");
 
         Assert.Matches(
-            @"eEnforceStep step = KickLedger\.Step\(\s*awaiting,\s*changes,\s*_access\.IsDenied\(steamId\.ToString\(\)\)\s*\);",
+            @"eEnforceStep step = KickLedger\.Step\(\s*awaiting,\s*changes,\s*_access\.IsDenied\(steamId\.ToString\(\)\),\s*_rejoin\.Holds\(steamId, cached\)\s*\);",
             plugin[enforce..]
         );
 
@@ -120,7 +120,9 @@ public class ConnectRefusalTests
         Assert.True(banned >= 0 && banned < refused && refused < awaiting);
         Assert.Matches(@"if \(_kicks\.Kick\(steamId\)\)\s*\{\s*_rejoin\.Kicked\(steamId\);", plugin);
         Assert.DoesNotContain("_kicked", plugin);
-        Assert.Contains("_kicks.Left(steamId);", plugin);
+        Assert.Matches(@"bool stillHere = Humans\(\)\s*\.Any\(", plugin);
+        Assert.Contains("_access.Left(steamId.ToString(), stillHere);", plugin);
+        Assert.Contains("_kicks.Left(steamId, stillHere);", plugin);
 
         Assert.Matches(
             @"if\s*\(_access\.IsDenied\(SteamIdOf\(player\)\.ToString\(\)\)\)\s*\{\s*return HookResult\.Stop;\s*\}\s*SanctionState state = _book\.StateFor\(",

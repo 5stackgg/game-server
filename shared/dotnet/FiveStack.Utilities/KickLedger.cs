@@ -11,8 +11,15 @@ public class KickLedger
     private readonly Dictionary<ulong, DateTimeOffset> _refusing = new();
 
     // A ban comes before the access list: it holds on every server and only
-    // its kick arms the refusal of a rejoin at the door.
-    public static eEnforceStep Step(bool awaiting, eSanctionChange changes, bool denied)
+    // its kick arms the refusal of a rejoin at the door. A rejoin the door let
+    // through, still banned in the cache, is kicked without waiting for the
+    // panel, as the door would have refused it.
+    public static eEnforceStep Step(
+        bool awaiting,
+        eSanctionChange changes,
+        bool denied,
+        bool bannedRejoin
+    )
     {
         if (!awaiting && changes.HasFlag(eSanctionChange.Banned))
         {
@@ -76,7 +83,9 @@ public class KickLedger
         }
     }
 
-    public void Left(ulong steamId)
+    // Kept while another session with the same id is in, as after a crash and
+    // a quick reconnect.
+    public void Left(ulong steamId, bool stillHere)
     {
         _kicked.Remove(steamId);
         _refusing.Remove(steamId);

@@ -92,4 +92,21 @@ public class BannedRejoinGateTests
 
         Assert.False(gate.Refuse(0, book, Now));
     }
+
+    // Without a server password the door lets a banned rejoin through, and
+    // Enforce kicks them on this answer rather than the panel's.
+    [Fact]
+    public void HoldsALetInPlayerTheDoorWouldHaveRefusedWithoutAskingThePanel()
+    {
+        SanctionBook book = Banned("1");
+        BannedRejoinGate gate = new();
+        gate.Kicked(1);
+
+        Assert.True(gate.Holds(1, book.StateFor("1", Now)));
+        Assert.False(book.IsAwaiting("1"));
+
+        Assert.False(gate.Holds(2, book.StateFor("1", Now)));
+        Assert.False(gate.Holds(1, SanctionState.None));
+        Assert.False(gate.Holds(0, book.StateFor("1", Now)));
+    }
 }

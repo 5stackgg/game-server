@@ -9,28 +9,39 @@ public class KickLedgerTests
     private static readonly DateTimeOffset Now = new(2026, 11, 30, 12, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(4);
 
-    // A banned player who is also off the list was told about the list, and
-    // the ban's kick never armed the refusal of their rejoin.
     [Fact]
     public void ABanIsKickedBeforeTheAccessList()
     {
         Assert.Equal(
             eEnforceStep.KickBanned,
-            KickLedger.Step(false, eSanctionChange.Banned, true)
+            KickLedger.Step(false, eSanctionChange.Banned, true, false)
         );
         Assert.Equal(
             eEnforceStep.KickBanned,
-            KickLedger.Step(false, eSanctionChange.Banned | eSanctionChange.Muted, false)
+            KickLedger.Step(false, eSanctionChange.Banned | eSanctionChange.Muted, false, false)
+        );
+    }
+
+    [Fact]
+    public void ABannedRejoinTheDoorLetThroughIsKickedWithoutWaitingForThePanel()
+    {
+        Assert.Equal(
+            eEnforceStep.KickBanned,
+            KickLedger.Step(true, eSanctionChange.None, false, true)
+        );
+        Assert.Equal(
+            eEnforceStep.KickBanned,
+            KickLedger.Step(true, eSanctionChange.None, true, true)
         );
     }
 
     [Fact]
     public void ARefusedPlayerIsDealtWithEvenWhileTheSanctionsAnswerIsOut()
     {
-        Assert.Equal(eEnforceStep.Refuse, KickLedger.Step(true, eSanctionChange.None, true));
-        Assert.Equal(eEnforceStep.Refuse, KickLedger.Step(false, eSanctionChange.Muted, true));
-        Assert.Equal(eEnforceStep.Await, KickLedger.Step(true, eSanctionChange.None, false));
-        Assert.Equal(eEnforceStep.Apply, KickLedger.Step(false, eSanctionChange.Muted, false));
+        Assert.Equal(eEnforceStep.Refuse, KickLedger.Step(true, eSanctionChange.None, true, false));
+        Assert.Equal(eEnforceStep.Refuse, KickLedger.Step(false, eSanctionChange.Muted, true, false));
+        Assert.Equal(eEnforceStep.Await, KickLedger.Step(true, eSanctionChange.None, false, false));
+        Assert.Equal(eEnforceStep.Apply, KickLedger.Step(false, eSanctionChange.Muted, false, false));
     }
 
     [Fact]
@@ -45,8 +56,6 @@ public class KickLedgerTests
         Assert.False(kicks.Kick(Player));
     }
 
-    // Marking a refused player kicked before the kick left them unkickable for
-    // the rest of the visit once their denial cleared during the wait.
     [Fact]
     public void ADenialThatClearsDuringTheWaitLeavesALaterBanToKick()
     {
@@ -93,9 +102,23 @@ public class KickLedgerTests
         kicks.KeepOnly([]);
         Assert.True(kicks.Kick(Player));
 
-        kicks.Left(Player);
+        kicks.Left(Player, false);
         Assert.Equal(eAccessRefusal.Warn, kicks.Refused(Player, Now, Wait));
         kicks.KeepOnly([]);
         Assert.Equal(eAccessRefusal.Warn, kicks.Refused(Player, Now, Wait));
+    }
+
+    [Fact]
+    public void ASessionLeavingWhileAnotherWithItsIdIsInKeepsItsKick()
+    {
+        KickLedger kicks = new();
+
+        kicks.Refused(Player, Now, Wait);
+        kicks.Left(Player, true);
+        Assert.Equal(eAccessRefusal.Hold, kicks.Refused(Player, Now.AddSeconds(1), Wait));
+
+        Assert.True(kicks.Kick(Player));
+        kicks.Left(Player, true);
+        Assert.False(kicks.Kick(Player));
     }
 }
