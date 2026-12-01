@@ -244,8 +244,8 @@ public class TimeoutSystem
         bool overrides =
             player != null
             && BreakUtility.OverridesResume(
-                IsBreak(),
-                IsHeld(),
+                _breakPause,
+                _breakHeld,
                 ConnectedRole(player, matchData),
                 LineupRole(player, matchData),
                 InMatch(player, matchData),
