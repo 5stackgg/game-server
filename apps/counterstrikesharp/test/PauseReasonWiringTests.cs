@@ -50,6 +50,7 @@ public class PauseReasonWiringTests
     [InlineData("FiveStack.Services", "CameraSystem.cs", "private void OnCamerasLost(", "Camera")]
     [InlineData("FiveStack.Services", "GameBackUpRounds.cs", "public void RestoreRound(", "Restore")]
     [InlineData("FiveStack.Services", "TimeoutSystem.cs", "private void PauseTechMatch(", "Tech")]
+    [InlineData("FiveStack.Services", "TimeoutSystem.cs", "private bool ArmBreak(", "Break")]
     public void Every_Pause_Says_Why(string folder, string file, string signature, string reason)
     {
         MatchCollection pauses = Regex.Matches(
@@ -113,7 +114,7 @@ public class PauseReasonWiringTests
             @"ResumeMatch\(message\);\s*if \(!match\.IsPaused\(\) && _cameraSystem\.IsBlocking\(\)\)\s*\{\s*_cameraSystem\.Override\(\);\s*\}",
             Method(timeout, "private void Resume(")
         );
-        Assert.Equal(2, Regex.Matches(request, @"\bResume\(match, resumeMessage\);").Count);
+        Assert.Equal(2, Regex.Matches(request, @"\bResume\(match, resumeMessage, player\);").Count);
         Assert.Single(Regex.Matches(request, @"ResumeMatch\("));
     }
 
@@ -192,5 +193,36 @@ public class PauseReasonWiringTests
         );
         Assert.Contains("forLeaver: true", Method(source, "private void OfferLeaverSurrender("));
         Assert.DoesNotContain("forLeaver", Code("FiveStack.Commands", "Surrender.cs"));
+    }
+
+    // The caller's side and the setting decide a tactical timeout: a playing
+    // admin or organizer gets none their teammates lack, and a coach, who
+    // watches from spectators, calls their own lineup's.
+    [Fact]
+    public void A_Tactical_Timeout_Goes_By_The_Callers_Side_And_The_Setting_Alone()
+    {
+        string timeout = Code("FiveStack.Services", "TimeoutSystem.cs");
+        string call = Method(timeout, "public void CallTacTimeout(");
+
+        Assert.Matches(
+            @"TimeoutUtility\.TacticalTimeoutRefusal\(\s*GetTacticalTimeoutSetting\(\),\s*side == CsTeam\.Terrorist \|\| side == CsTeam\.CounterTerrorist,",
+            call
+        );
+        Assert.DoesNotContain("CanPause(", call);
+        Assert.DoesNotContain("IsAdminOrOrganizer(", call);
+        Assert.DoesNotContain("player.Team ==", call);
+        Before(call, "\"timeout.cannot_tac_not_live\"", "TacticalTimeoutRefusal(");
+        Before(call, "IsTimeoutActive()", "TacticalTimeoutRefusal(");
+        Before(call, "TacticalTimeoutRefusal(", "timeoutsAvailable == 0");
+
+        string side = Method(timeout, "private CsTeam TimeoutSide(");
+
+        Before(side, "_coachSystem.IsCoach(", "TeamUtility.GetLineupSide(");
+        Assert.Contains("matchData.lineup_1.coach_steam_id", side);
+
+        string resume = Method(timeout, "public void RequestResume(");
+
+        Assert.Contains("_teamsPendingResume.Contains(side)", resume);
+        Assert.Contains("_teamsPendingResume.Remove(side)", resume);
     }
 }

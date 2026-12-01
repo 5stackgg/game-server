@@ -109,7 +109,50 @@ public partial class PlayerManagementPlugin
                 hook.GetParam<nint>(6),
                 hook.GetParam<int>(7)
             );
+
+            // A player this server kicked for a ban, still banned: refused
+            // here on a password server. Without one, Enforce kicks them again
+            // (an empty ticket loops).
+            if (
+                _rejoin.Refuse(steamId, _book, DateTimeOffset.UtcNow)
+                && ConnectRefusal.ByPassword(ConVar.Find("sv_password")?.StringValue)
+            )
+            {
+                _loop?.Request();
+                Logger.LogInformation("refusing banned player {steamId} at connect", steamId);
+                hook.SetParam(5, RefusedPasswordBuffer);
+
+                return HookResult.Continue;
+            }
+
             eServerAccess access = _access.Decide(steamId.ToString());
+
+            // Without a password there is no clean refusal at the door (an
+            // empty ticket loops), so a refused player is let in and kicked
+            // with the reason by Enforce.
+            bool refuse =
+                access == eServerAccess.Denied
+                && ConnectRefusal.ByPassword(ConVar.Find("sv_password")?.StringValue);
+
+            if (steamId != 0 && !refuse)
+            {
+                // Its own guard: a failure here must not skip the password swap.
+                try
+                {
+                    _access.Connecting(
+                        steamId.ToString(),
+                        access == eServerAccess.Denied,
+                        Humans().Any(player =>
+                            SteamIdOf(player) == steamId
+                            && player.Connected == PlayerConnectedState.Connected
+                        )
+                    );
+                }
+                catch (Exception error)
+                {
+                    Logger.LogError(error, "access bookkeeping failed for {steamId}", steamId);
+                }
+            }
 
             if (access is eServerAccess.Unknown or eServerAccess.Open)
             {
@@ -127,17 +170,9 @@ public partial class PlayerManagementPlugin
                 password != nint.Zero
             );
 
-            if (
-                access == eServerAccess.Denied
-                && ConnectRefusal.ByPassword(ConVar.Find("sv_password")?.StringValue)
-            )
+            if (refuse)
             {
                 hook.SetParam(5, RefusedPasswordBuffer);
-            }
-            else if (access == eServerAccess.Denied)
-            {
-                hook.SetParam(6, 0);
-                hook.SetParam(7, 0);
             }
             else if (password != nint.Zero)
             {

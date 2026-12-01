@@ -191,6 +191,12 @@ materialize_for_write() {
   printf '%s/%s\n' "$current" "$(basename "$relative")"
 }
 
+# A plugin database's password reaches the server as an env var from a k8s
+# Secret, and its place in the file as ${PLUGIN_DATABASE_PASSWORD_<NAME>}.
+# The value lands inside a JSON string, so it is escaped. Any other ${...} in a
+# config is the plugin's own and stays as written.
+PLUGIN_DATABASE_PASSWORD_RE='\$\{(?<name>PLUGIN_DATABASE_PASSWORD_[A-Z][A-Z0-9_]{1,29})\}'
+
 # PLUGIN_CONFIGS is base64 JSON mapping a game/csgo-relative path to its contents.
 write_plugin_configs() {
   local root="$1"
@@ -233,7 +239,23 @@ write_plugin_configs() {
       rm -f "$destination"
     fi
 
-    printf '%s' "$decoded" | jq -r --arg key "$relative" '.[$key]' > "$destination"
+    local unset_name
+    while IFS= read -r unset_name; do
+      if [ -n "$unset_name" ]; then
+        echo "---Plugin Configs: ${relative} needs ${unset_name}, which is not set---" >&2
+      fi
+    done < <(printf '%s' "$decoded" | jq -r --arg key "$relative" --arg re "$PLUGIN_DATABASE_PASSWORD_RE" '
+      .[$key]
+      | if type == "string" then [scan($re) | .[0]] else [] end
+      | unique[]
+      | select(($ENV[.] // "") == "")' 2>/dev/null)
+
+    printf '%s' "$decoded" | jq -r --arg key "$relative" --arg re "$PLUGIN_DATABASE_PASSWORD_RE" '
+      .[$key]
+      | if type == "string" and test($re) then
+          gsub($re; if ($ENV[.name] // "") == "" then "${" + .name + "}"
+                    else $ENV[.name] | tojson | .[1:-1] end)
+        else . end' > "$destination"
     echo "---Plugin Configs: wrote ${relative}---"
   done <<< "$paths"
 }
@@ -364,6 +386,40 @@ ensure_p2p_ice_disabled() {
   fi
 
   printf 'net_option P2P_Transport_ICE_Enable 0\n' >> "$file"
+}
+
+# The engine loads only the first libserver.so on the search path. With
+# Metamod's directly above SwiftlyS2's, Metamod loads and then takes SwiftlyS2's
+# as the game; the other way round Metamod never loads at all. So the line is
+# moved there wherever it was. A server that doesn't want Metamod is left alone.
+place_metamod_loader() {
+  local gameinfo="$1"
+  local swiftlys2_line="$2"
+  local wanted="$3"
+  local metamod_line="                        Game    csgo/addons/metamod"
+
+  if [ "$wanted" != "true" ]; then
+    return 0
+  fi
+
+  local metamod_at swiftlys2_at
+  metamod_at=$(grep -nFx "$metamod_line" "$gameinfo" | cut -d: -f1 | head -n 1)
+  swiftlys2_at=$(grep -nFx "$swiftlys2_line" "$gameinfo" | cut -d: -f1 | head -n 1)
+
+  if [ -z "$swiftlys2_at" ]; then
+    echo "---Metamod: no SwiftlyS2 loader in ${gameinfo}, leaving Metamod off---" >&2
+    return 1
+  fi
+
+  if [ -n "$metamod_at" ] && [ "$metamod_at" -eq $((swiftlys2_at - 1)) ] &&
+    [ "$(grep -c 'csgo/addons/metamod' "$gameinfo")" -eq 1 ]; then
+    return 0
+  fi
+
+  echo "---Adding Metamod Loader above SwiftlyS2---"
+  sed -i '/^[[:space:]]*Game[[:space:]]\+csgo\/addons\/metamod[[:space:]]*\r\?$/d' "$gameinfo"
+  swiftlys2_at=$(grep -nFx "$swiftlys2_line" "$gameinfo" | cut -d: -f1 | head -n 1)
+  sed -i "${swiftlys2_at}i\\$metamod_line" "$gameinfo"
 }
 
 # Only whole-line // comments are stripped; a trailing // may be inside a URL.

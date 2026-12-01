@@ -2,9 +2,6 @@ using System.Text.RegularExpressions;
 using FiveStack.Utilities;
 using Xunit;
 
-// An empty Steam ticket made the engine challenge a refused client again,
-// forever, each try holding a slot until the server was full. With a server
-// password the client is handed one that can't match, and refused once.
 public class ConnectRefusalTests
 {
     private static string Code(string app, params string[] path)
@@ -48,37 +45,114 @@ public class ConnectRefusalTests
         Assert.Contains(ConnectRefusal.Password, character => char.IsControl(character));
     }
 
-    private static void RefusesWithThePasswordBeforeStrippingTheTicket(string hook, string byPassword, string stripped)
+    // Without a password the Swiftly gate lets the client in and kicks it
+    // with the reason, so it never strips the ticket. OnClientConnected's Stop
+    // carries no reason, so it is no way to refuse there either.
+    [Fact]
+    public void TheSwiftlyAccessGateRefusesWithThePasswordAndOtherwiseMarksTheKick()
     {
-        Match password = Regex.Match(hook, byPassword);
-        Match ticket = Regex.Match(hook, stripped);
+        string hook = Code("player-management-sw", "ConnectGate.cs");
 
-        Assert.True(password.Success, "the refused password path is gone or changed");
-        Assert.True(ticket.Success, "the empty ticket path is gone or changed");
-        Assert.True(password.Index < ticket.Index);
         Assert.Matches(
-            @"RefusedPasswordBuffer = Marshal\.StringToCoTaskMemUTF8\(\s*ConnectRefusal\.Password\s*\)",
+            @"bool refuse =\s*access == eServerAccess\.Denied\s*&&\s*ConnectRefusal\.ByPassword\(Core\.ConVar\.Find<string>\(""sv_password""\)\?\.Value\);",
+            hook
+        );
+        Assert.Contains("return refuse ? RefusedPasswordBuffer : password;", hook);
+        Assert.Matches(
+            @"connectMsg,\s*swapped != nint\.Zero \? swapped : password,\s*authTicket,\s*authTicketLength,\s*isLowViolence",
+            hook
+        );
+        Assert.DoesNotMatch(@"nint\.Zero,\s*0,\s*isLowViolence", hook);
+        Assert.Matches(
+            @"if \(steamId != 0 && !refuse\)\s*\{\s*try\s*\{\s*_access\.Connecting\(\s*steamId\.ToString\(\),\s*access == eServerAccess\.Denied,\s*Humans\(\)\.Any\(",
             hook
         );
     }
 
     [Fact]
-    public void TheSwiftlyAccessGateRefusesWithThePasswordAndOnlyStripsTheTicketWithoutOne()
+    public void TheCounterStrikeSharpAccessGateRefusesWithThePasswordAndOtherwiseMarksTheKick()
     {
-        RefusesWithThePasswordBeforeStrippingTheTicket(
-            Code("player-management-sw", "ConnectGate.cs"),
-            @"if\s*\(\s*access == eServerAccess\.Denied\s*&&\s*ConnectRefusal\.ByPassword\(\s*Core\.ConVar\.Find<string>\(""sv_password""\)\?\.Value\s*\)\s*\)\s*\{\s*return next\(\)\(\s*server,\s*name,\s*address,\s*netInfo,\s*connectMsg,\s*RefusedPasswordBuffer,\s*authTicket,\s*authTicketLength,\s*isLowViolence\s*\);",
-            @"if\s*\(access == eServerAccess\.Denied\)\s*\{\s*return next\(\)\(\s*server,\s*name,\s*address,\s*netInfo,\s*connectMsg,\s*password,\s*nint\.Zero,\s*0,"
+        string hook = Code("player-management-css", "ConnectGate.cs");
+
+        Assert.Matches(
+            @"bool refuse =\s*access == eServerAccess\.Denied\s*&&\s*ConnectRefusal\.ByPassword\(ConVar\.Find\(""sv_password""\)\?\.StringValue\);",
+            hook
+        );
+        Assert.Matches(@"if \(refuse\)\s*\{\s*hook\.SetParam\(5, RefusedPasswordBuffer\);\s*\}", hook);
+        Assert.Matches(
+            @"RefusedPasswordBuffer = Marshal\.StringToCoTaskMemUTF8\(\s*ConnectRefusal\.Password\s*\)",
+            hook
+        );
+        Assert.DoesNotMatch(@"hook\.SetParam\(\s*[67]\s*,", hook);
+        Assert.Matches(
+            @"if \(steamId != 0 && !refuse\)\s*\{\s*try\s*\{\s*_access\.Connecting\(\s*steamId\.ToString\(\),\s*access == eServerAccess\.Denied,\s*Humans\(\)\.Any\(",
+            hook
+        );
+        Assert.Matches(
+            @"_rejoin\.Refuse\(steamId, _book, DateTimeOffset\.UtcNow\)\s*&&\s*ConnectRefusal\.ByPassword\(ConVar\.Find\(""sv_password""\)\?\.StringValue\)\s*\)\s*\{[\s\S]*?hook\.SetParam\(5, RefusedPasswordBuffer\);",
+            hook
         );
     }
 
-    [Fact]
-    public void TheCounterStrikeSharpAccessGateRefusesWithThePasswordAndOnlyStripsTheTicketWithoutOne()
+    // A ban is kicked first, a refused player is kicked even while the
+    // sanctions answer is out, and neither is kicked twice.
+    [Theory]
+    [InlineData("player-management-sw")]
+    [InlineData("player-management-css")]
+    public void EnforceKicksABanFirstAndARefusedPlayerBeforeTheSanctionsAnswer(string app)
     {
-        RefusesWithThePasswordBeforeStrippingTheTicket(
-            Code("player-management-css", "ConnectGate.cs"),
-            @"if\s*\(\s*access == eServerAccess\.Denied\s*&&\s*ConnectRefusal\.ByPassword\(ConVar\.Find\(""sv_password""\)\?\.StringValue\)\s*\)\s*\{\s*hook\.SetParam\(5, RefusedPasswordBuffer\);\s*\}",
-            @"else if \(access == eServerAccess\.Denied\)\s*\{\s*hook\.SetParam\(6, 0\);\s*hook\.SetParam\(7, 0\);"
+        string plugin = Code(app, "PlayerManagementPlugin.cs");
+
+        int enforce = plugin.IndexOf("private void Enforce(", StringComparison.Ordinal);
+        Assert.True(enforce >= 0, "Enforce is gone or renamed");
+
+        Assert.Matches(
+            @"eEnforceStep step = KickLedger\.Step\(\s*awaiting,\s*changes,\s*_access\.IsDenied\(steamId\.ToString\(\)\),\s*_rejoin\.Holds\(steamId, cached\)\s*\);",
+            plugin[enforce..]
+        );
+
+        int banned = plugin.IndexOf("step == eEnforceStep.KickBanned", enforce, StringComparison.Ordinal);
+        int refused = plugin.IndexOf("step == eEnforceStep.Refuse", enforce, StringComparison.Ordinal);
+        int awaiting = plugin.IndexOf("step == eEnforceStep.Await", enforce, StringComparison.Ordinal);
+        Assert.True(banned >= 0 && banned < refused && refused < awaiting);
+        Assert.Matches(@"if \(_kicks\.Kick\(steamId\)\)\s*\{\s*_rejoin\.Kicked\(steamId\);", plugin);
+        Assert.DoesNotContain("_kicked", plugin);
+        Assert.Matches(@"bool stillHere = Humans\(\)\s*\.Any\(", plugin);
+        Assert.Matches(
+            @"_access\.Left\(steamId\.ToString\(\), stillHere\);\s*_kicks\.Left\(steamId, stillHere\);\s*if \(stillHere\)\s*\{\s*return;\s*\}\s*_book\.Left\(steamId\.ToString\(\)\);\s*_applied\.Remove\(steamId\);\s*_mutedByUs\.Remove\(steamId\);",
+            plugin
+        );
+
+        Assert.Matches(
+            @"if\s*\(_access\.IsDenied\(SteamIdOf\(player\)\.ToString\(\)\)\)\s*\{\s*return HookResult\.Stop;\s*\}\s*SanctionState state = _book\.StateFor\(",
+            plugin
+        );
+    }
+
+    // CounterStrikeSharp can't put the reason on the kick, so a refused player
+    // reads it muted in spectators, and only a kick that is sent counts.
+    [Fact]
+    public void ARefusedCounterStrikeSharpPlayerWaitsOutTheKickMutedInSpectators()
+    {
+        string plugin = Code("player-management-css", "PlayerManagementPlugin.cs");
+
+        int from = plugin.IndexOf("private void RefuseAccess(", StringComparison.Ordinal);
+        Assert.True(from >= 0, "RefuseAccess is gone or renamed");
+        string refuse = plugin[from..plugin.IndexOf("\n    }\n", from, StringComparison.Ordinal)];
+
+        Assert.Contains("_kicks.Refused(steamId, now, RefusedKickWait)", refuse);
+        Assert.Matches(
+            @"refusal == eAccessRefusal\.Kick\)\s*\{\s*player\.Disconnect\(NetworkDisconnectionReason\.NETWORK_DISCONNECT_KICKED\);",
+            refuse
+        );
+        Assert.Contains("player.VoiceFlags |= VoiceFlags.Muted;", refuse);
+        Assert.Contains("_mutedByUs.Add(steamId);", refuse);
+        Assert.Contains("player.ChangeTeam(CsTeam.Spectator);", refuse);
+
+        Assert.Contains("AddCommandListener(\"jointeam\", OnJoinTeam, HookMode.Pre);", plugin);
+        Assert.Matches(
+            @"_access\.IsDenied\(SteamIdOf\(player\)\.ToString\(\)\)\s*\?\s*HookResult\.Stop",
+            plugin
         );
     }
 }

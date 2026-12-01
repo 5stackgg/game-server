@@ -9,15 +9,33 @@ public partial class FiveStackPlugin
 {
     [
         ConsoleCommand("css_r", "Toggles the player as ready"),
-        ConsoleCommand("css_ready", "Toggles the player as ready"),
-        ConsoleCommand("css_unready", "Toggles the player as ready"),
-        ConsoleCommand("css_ur", "Toggles the player as ready")
+        ConsoleCommand("css_ready", "Toggles the player as ready")
     ]
     [CommandHelper(whoCanExecute: CommandUsage.CLIENT_ONLY)]
     public void OnReady(CCSPlayerController? player, CommandInfo? command)
     {
         MatchManager? match = _matchService.GetCurrentMatch();
 
+        if (player != null && match != null && match.timeoutSystem.AnswerReady(player))
+        {
+            return;
+        }
+
+        ToggleWarmupReady(match, player);
+    }
+
+    [
+        ConsoleCommand("css_unready", "Toggles the player as ready"),
+        ConsoleCommand("css_ur", "Toggles the player as ready")
+    ]
+    [CommandHelper(whoCanExecute: CommandUsage.CLIENT_ONLY)]
+    public void OnUnready(CCSPlayerController? player, CommandInfo? command)
+    {
+        ToggleWarmupReady(_matchService.GetCurrentMatch(), player);
+    }
+
+    private static void ToggleWarmupReady(MatchManager? match, CCSPlayerController? player)
+    {
         if (player == null || match == null || match.GetCurrentMapStatus() != eMapStatus.Warmup)
         {
             return;

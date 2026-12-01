@@ -139,4 +139,58 @@ public class TimeoutStaffTests
             TimeoutUtility.CanPause(setting, null, ePlayerRoles.Administrator, false, false)
         );
     }
+
+    [Theory]
+    [InlineData(eTimeoutSettings.Coach, "coach")]
+    [InlineData(eTimeoutSettings.CoachAndCaptains, "coach_and_captains")]
+    [InlineData(eTimeoutSettings.Admin, "admin")]
+    public void A_Resume_Refusal_Says_Who_The_Setting_Lets_Through(
+        eTimeoutSettings setting,
+        string who
+    )
+    {
+        Assert.Equal($"timeout.not_allowed.resume.{who}", TimeoutUtility.ResumeRefusal(setting));
+    }
+
+    [Fact]
+    public void Nobody_Off_The_Two_Sides_Can_Call_A_Tactical_Timeout()
+    {
+        foreach (eTimeoutSettings setting in Settings)
+        {
+            Assert.Equal(
+                "timeout.tac_needs_team",
+                TimeoutUtility.TacticalTimeoutRefusal(setting, false, false, false)
+            );
+            Assert.Equal(
+                "timeout.tac_needs_team",
+                TimeoutUtility.TacticalTimeoutRefusal(setting, false, true, true)
+            );
+        }
+    }
+
+    [Theory]
+    [InlineData(eTimeoutSettings.CoachAndPlayers, false, false, null)]
+    [InlineData(eTimeoutSettings.CoachAndCaptains, false, true, null)]
+    [InlineData(eTimeoutSettings.CoachAndCaptains, true, false, null)]
+    [InlineData(
+        eTimeoutSettings.CoachAndCaptains,
+        false,
+        false,
+        "timeout.not_allowed.tactical_timeout.coach_and_captains"
+    )]
+    [InlineData(eTimeoutSettings.Coach, true, false, null)]
+    [InlineData(eTimeoutSettings.Coach, false, true, "timeout.not_allowed.tactical_timeout.coach")]
+    [InlineData(eTimeoutSettings.Admin, true, true, "timeout.not_allowed.tactical_timeout.admin")]
+    public void Someone_On_A_Side_Calls_A_Tactical_Timeout_As_The_Setting_Allows(
+        eTimeoutSettings setting,
+        bool isCoach,
+        bool isCaptain,
+        string? refusal
+    )
+    {
+        Assert.Equal(
+            refusal,
+            TimeoutUtility.TacticalTimeoutRefusal(setting, true, isCoach, isCaptain)
+        );
+    }
 }

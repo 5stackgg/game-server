@@ -20,6 +20,11 @@ public class TimeoutSystem
     private DateTime? _reconnectTimeoutEnds;
     private bool _reconnectTimeoutOwed;
     private bool _waitsOnEmptyLineup;
+    private bool _breakPause;
+    private bool _breakHeld;
+    private readonly HashSet<(Guid MapId, int Round)> _breaksTaken = new();
+    private (Guid MapId, int Round)? _breakKey;
+    private (Guid MapId, int Round)? _breakAfterPause;
     private readonly MatchEvents _matchEvents;
     private readonly GameServer _gameServer;
     private readonly MatchService _matchService;
@@ -87,6 +92,17 @@ public class TimeoutSystem
         if (IsTimeoutActive())
         {
             SendTimeoutAlreadyActiveMessage(player);
+            return;
+        }
+
+        if (IsBreak() && (player == null || IsBreakStaff(player, match.GetMatchData())))
+        {
+            HoldBreak(match);
+            match.RepublishPause();
+            _gameServer.MessageEach(
+                HudDestination.Alert,
+                viewer => _gameServer.Localize(viewer, "timeout.admin_paused")
+            );
             return;
         }
 
@@ -171,52 +187,48 @@ public class TimeoutSystem
         );
     }
 
-    private bool CanCallTacticalTimeout(CCSPlayerController? player)
+    // Coaches watch from spectators, so a coach's side is their lineup's.
+    private CsTeam TimeoutSide(CCSPlayerController player)
+    {
+        if (player.Team == CsTeam.Terrorist || player.Team == CsTeam.CounterTerrorist)
+        {
+            return player.Team;
+        }
+
+        MatchManager? match = _matchService.GetCurrentMatch();
+        MatchData? matchData = match?.GetMatchData();
+        MatchMap? currentMap = match?.GetCurrentMap();
+
+        if (matchData == null || currentMap == null || !_coachSystem.IsCoach(player, player.Team))
+        {
+            return CsTeam.None;
+        }
+
+        return TeamUtility.GetLineupSide(
+            matchData,
+            currentMap,
+            player.SteamID.ToString() == matchData.lineup_1.coach_steam_id
+                ? matchData.lineup_1_id
+                : matchData.lineup_2_id,
+            _gameServer.GetTotalRoundsPlayed()
+        );
+    }
+
+    private void CannotPauseMessage(CCSPlayerController? player, string refusalKey)
     {
         if (player == null)
         {
-            return true;
+            return;
         }
 
-        bool isCoach = _coachSystem.IsCoach(player, player.Team);
-        bool isCaptain = _captainSystem.IsCaptain(player, player.Team);
-
-        switch (GetTacticalTimeoutSetting())
-        {
-            case eTimeoutSettings.Coach:
-                if (!isCoach)
-                {
-                    return false;
-                }
-                break;
-            case eTimeoutSettings.CoachAndCaptains:
-                if (!isCoach && !isCaptain)
-                {
-                    return false;
-                }
-                break;
-            case eTimeoutSettings.Admin:
-                return false;
-        }
-
-        return true;
-    }
-
-    private void CannotPauseMessage(CCSPlayerController? player, string refusedKey)
-    {
         _gameServer.Message(
             HudDestination.Chat,
-            _gameServer.Localize(
-                player,
-                "timeout.not_allowed",
-                ChatColors.Red,
-                _gameServer.Localize(player, refusedKey)
-            ),
+            _gameServer.Localize(player, refusalKey, ChatColors.Red),
             player
         );
     }
 
-    public void RequestResume(CCSPlayerController? player)
+    public void RequestResume(CCSPlayerController? player, bool readyCommand = false)
     {
         MatchManager? match = _matchService.GetCurrentMatch();
         MatchData? matchData = match?.GetMatchData();
@@ -226,12 +238,24 @@ public class TimeoutSystem
             return;
         }
 
-        bool somethingToResume = TimeoutUtility.HasPauseToResume(
-            match.GetCurrentMapStatus(),
-            MatchUtility.Rules()?.MatchWaitingForResume == true
-        );
+        bool overrides =
+            player != null
+            && BreakUtility.OverridesResume(
+                _breakPause,
+                _breakHeld,
+                ConnectedRole(player, matchData),
+                LineupRole(player, matchData),
+                InMatch(player, matchData),
+                readyCommand
+            );
 
-        if (player != null && !somethingToResume)
+        if (
+            player != null
+            && !TimeoutUtility.HasPauseToResume(
+                match.GetCurrentMapStatus(),
+                MatchUtility.Rules()?.MatchWaitingForResume == true
+            )
+        )
         {
             if (!IsTimeoutActive())
             {
@@ -254,7 +278,7 @@ public class TimeoutSystem
         // their override for a camera that is never coming back.
         if (
             player != null
-            && !IsAdminOrOrganizer(player, matchData)
+            && !overrides
             && _cameraSystem.IsBlocking()
         )
         {
@@ -272,7 +296,7 @@ public class TimeoutSystem
         // Console/RCON is unaffected; this only gates the chat command, and
         // admins keep their override -- they are the ones who have to unstick a
         // match nobody is coming back to.
-        if (player != null && !IsAdminOrOrganizer(player, matchData) && IsATeamEmpty())
+        if (player != null && !overrides && IsATeamEmpty())
         {
             _gameServer.Message(
                 HudDestination.Chat,
@@ -286,19 +310,36 @@ public class TimeoutSystem
         {
             if (ShouldRequireTeamResume())
             {
-                if (IsAdminOrOrganizer(player, matchData))
+                if (overrides)
                 {
-                    Resume(match, resumeMessage);
+                    Resume(match, resumeMessage, player);
+                    return;
+                }
+
+                if (_breakPause)
+                {
+                    ReadyForBreak(match, matchData, player);
+                    return;
+                }
+
+                if (_breakHeld)
+                {
+                    TellHeld(player);
                     return;
                 }
 
                 if (!CanPause(player))
                 {
-                    CannotPauseMessage(player, "timeout.not_allowed.resume");
+                    CannotPauseMessage(
+                        player,
+                        TimeoutUtility.ResumeRefusal(GetTechnicalPauseSetting())
+                    );
                     return;
                 }
 
-                if (!_teamsPendingResume.Contains(player.Team))
+                CsTeam side = TimeoutSide(player);
+
+                if (!_teamsPendingResume.Contains(side))
                 {
                     _gameServer.Message(
                         HudDestination.Chat,
@@ -308,11 +349,11 @@ public class TimeoutSystem
                     return;
                 }
 
-                _teamsPendingResume.Remove(player.Team);
+                _teamsPendingResume.Remove(side);
                 if (ShouldRequireTeamResume())
                 {
                     string teamResumedBy = player.PlayerName;
-                    CsTeam resumedFor = player.Team;
+                    CsTeam resumedFor = side;
 
                     _gameServer.MessageEach(
                         HudDestination.Alert,
@@ -395,13 +436,22 @@ public class TimeoutSystem
                 _gameServer.Localize(viewer, "timeout.player_resumed", resumedBy, ChatColors.Red);
         }
 
-        Resume(match, resumeMessage);
+        Resume(match, resumeMessage, player);
     }
 
     // Only staff and the console get past the camera gate, so play going on with
     // a camera still down is them overriding it.
-    private void Resume(MatchManager match, Func<CCSPlayerController?, string> message)
+    private void Resume(
+        MatchManager match,
+        Func<CCSPlayerController?, string> message,
+        CCSPlayerController? player
+    )
     {
+        if (ResumeWaits(player))
+        {
+            return;
+        }
+
         ClearPendingTeamResumes();
         match.ResumeMatch(message);
 
@@ -415,6 +465,401 @@ public class TimeoutSystem
     {
         _teamsPendingResume.Clear();
         _requiresTeamResumeForCurrentPause = false;
+        _breakPause = false;
+        _breakHeld = false;
+    }
+
+    public bool IsBreak()
+    {
+        return _breakPause && _matchService.GetCurrentMatch()?.IsPaused() == true;
+    }
+
+    public bool IsHeld()
+    {
+        return _breakHeld && _matchService.GetCurrentMatch()?.IsPaused() == true;
+    }
+
+    // False when .r is not about a break.
+    public bool AnswerReady(CCSPlayerController player)
+    {
+        switch (
+            BreakUtility.ReadyCommand(
+                _breakPause,
+                _breakHeld,
+                _matchService.GetCurrentMatch()?.IsPaused() == true
+            )
+        )
+        {
+            case eReadyCommand.Break:
+                RequestResume(player, readyCommand: true);
+                return true;
+            case eReadyCommand.Held:
+                TellHeld(player);
+                return true;
+            case eReadyCommand.Queued:
+                _gameServer.Message(
+                    HudDestination.Chat,
+                    _gameServer.Localize(player, "break.queued", CommandUtility.PublicChatTrigger),
+                    player
+                );
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void TellHeld(CCSPlayerController player)
+    {
+        _gameServer.Message(HudDestination.Chat, _gameServer.Localize(player, "break.held"), player);
+    }
+
+    public void ForgetBreaks()
+    {
+        _breaksTaken.Clear();
+        _breakKey = null;
+        _breakAfterPause = null;
+    }
+
+    public void StartBreak()
+    {
+        _breakAfterPause = null;
+        ArmBreak(false);
+    }
+
+    // A reload mid-break comes back paused with no reason: in a break round's freeze time that is the break.
+    public bool RearmBreak()
+    {
+        return _matchService.GetCurrentMatch()?.IsFreezePeriod() == true && ArmBreak(true);
+    }
+
+    // Instead of resuming, the pause that held the break off becomes the break.
+    public bool StartBreakAfterPause()
+    {
+        (Guid MapId, int Round)? owed = _breakAfterPause;
+        _breakAfterPause = null;
+
+        return owed != null
+            && _matchService.GetCurrentMatch()?.IsFreezePeriod() == true
+            && ArmBreak(false, owed);
+    }
+
+    private bool ArmBreak(bool reloaded, (Guid MapId, int Round)? owedAfterPause = null)
+    {
+        MatchManager? match = _matchService.GetCurrentMatch();
+        MatchData? matchData = match?.GetMatchData();
+        MatchMap? currentMap = match?.GetCurrentMap();
+
+        if (match == null || matchData == null || currentMap == null)
+        {
+            return false;
+        }
+
+        int roundsPlayed = _gameServer.GetTotalRoundsPlayed();
+        (Guid MapId, int Round) key = (match.GetActiveMapId() ?? currentMap.id, roundsPlayed);
+        int? breakNumber = BreakUtility.BreakBefore(
+            roundsPlayed,
+            matchData.options.mr,
+            TechnicalTimeoutSetting("mp_overtime_maxrounds", 6),
+            matchData.options.SwapsSides(),
+            matchData.options.OvertimeEnabled()
+        );
+
+        if (
+            !BreakUtility.Owed(
+                matchData.options.halftime_pausematch,
+                (reloaded || match.IsInPlay()) && !match.isSurrendered(),
+                _backUpManagement.HoldsRoundResults() || _backUpManagement.IsResettingRound(),
+                _breaksTaken.Contains(key),
+                ScoresTied(),
+                breakNumber
+            )
+        )
+        {
+            return false;
+        }
+
+        if (owedAfterPause != null && !owedAfterPause.Value.Equals(key))
+        {
+            return false;
+        }
+
+        if (owedAfterPause == null && !reloaded && BreakUtility.WaitsFor(match.GetPauseReason()))
+        {
+            _breakAfterPause = key;
+            return false;
+        }
+
+        _breaksTaken.Add(key);
+        _breakKey = key;
+
+        pauseVote?.Abandon();
+        pauseVote = null;
+        resumeVote?.Abandon();
+        resumeVote = null;
+
+        _teamsPendingResume.Clear();
+        _teamsPendingResume.Add(CsTeam.CounterTerrorist);
+        _teamsPendingResume.Add(CsTeam.Terrorist);
+        _requiresTeamResumeForCurrentPause = true;
+        _breakPause = true;
+
+        int overtime = breakNumber!.Value;
+        string trigger = CommandUtility.PublicChatTrigger;
+
+        _logger.LogInformation($"Break before round {roundsPlayed + 1} (overtime {overtime})");
+
+        _gameServer.MessageEach(
+            HudDestination.Chat,
+            viewer =>
+                overtime == BreakUtility.Halftime
+                    ? _gameServer.Localize(viewer, "break.halftime", trigger)
+                    : _gameServer.Localize(viewer, "break.overtime", overtime, trigger)
+        );
+
+        if (owedAfterPause != null)
+        {
+            match.HandPauseTo(ePauseReason.Break);
+            return true;
+        }
+
+        match.PauseMatch(
+            ePauseReason.Break,
+            skipUpdate: reloaded,
+            stillRequired: () => _breakPause && ShouldRequireTeamResume()
+        );
+
+        return true;
+    }
+
+    // Staff hold the match past the teams' ready, as for a broadcast.
+    private void HoldBreak(MatchManager match)
+    {
+        _breakPause = false;
+        _breakHeld = true;
+        match.HandPauseTo(ePauseReason.Admin);
+    }
+
+    // A restore gives the break back, as the rounds before it are played again.
+    // Players vote one through and only staff end a hold, so it leaves that alone.
+    public void EndBreakFor(ePauseReason reason)
+    {
+        if (!_breakPause && !_breakHeld)
+        {
+            return;
+        }
+
+        if (reason == ePauseReason.Restore && _breakKey != null)
+        {
+            _breaksTaken.Remove(_breakKey.Value);
+        }
+
+        if (_breakHeld)
+        {
+            return;
+        }
+
+        MatchManager? match = _matchService.GetCurrentMatch();
+
+        ClearPendingTeamResumes();
+        match?.HandPauseTo(reason);
+
+        if (reason == ePauseReason.Restore)
+        {
+            match?.RepublishPause();
+        }
+    }
+
+    public Func<CCSPlayerController?, string> RestoredHint(Func<CCSPlayerController?, string> restored)
+    {
+        return BreakHint() ?? restored;
+    }
+
+    // ResumeMatch refuses during a tactical timeout or a restore, and what holds the pause must outlast that.
+    private bool ResumeWaits(CCSPlayerController? player)
+    {
+        if (_backUpManagement.IsResettingRound())
+        {
+            _logger.LogInformation("Resetting round, cannot resume match");
+            _backUpManagement.TellWhyResumeWaits();
+            return true;
+        }
+
+        if (IsTimeoutActive())
+        {
+            _logger.LogInformation("Timeout is active, cannot resume match");
+            SendTimeoutAlreadyActiveMessage(player);
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool HandBreakToRoster(MatchManager match, MatchData matchData)
+    {
+        List<(string SteamId, string Name)> players = MatchUtility
+            .Players()
+            .Select(player => (player.SteamID.ToString(), player.PlayerName))
+            .ToList();
+
+        if (!ReconnectPauseUtility.ShouldPause(matchData, players, match.GetExpectedPlayerCount()))
+        {
+            return false;
+        }
+
+        EndBreakFor(ePauseReason.Roster);
+
+        if (!HoldForRoster(players))
+        {
+            return false;
+        }
+
+        RosterPauseLanded();
+        match.RepublishPause();
+        _gameServer.MessageEach(HudDestination.Alert, viewer => _gameServer.Localize(viewer, "match.waiting_reconnect"));
+
+        return true;
+    }
+
+    public Func<CCSPlayerController?, string>? BreakHint()
+    {
+        if (_breakHeld)
+        {
+            return viewer => _gameServer.Localize(viewer, "break.held");
+        }
+
+        if (!_breakPause || !ShouldRequireTeamResume())
+        {
+            return null;
+        }
+
+        string trigger = CommandUtility.PublicChatTrigger;
+
+        if (_teamsPendingResume.Count > 1)
+        {
+            return viewer => _gameServer.Localize(viewer, "break.center_both", trigger);
+        }
+
+        CsTeam waiting = _teamsPendingResume.First();
+
+        return viewer =>
+            _gameServer.Localize(
+                viewer,
+                "break.center_one",
+                _gameServer.Localize(viewer, TeamUtility.TeamNameKey(waiting)),
+                trigger
+            );
+    }
+
+    // By lineup, so a coach readies their team wherever they stand.
+    private void ReadyForBreak(
+        MatchManager match,
+        MatchData matchData,
+        CCSPlayerController player
+    )
+    {
+        Guid? lineupId = BreakUtility.LineupOf(matchData, player.SteamID.ToString());
+        MatchMap? currentMap = match.GetCurrentMap();
+        CsTeam side =
+            lineupId == null || currentMap == null
+                ? CsTeam.None
+                : TeamUtility.GetLineupSide(
+                    matchData,
+                    currentMap,
+                    lineupId.Value,
+                    _gameServer.GetTotalRoundsPlayed()
+                );
+
+        if (lineupId != null && side != CsTeam.CounterTerrorist && side != CsTeam.Terrorist)
+        {
+            side = player.Team;
+        }
+
+        if (side != CsTeam.CounterTerrorist && side != CsTeam.Terrorist)
+        {
+            _gameServer.Message(
+                HudDestination.Chat,
+                _gameServer.Localize(player, "break.not_in_lineup", ChatColors.Red),
+                player
+            );
+            return;
+        }
+
+        CsTeam other = side == CsTeam.CounterTerrorist ? CsTeam.Terrorist : CsTeam.CounterTerrorist;
+
+        if (!_teamsPendingResume.Contains(side))
+        {
+            _gameServer.Message(
+                HudDestination.Chat,
+                _gameServer.Localize(
+                    player,
+                    "break.team_already_ready",
+                    ChatColors.Red,
+                    _gameServer.Localize(player, TeamUtility.TeamNameKey(other))
+                ),
+                player
+            );
+            return;
+        }
+
+        if (_teamsPendingResume.Count == 1 && ResumeWaits(player))
+        {
+            return;
+        }
+
+        _teamsPendingResume.Remove(side);
+
+        if (ShouldRequireTeamResume())
+        {
+            _gameServer.MessageEach(
+                HudDestination.Chat,
+                viewer =>
+                    _gameServer.Localize(
+                        viewer,
+                        "break.team_ready",
+                        _gameServer.Localize(viewer, TeamUtility.TeamNameKey(side)),
+                        _gameServer.Localize(viewer, TeamUtility.TeamNameKey(other))
+                    )
+            );
+            return;
+        }
+
+        if (HandBreakToRoster(match, matchData))
+        {
+            return;
+        }
+
+        Resume(match, viewer => _gameServer.Localize(viewer, "break.both_ready"), player);
+    }
+
+    private bool InMatch(CCSPlayerController player, MatchData matchData)
+    {
+        return BreakUtility.LineupOf(matchData, player.SteamID.ToString()) != null;
+    }
+
+    // A lineup player's own staff role does not end the other team's break.
+    private static bool IsBreakStaff(CCSPlayerController player, MatchData? matchData)
+    {
+        return TimeoutUtility.IsStaff(ConnectedRole(player, matchData), null);
+    }
+
+    private static bool ScoresTied()
+    {
+        int? t = null;
+        int? ct = null;
+
+        foreach (var team in MatchUtility.Teams())
+        {
+            if (team.TeamNum == (int)CsTeam.Terrorist)
+            {
+                t = team.Score;
+            }
+            else if (team.TeamNum == (int)CsTeam.CounterTerrorist)
+            {
+                ct = team.Score;
+            }
+        }
+
+        return t == ct;
     }
 
     public bool ShouldRequireTeamResume()
@@ -883,24 +1328,37 @@ public class TimeoutSystem
             return;
         }
 
-        if (IsTimeoutActive())
+        string? blocked = TimeoutUtility.TacticalTimeoutBlocked(
+            IsTimeoutActive(),
+            _breakPause || _breakHeld
+        );
+
+        if (blocked != null)
         {
-            SendTimeoutAlreadyActiveMessage(player);
+            CannotPauseMessage(player, blocked);
             return;
         }
 
         if (player != null)
         {
-            if (!CanCallTacticalTimeout(player))
+            CsTeam side = TimeoutSide(player);
+            string? refusal = TimeoutUtility.TacticalTimeoutRefusal(
+                GetTacticalTimeoutSetting(),
+                side == CsTeam.Terrorist || side == CsTeam.CounterTerrorist,
+                _coachSystem.IsCoach(player, player.Team),
+                _captainSystem.IsCaptain(player, player.Team)
+            );
+
+            if (refusal != null)
             {
-                CannotPauseMessage(player, "timeout.not_allowed.tactical_timeout");
+                CannotPauseMessage(player, refusal);
                 return;
             }
 
             // Read timeout count from CS2's native game rules
             var rules = MatchUtility.Rules();
             int timeoutsAvailable =
-                player.Team == CsTeam.Terrorist
+                side == CsTeam.Terrorist
                     ? rules?.TerroristTimeOuts ?? 0
                     : rules?.CTTimeOuts ?? 0;
 
@@ -916,7 +1374,7 @@ public class TimeoutSystem
 
             // Let CS2 handle the timeout natively
             _gameServer.SendCommands([
-                $"timeout_{(player.Team == CsTeam.Terrorist ? "terrorist" : "ct")}_start",
+                $"timeout_{(side == CsTeam.Terrorist ? "terrorist" : "ct")}_start",
             ]);
 
             // After CS2 processes the timeout, sync state to DB
@@ -991,14 +1449,6 @@ public class TimeoutSystem
         );
 
         return timeoutSetting;
-    }
-
-    private bool IsAdminOrOrganizer(CCSPlayerController player, MatchData matchData)
-    {
-        return TimeoutUtility.IsStaff(
-            ConnectedRole(player, matchData),
-            LineupRole(player, matchData)
-        );
     }
 
     private static ePlayerRoles? ConnectedRole(CCSPlayerController player, MatchData? matchData)

@@ -9,14 +9,29 @@ public partial class FiveStackPlugin
 {
     [Command("r", registerRaw: false, permission: "")]
     [CommandAlias("ready", registerRaw: false)]
-    [CommandAlias("unready", registerRaw: false)]
-    [CommandAlias("ur", registerRaw: false)]
     public void OnReady(ICommandContext context)
     {
         MatchManager? match = _matchService.GetCurrentMatch();
 
         IPlayer? player = context.Sender;
 
+        if (player != null && match != null && match.timeoutSystem.AnswerReady(player))
+        {
+            return;
+        }
+
+        ToggleWarmupReady(match, player);
+    }
+
+    [Command("unready", registerRaw: false, permission: "")]
+    [CommandAlias("ur", registerRaw: false)]
+    public void OnUnready(ICommandContext context)
+    {
+        ToggleWarmupReady(_matchService.GetCurrentMatch(), context.Sender);
+    }
+
+    private static void ToggleWarmupReady(MatchManager? match, IPlayer? player)
+    {
         if (player == null || match == null || match.GetCurrentMapStatus() != eMapStatus.Warmup)
         {
             return;

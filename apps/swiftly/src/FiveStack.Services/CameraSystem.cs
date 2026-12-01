@@ -283,7 +283,7 @@ public class CameraSystem
         match?.KillPhaseTimer(_reminderTimer);
         _reminderTimer = null;
 
-        if (match?.IsPaused() != true)
+        if (match?.IsPaused() != true || match.timeoutSystem.IsHeld())
         {
             return;
         }

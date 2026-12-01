@@ -23,6 +23,7 @@ public class ServerAccessBook
     private string? _version;
     private HashSet<string> _allowed = new();
     private readonly HashSet<string> _denied = new();
+    private readonly Dictionary<string, int> _visits = new();
     private string? _message;
     private string? _error;
 
@@ -93,12 +94,55 @@ public class ServerAccessBook
         }
     }
 
-    // A denial is only good for the visit it was given on: a player removed
-    // and later re-added must not be kicked on the way back in by a stale one.
-    public void Left(string steamId)
+    // The connect gate's own verdict, so a player let in only to be kicked
+    // is kicked with the reason even while the panel cannot be reached. A
+    // connect under the id of a player already here (a stale list, or a
+    // claimed id) must not get that player kicked.
+    public void Connecting(string steamId, bool denied, bool alreadyHere)
     {
+        if (alreadyHere)
+        {
+            return;
+        }
+
         lock (_lock)
         {
+            _visits[steamId] = _visits.GetValueOrDefault(steamId) + 1;
+
+            if (denied)
+            {
+                _denied.Add(steamId);
+            }
+            else
+            {
+                _denied.Remove(steamId);
+            }
+        }
+    }
+
+    // A denial is only good for the visit it was given on: a player removed
+    // and later re-added must not be kicked on the way back in by a stale one.
+    // A session that leaves after a newer one connected, as after a crash and
+    // a quick reconnect, must not clear the newer one's, nor one leaving while
+    // the newer one is already in.
+    public void Left(string steamId, bool stillHere)
+    {
+        if (stillHere)
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            int visits = _visits.GetValueOrDefault(steamId);
+
+            if (visits > 1)
+            {
+                _visits[steamId] = visits - 1;
+                return;
+            }
+
+            _visits.Remove(steamId);
             _denied.Remove(steamId);
         }
     }

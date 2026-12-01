@@ -731,20 +731,24 @@ public class GameBackUpRounds
 
                         _logger.LogInformation($"Sending Message for Round {round}");
 
-                        _gameServer.MessageEach(
-                            HudDestination.Alert,
-                            viewer => _gameServer.Localize(
+                        Func<CCSPlayerController?, string> restored = viewer =>
+                            _gameServer.Localize(
                                 viewer,
                                 "backup.round_restored",
                                 ChatColors.Red,
                                 RoundRestoreGateUtility.StartOfRound(round),
                                 CommandUtility.PublicChatTrigger
-                            )
+                            );
+
+                        _gameServer.MessageEach(
+                            HudDestination.Alert,
+                            _matchService.GetCurrentMatch()?.timeoutSystem.RestoredHint(restored) ?? restored
                         );
                     })
                 );
 
             _gameServer.SendCommands([$"mp_backup_restore_load_file {backupRoundFileName}"]);
+            _matchService.GetCurrentMatch()?.timeoutSystem.EndBreakFor(ePauseReason.Restore);
             _matchService.GetCurrentMatch()?.PauseMatch(ePauseReason.Restore);
         });
     }
