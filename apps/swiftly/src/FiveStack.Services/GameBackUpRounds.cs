@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using SwiftlyS2.Shared;
 using SwiftlyS2.Shared.Players;
 using SwiftlyS2.Shared.SchemaDefinitions;
+using SwiftlyS2.Shared.Translation;
 using static SwiftlyS2.Shared.Helper;
 
 namespace FiveStack;
@@ -903,15 +904,17 @@ public class GameBackUpRounds
 
                         _logger.LogInformation($"Sending Message for Round {round}");
 
+                        Func<ILocalizer, string> restored = localizer =>
+                            localizer[
+                                "backup.round_restored",
+                                ChatColors.Red,
+                                RoundRestoreGateUtility.StartOfRound(round),
+                                CommandUtility.PublicChatTrigger
+                            ];
+
                         _gameServer.MessageEach(
                             MessageType.Alert,
-                            localizer =>
-                                localizer[
-                                    "backup.round_restored",
-                                    ChatColors.Red,
-                                    RoundRestoreGateUtility.StartOfRound(round),
-                                    CommandUtility.PublicChatTrigger
-                                ]
+                            _matchService.GetCurrentMatch()?.timeoutSystem.RestoredHint(restored) ?? restored
                         );
                     }
                 );

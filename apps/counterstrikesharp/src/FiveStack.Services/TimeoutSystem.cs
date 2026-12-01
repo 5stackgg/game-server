@@ -640,6 +640,7 @@ public class TimeoutSystem
     }
 
     // A restore gives the break back, as the rounds before it are played again.
+    // Players vote one through and only staff end a hold, so it leaves that alone.
     public void EndBreakFor(ePauseReason reason)
     {
         if (!_breakPause && !_breakHeld)
@@ -652,8 +653,25 @@ public class TimeoutSystem
             _breaksTaken.Remove(_breakKey.Value);
         }
 
+        if (_breakHeld)
+        {
+            return;
+        }
+
+        MatchManager? match = _matchService.GetCurrentMatch();
+
         ClearPendingTeamResumes();
-        _matchService.GetCurrentMatch()?.HandPauseTo(reason);
+        match?.HandPauseTo(reason);
+
+        if (reason == ePauseReason.Restore)
+        {
+            match?.RepublishPause();
+        }
+    }
+
+    public Func<CCSPlayerController?, string> RestoredHint(Func<CCSPlayerController?, string> restored)
+    {
+        return BreakHint() ?? restored;
     }
 
     // ResumeMatch refuses during a tactical timeout or a restore, and what holds the pause must outlast that.
