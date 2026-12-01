@@ -61,7 +61,7 @@ namespace FiveStack.Utilities
                 data["pause_reason"] = pauseReason.Value.ToString();
             }
 
-            if (takenOver && status == eMapStatus.Paused)
+            if (takenOver && status == eMapStatus.Live && status == eMapStatus.Paused)
             {
                 data["pause_taken_over"] = true;
             }

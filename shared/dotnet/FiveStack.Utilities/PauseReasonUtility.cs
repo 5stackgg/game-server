@@ -10,6 +10,7 @@ public static class PauseReasonUtility
         return Enum.TryParse(reason, out ePauseReason kept)
             && Enum.IsDefined(kept)
             && kept.ToString() == reason
+            && kept < 0
             ? kept
             : null;
     }

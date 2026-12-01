@@ -439,7 +439,7 @@ public class MatchManager
     // only alert again.
     public void PauseTakenOver()
     {
-        if (_environmentService.IsOfflineMode() || GetCurrentMap()?.KeepsPauseReason() == true)
+        if (GetCurrentMap() == null)
         {
             RepublishPause(takenOver: true);
         }
