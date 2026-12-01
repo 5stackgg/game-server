@@ -21,6 +21,12 @@ public partial class FiveStackPlugin
             return;
         }
 
+        if (player != null && match != null && match.timeoutSystem.IsHeld())
+        {
+            match.timeoutSystem.TellHeld(player);
+            return;
+        }
+
         ToggleWarmupReady(match, player);
     }
 

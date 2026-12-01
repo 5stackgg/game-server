@@ -155,5 +155,6 @@
   "break.not_in_lineup": " {0}Solo los jugadores y entrenadores de la partida pueden marcar un equipo como listo.",
   "break.center_both": "Descanso: ambos equipos escriben {0}r cuando estén listos",
   "break.center_one": "Descanso: esperando a {0}, escribe {1}r",
-  "break.both_ready": "Ambos equipos están listos, se reanuda el juego."
+  "break.both_ready": "Ambos equipos están listos, se reanuda el juego.",
+  "break.held": "Un administrador mantiene la partida en pausa. Solo un administrador puede reanudarla."
 }

@@ -153,5 +153,6 @@
   "break.not_in_lineup": " {0}只有本场比赛的选手和教练可以让队伍就绪。",
   "break.center_both": "休息：两队准备好后输入 {0}r",
   "break.center_one": "休息：等待 {0} 输入 {1}r",
-  "break.both_ready": "两队均已就绪，比赛继续。"
+  "break.both_ready": "两队均已就绪，比赛继续。",
+  "break.held": "管理员正在暂停比赛。只有管理员可以恢复。"
 }

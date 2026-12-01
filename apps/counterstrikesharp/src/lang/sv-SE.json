@@ -153,5 +153,6 @@
   "break.not_in_lineup": " {0}Bara spelare och tränare i matchen kan göra ett lag redo.",
   "break.center_both": "Paus: båda lagen skriver {0}r när de är redo",
   "break.center_one": "Paus: väntar på {0}, skriv {1}r",
-  "break.both_ready": "Båda lagen är redo, spelet fortsätter."
+  "break.both_ready": "Båda lagen är redo, spelet fortsätter.",
+  "break.held": "En admin håller matchen pausad. Bara en admin kan återuppta den."
 }

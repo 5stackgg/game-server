@@ -153,5 +153,6 @@
   "break.not_in_lineup": " {0}Solo i giocatori e gli allenatori del match possono dichiarare pronta una squadra.",
   "break.center_both": "Pausa: entrambe le squadre digitano {0}r quando sono pronte",
   "break.center_one": "Pausa: in attesa di {0}, digita {1}r",
-  "break.both_ready": "Entrambe le squadre sono pronte, si riprende a giocare."
+  "break.both_ready": "Entrambe le squadre sono pronte, si riprende a giocare.",
+  "break.held": "Un admin tiene il match in pausa. Solo un admin può riprenderlo."
 }

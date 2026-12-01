@@ -414,6 +414,15 @@ public class MatchManager
         }
     }
 
+    // The api learns why a map paused only from its status, so a new reason is sent again.
+    public void RepublishPause()
+    {
+        if (IsPaused())
+        {
+            _matchEvents.PublishMapStatus(eMapStatus.Paused, null, false, _pauseReason);
+        }
+    }
+
     private void HoldPauseFor(ePauseReason reason)
     {
         if (_pauseReason == null || reason > _pauseReason)
@@ -539,6 +548,7 @@ public class MatchManager
                 return;
             case eMapStatus.Warmup:
                 _surrenderSystem.EndVote();
+                _timeoutSystem.ForgetBreaks();
                 SetupTeams();
                 status = eMapStatus.Warmup;
                 StartWarmup();

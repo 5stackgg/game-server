@@ -153,5 +153,6 @@
   "break.not_in_lineup": " {0}Seuls les joueurs et coachs du match peuvent déclarer une équipe prête.",
   "break.center_both": "Pause : les deux équipes tapent {0}r quand elles sont prêtes",
   "break.center_one": "Pause : en attente de {0}, tapez {1}r",
-  "break.both_ready": "Les deux équipes sont prêtes, le jeu reprend."
+  "break.both_ready": "Les deux équipes sont prêtes, le jeu reprend.",
+  "break.held": "Un admin garde le match en pause. Seul un admin peut le reprendre."
 }

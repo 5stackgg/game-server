@@ -324,7 +324,13 @@ public class TimeoutSystem
                     return;
                 }
 
-                if (_breakHeld || !CanPause(player))
+                if (_breakHeld)
+                {
+                    TellHeld(player);
+                    return;
+                }
+
+                if (!CanPause(player))
                 {
                     CannotPauseMessage(player, "timeout.not_allowed.resume");
                     return;
@@ -451,6 +457,24 @@ public class TimeoutSystem
     public bool IsBreak()
     {
         return _breakPause && _matchService.GetCurrentMatch()?.IsPaused() == true;
+    }
+
+    public bool IsHeld()
+    {
+        return _breakHeld && _matchService.GetCurrentMatch()?.IsPaused() == true;
+    }
+
+    public void TellHeld(IPlayer player)
+    {
+        _gameServer.Message(MessageType.Chat, _gameServer.LocalizerFor(player)["break.held"], player);
+    }
+
+    // A map played again from warmup owes every break again.
+    public void ForgetBreaks()
+    {
+        _breaksTaken.Clear();
+        _breakKey = null;
+        _breakAfterPause = null;
     }
 
     public void StartBreak()
@@ -631,6 +655,7 @@ public class TimeoutSystem
             return false;
         }
 
+        match.RepublishPause();
         _gameServer.MessageEach(MessageType.Alert, localizer => localizer["match.waiting_reconnect"]);
 
         return true;
@@ -638,6 +663,11 @@ public class TimeoutSystem
 
     public Func<ILocalizer, string>? BreakHint()
     {
+        if (_breakHeld)
+        {
+            return localizer => localizer["break.held"];
+        }
+
         if (!_breakPause || !ShouldRequireTeamResume())
         {
             return null;

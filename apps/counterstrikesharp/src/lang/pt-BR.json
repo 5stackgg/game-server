@@ -146,5 +146,6 @@
   "break.not_in_lineup": " {0}Só jogadores e coaches da partida podem marcar um time como pronto.",
   "break.center_both": "Intervalo: os dois times digitam {0}r quando estiverem prontos",
   "break.center_one": "Intervalo: aguardando {0}, digite {1}r",
-  "break.both_ready": "Os dois times estão prontos, o jogo continua."
+  "break.both_ready": "Os dois times estão prontos, o jogo continua.",
+  "break.held": "Um admin está segurando a partida. Só um admin pode retomá-la."
 }

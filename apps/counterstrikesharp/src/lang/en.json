@@ -146,5 +146,6 @@
   "break.not_in_lineup": " {0}Only players and coaches in the match can ready a team.",
   "break.center_both": "Break: both teams type {0}r when ready",
   "break.center_one": "Break: waiting for {0} to type {1}r",
-  "break.both_ready": "Both teams are ready, play resumes."
+  "break.both_ready": "Both teams are ready, play resumes.",
+  "break.held": "An admin is holding the match. Only an admin can resume it."
 }
