@@ -1259,8 +1259,8 @@ public class MatchManager
             (key) => _logger.LogWarning($"Refusing config layer: {key}")
         );
 
-        return _regulationMaxMoney != null && InOvertime(_gameServer.GetTotalRoundsPlayed())
-            ? [.. commands, OvertimeMoney.Command]
+        return InOvertime(_gameServer.GetTotalRoundsPlayed())
+            ? [.. commands, OvertimeMoney.ReapplyCommand]
             : commands;
     }
 

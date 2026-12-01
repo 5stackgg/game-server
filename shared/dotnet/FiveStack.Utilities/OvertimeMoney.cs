@@ -5,7 +5,8 @@ public static class OvertimeMoney
 {
     public const int MaxMoney = 16000;
 
-    public static readonly string Command = $"mp_maxmoney {MaxMoney}";
+    // Runs after the cfgs exec'd before it, so it reads the cap they set.
+    public const string ReapplyCommand = "overtime_money";
 
     public static bool InOvertime(int roundsPlayed, int mr, bool overtime)
     {
