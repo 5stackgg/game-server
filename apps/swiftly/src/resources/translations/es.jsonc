@@ -160,5 +160,6 @@
   "break.center_both": "Descanso: ambos equipos escriben {0}r cuando estén listos",
   "break.center_one": "Descanso: esperando a {0}, escribe {1}r",
   "break.both_ready": "Ambos equipos están listos, se reanuda el juego.",
-  "break.held": "Un administrador mantiene la partida en pausa. Solo un administrador puede reanudarla."
+  "break.held": "Un administrador mantiene la partida en pausa. Solo un administrador puede reanudarla.",
+  "break.queued": "El descanso empieza cuando termine el tiempo táctico. Escribe {0}r entonces."
 }

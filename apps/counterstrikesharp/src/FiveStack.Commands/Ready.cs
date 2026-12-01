@@ -16,15 +16,8 @@ public partial class FiveStackPlugin
     {
         MatchManager? match = _matchService.GetCurrentMatch();
 
-        if (player != null && match != null && match.timeoutSystem.IsBreak())
+        if (player != null && match != null && match.timeoutSystem.AnswerReady(player))
         {
-            match.timeoutSystem.RequestResume(player, readyCommand: true);
-            return;
-        }
-
-        if (player != null && match != null && match.timeoutSystem.IsHeld())
-        {
-            match.timeoutSystem.TellHeld(player);
             return;
         }
 

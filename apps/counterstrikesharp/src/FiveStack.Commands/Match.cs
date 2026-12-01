@@ -50,11 +50,4 @@ public partial class FiveStackPlugin
 
         match?.UpdateMapStatus(status);
     }
-
-    [ConsoleCommand(OvertimeMoney.ReapplyCommand, "Re-applies the overtime money cap after a cfg exec")]
-    [CommandHelper(whoCanExecute: CommandUsage.SERVER_ONLY)]
-    public void OnOvertimeMoney(CCSPlayerController? player, CommandInfo command)
-    {
-        _matchService.GetCurrentMatch()?.ApplyOvertimeMoney(_gameServer.GetTotalRoundsPlayed());
-    }
 }

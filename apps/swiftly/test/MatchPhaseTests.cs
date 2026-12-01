@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Threading.Channels;
 using SwiftlyS2.Shared.Players;
 using SwiftlyS2.Shared.Translation;
 using FiveStack;
@@ -612,6 +614,7 @@ public class MatchPhaseTests
     [InlineData("Camera", "Roster", "Camera")]
     [InlineData("Tech", "Restore", "Tech")]
     [InlineData("Admin", "Roster", "Admin")]
+    [InlineData("Admin", "Restore", "Admin")]
     public void A_Second_Pause_Only_Takes_Over_One_That_Ends_On_Its_Own(
         string held,
         string next,
@@ -755,6 +758,253 @@ public class MatchPhaseTests
         Assert.Equal(Reason("Admin"), server.Match.GetPauseReason());
         Assert.NotNull(server.Timeout.BreakHint());
         Assert.True((bool)Call(server.Timeout, "IsHeld")!);
+    }
+
+    // Nothing resumes over a .reset vote, so the engine is never asked.
+    private static Exception? ResumeFromTheWebDuringARestoreVote(Server server)
+    {
+        RoundRestoreState restore = new RoundRestoreState();
+        restore.StartVote();
+
+        GameBackUpRounds backUps = Bare<GameBackUpRounds>();
+        Set(backUps, "_restore", restore);
+        Set(server.Timeout, "_backUpManagement", backUps);
+
+        return Record.Exception(() => server.Timeout.RequestResume(null));
+    }
+
+    [Fact]
+    public void A_Refused_Resume_Keeps_The_Break()
+    {
+        Server server = OnBreak();
+
+        Exception? thrown = ResumeFromTheWebDuringARestoreVote(server);
+
+        Assert.True(server.Timeout.IsBreak());
+        Assert.True(server.Timeout.ShouldRequireTeamResume());
+        Assert.Equal(Reason("Break"), server.Match.GetPauseReason());
+        Assert.Null(thrown);
+    }
+
+    [Fact]
+    public void A_Refused_Resume_Keeps_The_Hold()
+    {
+        Server server = OnBreak();
+        Call(server.Timeout, "HoldBreak", server.Match);
+
+        Exception? thrown = ResumeFromTheWebDuringARestoreVote(server);
+
+        Assert.True(server.Timeout.IsHeld());
+        Assert.True(server.Timeout.ShouldRequireTeamResume());
+        Assert.Equal(Reason("Admin"), server.Match.GetPauseReason());
+        Assert.Null(thrown);
+    }
+
+    [Fact]
+    public void A_Refused_Resume_Keeps_The_Teams_A_Tech_Pause_Waits_On()
+    {
+        Server server = PausedFor("Tech");
+        WaitingOn(server.Timeout, Team.CT, Team.T);
+
+        Exception? thrown = ResumeFromTheWebDuringARestoreVote(server);
+
+        Assert.True(server.Timeout.ShouldRequireTeamResume());
+        Assert.Null(thrown);
+    }
+
+    private static Channel<(
+        Guid MatchId,
+        Guid MapId,
+        MatchEvents.EventData<Dictionary<string, object>> Payload
+    )> Publishes(Server server)
+    {
+        var queue = Channel.CreateUnbounded<(
+            Guid MatchId,
+            Guid MapId,
+            MatchEvents.EventData<Dictionary<string, object>> Payload
+        )>();
+        object events = Get(server.Timeout, "_matchEvents")!;
+        Set(events, "_publishQueue", queue);
+        Set(events, "_sent", new ConcurrentDictionary<string, int>());
+        Set(server.Match, "_activeMapId", (Guid?)Guid.NewGuid());
+
+        return queue;
+    }
+
+    // Each is an alert the api can raise, so a pause told twice alerts twice.
+    private static List<string> Told(
+        Channel<(
+            Guid MatchId,
+            Guid MapId,
+            MatchEvents.EventData<Dictionary<string, object>> Payload
+        )> queue
+    )
+    {
+        List<string> told = [];
+
+        while (queue.Reader.TryRead(out var message))
+        {
+            Assert.Equal("mapStatus", message.Payload.data!["event"]);
+
+            var data = (Dictionary<string, object>)message.Payload.data["data"];
+            told.Add($"{data["status"]} {data["pause_reason"]}");
+        }
+
+        return told;
+    }
+
+    private static Server OnAHold()
+    {
+        Server server = OnBreak();
+        (Guid, int) key = (Guid.NewGuid(), 12);
+        BreaksTaken(server).Add(key);
+        Set(server.Timeout, "_breakKey", key);
+        Call(server.Timeout, "HoldBreak", server.Match);
+
+        return server;
+    }
+
+    private static object? RestoredHint(Server server, object restored)
+    {
+        MethodInfo? hint = typeof(TimeoutSystem).GetMethod("RestoredHint");
+
+        Assert.True(hint != null, "a restore asks for .resume whoever holds the match");
+
+        return hint!.Invoke(server.Timeout, [restored]);
+    }
+
+    // Players vote a restore through, and only staff end a hold.
+    [Fact]
+    public void A_Restore_In_A_Hold_Keeps_It_And_Gives_The_Break_Back()
+    {
+        Server server = OnAHold();
+        var queue = Publishes(server);
+
+        server.Timeout.EndBreakFor(ePauseReason.Restore);
+        Call(server.Match, "HoldPauseFor", Reason("Restore"));
+
+        Assert.Empty(BreaksTaken(server));
+        Assert.True(server.Timeout.IsHeld());
+        Assert.True(server.Timeout.ShouldRequireTeamResume());
+        Assert.Equal(Reason("Admin"), server.Match.GetPauseReason());
+        Assert.Empty(Told(queue));
+    }
+
+    [Fact]
+    public void A_Hold_Outlasts_Every_Restore()
+    {
+        Server server = OnAHold();
+
+        server.Timeout.EndBreakFor(ePauseReason.Restore);
+        server.Timeout.EndBreakFor(ePauseReason.Restore);
+
+        Assert.True(server.Timeout.IsHeld());
+
+        Call(server.Match, "ResumeFrom", Reason("Restore"));
+
+        Assert.True(server.Timeout.IsHeld());
+        Assert.Equal(eMapStatus.Paused, server.Match.GetCurrentMapStatus());
+        Assert.Equal(Reason("Admin"), server.Match.GetPauseReason());
+    }
+
+    [Fact]
+    public void A_Resume_While_The_Round_Loads_Leaves_The_Hold()
+    {
+        Server server = OnAHold();
+        RoundRestoreState restore = new RoundRestoreState();
+        restore.StartLoad();
+        GameBackUpRounds backUps = Bare<GameBackUpRounds>();
+        Set(backUps, "_restore", restore);
+        Set(server.Timeout, "_backUpManagement", backUps);
+
+        server.Timeout.EndBreakFor(ePauseReason.Restore);
+        Exception? thrown = Record.Exception(() => server.Timeout.RequestResume(null));
+
+        Assert.True(server.Timeout.IsHeld());
+        Assert.True(server.Timeout.ShouldRequireTeamResume());
+        Assert.Null(thrown);
+    }
+
+    [Fact]
+    public void Nothing_In_A_Restored_Hold_Asks_For_A_Resume()
+    {
+        Server server = OnAHold();
+        Func<ILocalizer, string> restored = _ => "restored";
+
+        server.Timeout.EndBreakFor(ePauseReason.Restore);
+
+        Delegate? held = server.Timeout.BreakHint();
+        Delegate? hint = (Delegate?)RestoredHint(server, restored);
+
+        Assert.NotNull(held);
+        Assert.False(server.Timeout.IsBreak());
+        Assert.NotSame(restored, hint);
+        Assert.Equal(held!.Method, hint!.Method);
+        Assert.Null(Record.Exception(() => Call(server.Camera, "OnCamerasRestored")));
+    }
+
+    [Fact]
+    public void Any_Other_Restored_Round_Asks_For_A_Resume()
+    {
+        Server server = OnBreak();
+        Func<ILocalizer, string> restored = _ => "restored";
+
+        server.Timeout.EndBreakFor(ePauseReason.Restore);
+
+        Assert.Same(restored, RestoredHint(server, restored));
+        Assert.Same(restored, RestoredHint(PausedFor("Restore"), restored));
+    }
+
+    // The api keeps the match's deadline running through a break and no other
+    // pause, and a load drops only what a round's stats come from.
+    [Fact]
+    public void A_Break_Handed_To_A_Restore_Is_Told_To_The_Api_Once()
+    {
+        Server server = OnBreak();
+        var queue = Publishes(server);
+        RoundRestoreState restore = new RoundRestoreState();
+        restore.StartLoad();
+        Set(Get(server.Timeout, "_matchEvents")!, "_restore", restore);
+
+        server.Timeout.EndBreakFor(ePauseReason.Restore);
+        server.Timeout.EndBreakFor(ePauseReason.Restore);
+
+        Assert.Equal(new[] { "Paused Restore" }, Told(queue).ToArray());
+    }
+
+    // Handing it to the roster tells the api itself, once the roster holds it.
+    [Fact]
+    public void A_Break_Handed_To_The_Roster_Is_Not_Told_Twice()
+    {
+        Server server = OnBreak();
+        var queue = Publishes(server);
+
+        server.Timeout.EndBreakFor(ePauseReason.Roster);
+
+        Assert.Empty(Told(queue));
+    }
+
+    [Fact]
+    public void A_Break_That_Never_Paused_Tells_The_Api_Nothing()
+    {
+        Server server = OnBreak();
+        Set(server.Match, "_currentMapStatus", eMapStatus.Live);
+        var queue = Publishes(server);
+
+        server.Timeout.EndBreakFor(ePauseReason.Restore);
+
+        Assert.Empty(Told(queue));
+    }
+
+    // Only staff end a hold, so nothing tells the players to type .resume.
+    [Fact]
+    public void Cameras_Coming_Back_In_A_Hold_Say_Nothing()
+    {
+        Server server = OnBreak();
+        Call(server.Timeout, "HoldBreak", server.Match);
+
+        Assert.Null(Record.Exception(() => Call(server.Camera, "OnCamerasRestored")));
+        Assert.True(server.Timeout.IsHeld());
     }
 
     [Fact]

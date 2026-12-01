@@ -219,6 +219,11 @@ public class TimeoutSystem
 
     private void CannotPauseMessage(IPlayer? player, string refusalKey)
     {
+        if (player == null)
+        {
+            return;
+        }
+
         _gameServer.Message(
             MessageType.Chat,
             _gameServer.LocalizerFor(player)[refusalKey, ChatColors.Red],
@@ -236,24 +241,24 @@ public class TimeoutSystem
             return;
         }
 
-        bool overrides = player != null && IsAdminOrOrganizer(player, matchData);
+        bool overrides =
+            player != null
+            && BreakUtility.OverridesResume(
+                _breakPause,
+                _breakHeld,
+                ConnectedRole(player, matchData),
+                LineupRole(player, matchData),
+                InMatch(player, matchData),
+                readyCommand
+            );
 
-        if (player != null && IsBreak())
-        {
-            overrides =
-                BreakUtility.WhoReadies(
-                    IsBreakStaff(player, matchData),
-                    InMatch(player, matchData),
-                    readyCommand
-                ) == eBreakReady.Force;
-        }
-
-        bool somethingToResume = TimeoutUtility.HasPauseToResume(
-            match.GetCurrentMapStatus(),
-            MatchUtility.Rules()?.MatchWaitingForResume == true
-        );
-
-        if (player != null && !somethingToResume)
+        if (
+            player != null
+            && !TimeoutUtility.HasPauseToResume(
+                match.GetCurrentMapStatus(),
+                MatchUtility.Rules()?.MatchWaitingForResume == true
+            )
+        )
         {
             if (!IsTimeoutActive())
             {
@@ -309,11 +314,7 @@ public class TimeoutSystem
             {
                 if (overrides)
                 {
-                    if (!BreakResumeWaits(player))
-                    {
-                        Resume(match, resumeMessage);
-                    }
-
+                    Resume(match, resumeMessage, player);
                     return;
                 }
 
@@ -434,13 +435,22 @@ public class TimeoutSystem
                 localizer["timeout.player_resumed", resumedBy, ChatColors.Red];
         }
 
-        Resume(match, resumeMessage);
+        Resume(match, resumeMessage, player);
     }
 
     // Only staff and the console get past the camera gate, so play going on with
     // a camera still down is them overriding it.
-    private void Resume(MatchManager match, Func<ILocalizer, string> message)
+    private void Resume(
+        MatchManager match,
+        Func<ILocalizer, string> message,
+        IPlayer? player
+    )
     {
+        if (ResumeWaits(player))
+        {
+            return;
+        }
+
         ClearPendingTeamResumes();
         match.ResumeMatch(message);
 
@@ -468,7 +478,36 @@ public class TimeoutSystem
         return _breakHeld && _matchService.GetCurrentMatch()?.IsPaused() == true;
     }
 
-    public void TellHeld(IPlayer player)
+    // False when .r is not about a break.
+    public bool AnswerReady(IPlayer player)
+    {
+        switch (
+            BreakUtility.ReadyCommand(
+                _breakPause,
+                _breakHeld,
+                _matchService.GetCurrentMatch()?.IsPaused() == true
+            )
+        )
+        {
+            case eReadyCommand.Break:
+                RequestResume(player, readyCommand: true);
+                return true;
+            case eReadyCommand.Held:
+                TellHeld(player);
+                return true;
+            case eReadyCommand.Queued:
+                _gameServer.Message(
+                    MessageType.Chat,
+                    _gameServer.LocalizerFor(player)["break.queued", CommandUtility.PublicChatTrigger],
+                    player
+                );
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void TellHeld(IPlayer player)
     {
         _gameServer.Message(MessageType.Chat, _gameServer.LocalizerFor(player)["break.held"], player);
     }
@@ -600,9 +639,10 @@ public class TimeoutSystem
     }
 
     // A restore gives the break back, as the rounds before it are played again.
+    // Players vote one through and only staff end a hold, so it leaves that alone.
     public void EndBreakFor(ePauseReason reason)
     {
-        if (!_breakPause)
+        if (!_breakPause && !_breakHeld)
         {
             return;
         }
@@ -612,27 +652,41 @@ public class TimeoutSystem
             _breaksTaken.Remove(_breakKey.Value);
         }
 
+        if (_breakHeld)
+        {
+            return;
+        }
+
+        MatchManager? match = _matchService.GetCurrentMatch();
+
         ClearPendingTeamResumes();
-        _matchService.GetCurrentMatch()?.HandPauseTo(reason);
+        match?.HandPauseTo(reason);
+
+        if (reason == ePauseReason.Restore)
+        {
+            match?.RepublishPause();
+        }
     }
 
-    // ResumeMatch refuses during a tactical timeout or a restore, and the break must outlast that.
-    private bool BreakResumeWaits(IPlayer? player)
+    public Func<ILocalizer, string> RestoredHint(Func<ILocalizer, string> restored)
     {
-        if (!_breakPause)
+        return BreakHint() ?? restored;
+    }
+
+    // ResumeMatch refuses during a tactical timeout or a restore, and what holds the pause must outlast that.
+    private bool ResumeWaits(IPlayer? player)
+    {
+        if (_backUpManagement.IsResettingRound())
         {
-            return false;
+            _logger.LogInformation("Resetting round, cannot resume match");
+            _backUpManagement.TellWhyResumeWaits();
+            return true;
         }
 
         if (IsTimeoutActive())
         {
+            _logger.LogInformation("Timeout is active, cannot resume match");
             SendTimeoutAlreadyActiveMessage(player);
-            return true;
-        }
-
-        if (_backUpManagement.IsResettingRound())
-        {
-            _backUpManagement.TellWhyResumeWaits();
             return true;
         }
 
@@ -658,6 +712,7 @@ public class TimeoutSystem
             return false;
         }
 
+        RosterPauseLanded();
         match.RepublishPause();
         _gameServer.MessageEach(MessageType.Alert, localizer => localizer["match.waiting_reconnect"]);
 
@@ -737,7 +792,7 @@ public class TimeoutSystem
             return;
         }
 
-        if (_teamsPendingResume.Count == 1 && BreakResumeWaits(player))
+        if (_teamsPendingResume.Count == 1 && ResumeWaits(player))
         {
             return;
         }
@@ -763,7 +818,7 @@ public class TimeoutSystem
             return;
         }
 
-        Resume(match, localizer => localizer["break.both_ready"]);
+        Resume(match, localizer => localizer["break.both_ready"], player);
     }
 
     private bool InMatch(IPlayer player, MatchData matchData)
@@ -1249,16 +1304,14 @@ public class TimeoutSystem
             return;
         }
 
-        // CS2 drops its pause when a tactical timeout ends, which would start the round mid-break.
-        if (_breakPause || _breakHeld)
-        {
-            SendAlreadyPausedMessage(player);
-            return;
-        }
+        string? blocked = TimeoutUtility.TacticalTimeoutBlocked(
+            IsTimeoutActive(),
+            _breakPause || _breakHeld
+        );
 
-        if (IsTimeoutActive())
+        if (blocked != null)
         {
-            SendTimeoutAlreadyActiveMessage(player);
+            CannotPauseMessage(player, blocked);
             return;
         }
 
@@ -1369,14 +1422,6 @@ public class TimeoutSystem
         );
 
         return timeoutSetting;
-    }
-
-    private bool IsAdminOrOrganizer(IPlayer player, MatchData matchData)
-    {
-        return TimeoutUtility.IsStaff(
-            ConnectedRole(player, matchData),
-            LineupRole(player, matchData)
-        );
     }
 
     private static ePlayerRoles? ConnectedRole(IPlayer player, MatchData? matchData)

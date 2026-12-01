@@ -158,5 +158,6 @@
   "break.center_both": "Pause: begge hold skriver {0}r, når de er klar",
   "break.center_one": "Pause: venter på {0}, skriv {1}r",
   "break.both_ready": "Begge hold er klar, spillet fortsætter.",
-  "break.held": "En admin holder kampen på pause. Kun en admin kan genoptage den."
+  "break.held": "En admin holder kampen på pause. Kun en admin kan genoptage den.",
+  "break.queued": "Pausen starter, når timeouten er slut. Skriv {0}r til den tid."
 }
