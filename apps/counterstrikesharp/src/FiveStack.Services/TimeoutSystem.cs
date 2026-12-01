@@ -251,6 +251,11 @@ public class TimeoutSystem
         // Asked before any pause is: a vote's own never reaches the map's status.
         bool endedVote = (player == null || overrides) && _backUpManagement.AbandonPlayersVote();
 
+        if (RestoreWaits(player))
+        {
+            return;
+        }
+
         if (endedVote && !match.IsPaused())
         {
             ResumeOverVote(match, player);
@@ -1039,7 +1044,7 @@ public class TimeoutSystem
         }
 
         // A break a players' vote holds off waits for a missing player at no cost too.
-        if (_breakAfterPause != null)
+        if (_breakAfterPause != null && match.IsLan())
         {
             return true;
         }

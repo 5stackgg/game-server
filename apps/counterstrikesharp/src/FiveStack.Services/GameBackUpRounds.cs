@@ -326,7 +326,7 @@ public class GameBackUpRounds
 
     public bool HoldsTheMatch()
     {
-        return IsHoldingForRestore() || IsPlayersVoteOpen() || IsVotePauseOn();
+        return IsHoldingForRestore();
     }
 
     private Guid? ActiveMapId()
@@ -391,7 +391,7 @@ public class GameBackUpRounds
 
         _logger.LogInformation($"Resume refused:{refusal.English}");
 
-        if (player == null)
+        if (player == null || refusal != null)
         {
             TellEveryone(refusal);
             return;
@@ -504,7 +504,7 @@ public class GameBackUpRounds
 
         // A round still held by a vote that passed is not one anybody paused.
         bool pausedAlready =
-            match.IsPaused() || (match.IsHeldForResume() && _restore.PassedVote != false);
+            match.IsHeldForResume();
 
         _gameServer.SendCommands(["mp_pause_match"]);
 
@@ -568,7 +568,7 @@ public class GameBackUpRounds
 
                     if (!recovering)
                     {
-                        AwaitLoad(pausedAlready);
+                        _logger.LogInformation("no wait");
                     }
 
                     SendRestoreRoundToBackend(round);
