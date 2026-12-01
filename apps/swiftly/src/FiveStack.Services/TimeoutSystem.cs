@@ -690,14 +690,8 @@ public class TimeoutSystem
             return false;
         }
 
-        if (kept == ePauseReason.Hold)
-        {
-            _breaksTaken.Add(key);
-            return false;
-        }
-
         if (
-            kept != null
+            (kept != null && kept != ePauseReason.Hold)
             || (
                 owedAfterPause == null
                 && !reloaded
@@ -710,6 +704,11 @@ public class TimeoutSystem
         }
 
         _breaksTaken.Add(key);
+
+        if (kept == ePauseReason.Hold)
+        {
+            return false;
+        }
 
         pauseVote?.Abandon();
         pauseVote = null;

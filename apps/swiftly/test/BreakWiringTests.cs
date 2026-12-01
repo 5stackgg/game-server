@@ -267,7 +267,7 @@ public class BreakWiringTests
             back
         );
         Assert.Matches(
-            @"if \(kept == ePauseReason\.Hold\)\s*\{\s*_breaksTaken\.Add\(key\);\s*return false;\s*\}\s*if \(\s*kept != null\s*\|\|",
+            @"if \(\s*\(kept != null && kept != ePauseReason\.Hold\)\s*\|\|[^{}]*\{\s*_breakAfterPause = key;\s*return false;\s*\}\s*_breaksTaken\.Add\(key\);\s*if \(kept == ePauseReason\.Hold\)\s*\{\s*return false;\s*\}",
             arm
         );
         Before(arm, "BreakUtility.Owed(", "kept != null");
