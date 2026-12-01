@@ -62,7 +62,7 @@ public static class BreakUtility
     {
         return running == ePauseReason.Tech
             || running == ePauseReason.Admin
-            || running == ePauseReason.Hold;
+            || running == null;
     }
 
     // Staff force the break only with .resume, so a spectating admin's .r readies nobody.

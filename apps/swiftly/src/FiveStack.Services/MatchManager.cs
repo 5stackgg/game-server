@@ -693,7 +693,7 @@ public class MatchManager
 
         // A break that could not be brought back is an admin pause here, and that
         // guess must not be what the next reload comes back to.
-        ePauseReason? sent = _pauseReason;
+        ePauseReason? sent = kept ?? _pauseReason;
 
         _matchEvents.PublishMapStatus(status, winningLineupId, replay, sent);
         eMapStatus previousStatus = _currentMapStatus;
