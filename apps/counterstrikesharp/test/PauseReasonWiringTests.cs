@@ -194,23 +194,34 @@ public class PauseReasonWiringTests
         Assert.DoesNotContain("forLeaver", Code("FiveStack.Commands", "Surrender.cs"));
     }
 
-    // Staff get past a tactical timeout's setting as they do a technical pause's,
-    // but still need a live match, no timeout running, a side and one left.
+    // The caller's side and the setting decide a tactical timeout: a playing
+    // admin or organizer gets none their teammates lack, and a coach, who
+    // watches from spectators, calls their own lineup's.
     [Fact]
-    public void Staff_Call_A_Tactical_Timeout_Like_A_Technical_Pause()
+    public void A_Tactical_Timeout_Goes_By_The_Callers_Side_And_The_Setting_Alone()
     {
         string timeout = Code("FiveStack.Services", "TimeoutSystem.cs");
-
-        Assert.Matches(
-            @"return TimeoutUtility\.CanPause\(\s*GetTacticalTimeoutSetting\(\),\s*ConnectedRole\(player, matchData\),\s*LineupRole\(player, matchData\),",
-            Method(timeout, "private bool CanCallTacticalTimeout(")
-        );
-
         string call = Method(timeout, "public void CallTacTimeout(");
 
-        Before(call, "\"timeout.cannot_tac_not_live\"", "CanCallTacticalTimeout(player)");
-        Before(call, "IsTimeoutActive()", "CanCallTacticalTimeout(player)");
-        Before(call, "CanCallTacticalTimeout(player)", "\"timeout.tac_needs_team\"");
-        Before(call, "\"timeout.tac_needs_team\"", "timeoutsAvailable == 0");
+        Assert.Matches(
+            @"TimeoutUtility\.TacticalTimeoutRefusal\(\s*GetTacticalTimeoutSetting\(\),\s*side == CsTeam\.Terrorist \|\| side == CsTeam\.CounterTerrorist,",
+            call
+        );
+        Assert.DoesNotContain("CanPause(", call);
+        Assert.DoesNotContain("IsAdminOrOrganizer(", call);
+        Assert.DoesNotContain("player.Team ==", call);
+        Before(call, "\"timeout.cannot_tac_not_live\"", "TacticalTimeoutRefusal(");
+        Before(call, "IsTimeoutActive()", "TacticalTimeoutRefusal(");
+        Before(call, "TacticalTimeoutRefusal(", "timeoutsAvailable == 0");
+
+        string side = Method(timeout, "private CsTeam TimeoutSide(");
+
+        Before(side, "_coachSystem.IsCoach(", "TeamUtility.GetLineupSide(");
+        Assert.Contains("matchData.lineup_1.coach_steam_id", side);
+
+        string resume = Method(timeout, "public void RequestResume(");
+
+        Assert.Contains("_teamsPendingResume.Contains(side)", resume);
+        Assert.Contains("_teamsPendingResume.Remove(side)", resume);
     }
 }

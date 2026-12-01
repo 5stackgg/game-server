@@ -662,7 +662,6 @@ public class PlayerLanguageTests
     [InlineData("FiveStack.Services/ReadySystem.cs", "ready.waiting_coach")]
     [InlineData("FiveStack.Services/TimeoutSystem.cs", "timeout.cannot_pause_not_live")]
     [InlineData("FiveStack.Services/TimeoutSystem.cs", "timeout.already_active")]
-    [InlineData("FiveStack.Services/TimeoutSystem.cs", "timeout.tac_needs_team")]
     [InlineData("FiveStack.Services/TimeoutSystem.cs", "camera.cannot_resume")]
     [InlineData("FiveStack.Services/TimeoutSystem.cs", "timeout.cannot_resume_empty_team")]
     [InlineData("FiveStack.Services/TimeoutSystem.cs", "timeout.cannot_tac_not_live")]
@@ -782,10 +781,7 @@ public class PlayerLanguageTests
             "CannotPauseMessage(player,TimeoutUtility.ResumeRefusal(GetTechnicalPauseSetting()))",
             timeout
         );
-        Assert.Contains(
-            "CannotPauseMessage(player,TimeoutUtility.TacticalTimeoutRefusal(GetTacticalTimeoutSetting()))",
-            timeout
-        );
+        Assert.Contains("CannotPauseMessage(player,refusal)", timeout);
         Assert.Contains("_gameServer.LocalizerFor(player)[refusalKey,ChatColors.Red]", timeout);
 
         foreach (object[] language in Languages())
@@ -795,7 +791,21 @@ public class PlayerLanguageTests
             foreach (eTimeoutSettings setting in Enum.GetValues<eTimeoutSettings>())
             {
                 Assert.True(translated.ContainsKey(TimeoutUtility.ResumeRefusal(setting)));
-                Assert.True(translated.ContainsKey(TimeoutUtility.TacticalTimeoutRefusal(setting)));
+
+                foreach (bool hasSide in new[] { true, false })
+                {
+                    string? refusal = TimeoutUtility.TacticalTimeoutRefusal(
+                        setting,
+                        hasSide,
+                        false,
+                        false
+                    );
+
+                    if (refusal != null)
+                    {
+                        Assert.True(translated.ContainsKey(refusal), $"{language[0]} has no {refusal}");
+                    }
+                }
             }
         }
     }

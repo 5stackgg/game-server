@@ -54,19 +54,28 @@ namespace FiveStack.Utilities
             return true;
         }
 
-        // A refusal says who may call a tactical timeout under the setting that
-        // refused it. CoachAndPlayers lets every player through.
-        public static string TacticalTimeoutRefusal(eTimeoutSettings setting)
+        // null lets the call through. CS2 counts tactical timeouts per side, so
+        // nobody without one can call one, and staff get no override here.
+        public static string? TacticalTimeoutRefusal(
+            eTimeoutSettings setting,
+            bool hasSide,
+            bool isCoach,
+            bool isCaptain
+        )
         {
             switch (setting)
             {
                 case eTimeoutSettings.Coach:
-                    return "timeout.not_allowed.tactical_timeout.coach";
+                    return isCoach ? null : "timeout.not_allowed.tactical_timeout.coach";
                 case eTimeoutSettings.CoachAndCaptains:
-                    return "timeout.not_allowed.tactical_timeout.coach_and_captains";
-                default:
+                    return isCoach || isCaptain
+                        ? null
+                        : "timeout.not_allowed.tactical_timeout.coach_and_captains";
+                case eTimeoutSettings.Admin:
                     return "timeout.not_allowed.tactical_timeout.admin";
             }
+
+            return null;
         }
 
         public static string ResumeRefusal(eTimeoutSettings setting)

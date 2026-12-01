@@ -227,16 +227,27 @@ public class PlayerLanguageTests
             "CannotPauseMessage(player,TimeoutUtility.ResumeRefusal(GetTechnicalPauseSetting()))",
             timeout
         );
-        Assert.Contains(
-            "CannotPauseMessage(player,TimeoutUtility.TacticalTimeoutRefusal(GetTacticalTimeoutSetting()))",
-            timeout
-        );
+        Assert.Contains("CannotPauseMessage(player,refusal)", timeout);
         Assert.Contains("_gameServer.Localize(player,refusalKey,ChatColors.Red)", timeout);
 
         foreach (eTimeoutSettings setting in Enum.GetValues<eTimeoutSettings>())
         {
             EveryLanguageHas(TimeoutUtility.ResumeRefusal(setting));
-            EveryLanguageHas(TimeoutUtility.TacticalTimeoutRefusal(setting));
+
+            foreach (bool hasSide in new[] { true, false })
+            {
+                string? refusal = TimeoutUtility.TacticalTimeoutRefusal(
+                    setting,
+                    hasSide,
+                    false,
+                    false
+                );
+
+                if (refusal != null)
+                {
+                    EveryLanguageHas(refusal);
+                }
+            }
         }
     }
 
@@ -688,7 +699,6 @@ public class PlayerLanguageTests
     [InlineData("FiveStack.Services/MatchManager.cs", "match.resume_hint")]
     [InlineData("FiveStack.Services/MatchManager.cs", "match.reconnect_timeout")]
     [InlineData("FiveStack.Services/TimeoutSystem.cs", "match.reconnect_timeout_over")]
-    [InlineData("FiveStack.Services/TimeoutSystem.cs", "timeout.tac_needs_team")]
     [InlineData("FiveStack.Services/MatchManager.cs", "match.offline_over")]
     [InlineData("FiveStack.Services/MatchManager.cs", "match.received_data")]
     [InlineData("FiveStack.Services/MatchManager.cs", "match.tv_delay")]
