@@ -146,11 +146,17 @@ public partial class PlayerManagementPlugin : BasePlugin
             bool stillHere = Humans()
                 .Any(other => other.PlayerID != player.PlayerID && SteamIdOf(other) == steamId);
 
-            _book.Left(steamId.ToString());
             _access.Left(steamId.ToString(), stillHere);
+            _kicks.Left(steamId, stillHere);
+
+            if (stillHere)
+            {
+                return;
+            }
+
+            _book.Left(steamId.ToString());
             _applied.Remove(steamId);
             _mutedByUs.Remove(steamId);
-            _kicks.Left(steamId, stillHere);
         };
         Core.Event.OnClientDisconnected += _disconnectHandler;
 

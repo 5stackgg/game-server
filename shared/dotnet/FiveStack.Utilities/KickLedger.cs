@@ -83,16 +83,16 @@ public class KickLedger
         }
     }
 
-    // Kept while another session with the same id is in, as after a crash and
-    // a quick reconnect.
+    // A refusal is kept while another session with the same id is in, as after
+    // a crash and a quick reconnect, but the kick was the leaving session's:
+    // the one still in is kicked on the next tick.
     public void Left(ulong steamId, bool stillHere)
     {
-        if (stillHere)
-        {
-            return;
-        }
-
         _kicked.Remove(steamId);
-        _refusing.Remove(steamId);
+
+        if (!stillHere)
+        {
+            _refusing.Remove(steamId);
+        }
     }
 }

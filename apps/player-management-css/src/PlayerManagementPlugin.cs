@@ -107,11 +107,17 @@ public partial class PlayerManagementPlugin : BasePlugin, IPluginConfig<PlayerMa
                     && other.Connected == PlayerConnectedState.Connected
                 );
 
-            _book.Left(steamId.ToString());
             _access.Left(steamId.ToString(), stillHere);
+            _kicks.Left(steamId, stillHere);
+
+            if (stillHere)
+            {
+                return;
+            }
+
+            _book.Left(steamId.ToString());
             _applied.Remove(steamId);
             _mutedByUs.Remove(steamId);
-            _kicks.Left(steamId, stillHere);
         });
 
         RegisterListener<Listeners.OnMapEnd>(() =>
