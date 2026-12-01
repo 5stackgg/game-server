@@ -78,7 +78,7 @@ public class ReplayWiringTests
         );
 
         Assert.Contains("bool replay = false", publish);
-        Assert.Matches(@"MatchEventPayloads\.MapStatus\([^;]*replay,\s*pauseReason\s*\)", publish);
+        Assert.Matches(@"MatchEventPayloads\.MapStatus\([^;]*replay,\s*pauseReason,\s*takenOver\s*\)", publish);
     }
 
     [Fact]

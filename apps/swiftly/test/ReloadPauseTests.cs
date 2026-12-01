@@ -325,6 +325,7 @@ public class ReloadPauseTests : IDisposable
         _server.Map.pause_reason = "Tech";
 
         _server.Match.UpdateMapStatus(eMapStatus.Paused);
+        _server.Tick();
 
         AssertPaused(ePauseReason.Admin);
         Assert.False(_server.Timeouts.ShouldRequireTeamResume());

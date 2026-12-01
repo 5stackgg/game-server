@@ -7,7 +7,9 @@ public static class PauseReasonUtility
     // Null for an api that keeps no reasons, and for a reason only a newer plugin knows.
     public static ePauseReason? Kept(string? reason)
     {
-        return Enum.TryParse(reason, out ePauseReason kept) && kept.ToString() == reason
+        return Enum.TryParse(reason, out ePauseReason kept)
+            && Enum.IsDefined(kept)
+            && kept.ToString() == reason
             ? kept
             : null;
     }

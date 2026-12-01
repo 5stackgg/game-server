@@ -79,6 +79,7 @@ public class RestoreParityTests
     [InlineData("MatchManager.cs", "public void HandPauseTo(ePauseReason reason)")]
     [InlineData("MatchManager.cs", "public void RepublishPause(bool takenOver = false)")]
     [InlineData("MatchManager.cs", "public void PauseTakenOver()")]
+    [InlineData("MatchManager.cs", "private void HoldPauseFor(ePauseReason reason)")]
     [InlineData("TimeoutSystem.cs", "public bool ComeBackTo(ePauseReason? kept)")]
     [InlineData("TimeoutSystem.cs", "public void CameBackTo(ePauseReason? reason)")]
     [InlineData("TimeoutSystem.cs", "private void RearmHold()")]

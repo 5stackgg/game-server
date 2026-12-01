@@ -615,7 +615,7 @@ public class LanMatchLeaverTests
             "the status the map left is read after it is overwritten"
         );
         Assert.Matches(
-            @"_surrenderSystem\.MapStatusChanged\(previousStatus, status, currentMap\?\.order \?\? 0\);\s*$",
+            @"_surrenderSystem\.MapStatusChanged\(previousStatus, status, currentMap\?\.order \?\? 0\);\s*if \(previousStatus == eMapStatus\.Unknown && IsPaused\(\)\)\s*\{\s*_timeoutSystem\.CameBackTo\(_pauseReason\);\s*\}\s*$",
             update[changed..]
         );
 

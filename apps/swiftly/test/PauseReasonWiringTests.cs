@@ -94,8 +94,8 @@ public class PauseReasonWiringTests
         string manager = Code("FiveStack.Services", "MatchManager.cs");
 
         Assert.Matches(
-            @"HoldPauseFor\(reason\);\s*if \(_pauseReason != held\)\s*\{\s*PauseTakenOver\(\);\s*\}",
-            Method(manager, "public void PauseMatch(")
+            @"\{\s*_pauseReason = reason;\s*PauseTakenOver\(\);\s*\}",
+            Method(manager, "private void HoldPauseFor(")
         );
         Assert.Matches(
             @"if \(_environmentService\.IsOfflineMode\(\) \|\| GetCurrentMap\(\)\?\.KeepsPauseReason\(\) == true\)\s*\{\s*RepublishPause\(takenOver: true\);",

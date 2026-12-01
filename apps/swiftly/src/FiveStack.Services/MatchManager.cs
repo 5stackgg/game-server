@@ -343,13 +343,7 @@ public class MatchManager
 
         if (IsPaused())
         {
-            ePauseReason? held = _pauseReason;
             HoldPauseFor(reason);
-
-            if (_pauseReason != held)
-            {
-                PauseTakenOver();
-            }
 
             if (_pauseReason == ePauseReason.Roster)
             {
@@ -456,6 +450,7 @@ public class MatchManager
         if (_pauseReason == null || reason > _pauseReason)
         {
             _pauseReason = reason;
+            PauseTakenOver();
         }
     }
 
