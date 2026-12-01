@@ -63,6 +63,11 @@ namespace FiveStack.Utilities
             bool isCaptain
         )
         {
+            if (!hasSide)
+            {
+                return "timeout.tac_needs_team";
+            }
+
             switch (setting)
             {
                 case eTimeoutSettings.Coach:
