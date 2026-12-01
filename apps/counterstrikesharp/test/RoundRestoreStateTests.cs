@@ -689,6 +689,78 @@ public class RoundRestoreStateTests
         Assert.Null(WhyResumeWaits());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APassedVoteRemembersWhetherTheMatchWasPausedBeforeIt(bool pausedAlready)
+    {
+        Assert.Null(_state.PassedVote);
+
+        _state.VotePassed(pausedAlready, Map);
+
+        Assert.Equal(pausedAlready, _state.PassedVote);
+        Assert.False(_state.Resetting);
+        Assert.Equal(pausedAlready, _state.TakePassedVote());
+        Assert.Null(_state.PassedVote);
+        Assert.Null(_state.TakePassedVote());
+    }
+
+    [Fact]
+    public void APassedVoteThatNothingLoadedForTimesOutOnItsMap()
+    {
+        int passing = _state.VotePassed(false, Map);
+
+        Assert.True(_state.PassedTimedOut(passing, Map));
+        Assert.False(_state.PassedTimedOut(passing, OtherMap));
+        Assert.False(_state.PassedTimedOut(passing, null));
+    }
+
+    [Fact]
+    public void APassedVoteWhoseRoundIsLoadingNeverTimesOut()
+    {
+        int passing = _state.VotePassed(false, Map);
+        _state.StartLoad();
+
+        Assert.False(_state.PassedTimedOut(passing, Map));
+        Assert.Equal(false, _state.PassedVote);
+    }
+
+    // Its timer is still running for each of these.
+    [Fact]
+    public void ATimerNeverEndsAnythingButItsOwnVote()
+    {
+        Action[] since =
+        [
+            () => _state.TakePassedVote(),
+            () => _state.StartVote(),
+            () => _state.StartVote(recovering: true),
+            () => _state.VotePassed(false, Map),
+            () => _state.StartOwing(Round, Map),
+            () => _state.FailedLoad(),
+            () => _state.LeaveMap(OtherMap),
+            () => _state.Abandon(),
+            () => _state.End(),
+        ];
+
+        foreach (Action next in since)
+        {
+            int passing = _state.VotePassed(false, Map);
+            next();
+
+            Assert.False(_state.PassedTimedOut(passing, Map));
+        }
+    }
+
+    [Fact]
+    public void AMapThatIsStillTheVotesKeepsIt()
+    {
+        _state.VotePassed(false, Map);
+
+        Assert.False(_state.LeaveMap(Map));
+        Assert.Equal(false, _state.PassedVote);
+        Assert.True(_state.LeaveMap(OtherMap));
+    }
+
     private static MatchData Coached(bool coaches)
     {
         return new MatchData

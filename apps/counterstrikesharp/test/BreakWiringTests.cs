@@ -277,6 +277,15 @@ public class BreakWiringTests
         Before(end, "_timeoutSystem.StartBreakAfterPause()", "if (pausedAlready)");
     }
 
+    // At the round the break is due the roster is checked while the vote still holds it off.
+    [Fact]
+    public void A_Player_Missing_At_A_Break_A_Vote_Holds_Off_Costs_No_Timeout()
+    {
+        string hold = Timeouts("public bool HoldForRoster(");
+
+        Before(hold, "if (_breakAfterPause != null)", "ChargeReconnectTimeout(");
+    }
+
     // Resuming that pause starts the owed break instead, with the engine still paused.
     [Fact]
     public void Resuming_The_Kept_Pause_Starts_The_Break()
@@ -285,7 +294,10 @@ public class BreakWiringTests
         string after = Timeouts("public bool StartBreakAfterPause(");
         string arm = Timeouts("private bool ArmBreak(");
 
-        Assert.Contains("!skipUpdate && IsPaused() && _timeoutSystem.StartBreakAfterPause()", resume);
+        Assert.Matches(
+            @"!skipUpdate\s*&& \(IsPaused\(\) \|\| _backUpManagement\.IsVotePauseOn\(\)\)\s*&& _timeoutSystem\.StartBreakAfterPause\(\)",
+            resume
+        );
         Before(resume, "IsResettingRound()", "StartBreakAfterPause()");
         Before(resume, "StartBreakAfterPause()", "mp_unpause_match");
         Assert.Contains("IsFreezePeriod()", after);
@@ -328,7 +340,7 @@ public class BreakWiringTests
         string resume = Timeouts("public void RequestResume(");
 
         Assert.Matches(
-            @"\{\s*if \(ResumeWaits\(player\)\)\s*\{\s*return;\s*\}\s*ClearPendingTeamResumes\(\);\s*match\.ResumeMatch\(message\);",
+            @"\{\s*if \(RestoreWaits\(player\) \|\| ResumeWaits\(player\)\)\s*\{\s*return;\s*\}\s*ClearPendingTeamResumes\(\);\s*match\.ResumeMatch\(message\);",
             Timeouts("private void Resume(")
         );
         Before(ready, "ResumeWaits(player)", "_teamsPendingResume.Remove(side);");
@@ -337,10 +349,9 @@ public class BreakWiringTests
             waits
         );
         Assert.DoesNotContain("_breakPause", waits);
-        Assert.Contains("_backUpManagement.TellWhyResumeWaits();", restoring);
-        Before(resume, "if (RestoreWaits())", "ReadyForBreak(match, matchData, player);");
-        Before(resume, "if (RestoreWaits())", "_teamsPendingResume.Remove(side);");
-        Before(resume, "if (RestoreWaits())", "Resume(match, resumeMessage, player);");
+        Assert.Contains("_backUpManagement.TellWhyResumeWaits(player);", restoring);
+        Before(ready, "RestoreWaits(player)", "_teamsPendingResume.Remove(side);");
+        Before(resume, "if (RestoreWaits(player))", "_teamsPendingResume.Remove(side);");
     }
 
     [Fact]

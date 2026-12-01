@@ -761,7 +761,16 @@ public class MatchPhaseTests
         Assert.True((bool)Call(server.Timeout, "IsHeld")!);
     }
 
-    // Saying why takes the engine, so it is only said once nothing is left to change.
+    // Saying why is the last thing a refusal does and takes the engine, so that is
+    // where it stops here: anything that throws before it was not refused.
+    private static void RefusedFromTheWeb(Server server)
+    {
+        Exception? thrown = Record.Exception(() => server.Timeout.RequestResume(null));
+
+        Assert.NotNull(thrown);
+        Assert.Contains("FiveStack.GameBackUpRounds.TellWhyResumeWaits(", thrown!.ToString());
+    }
+
     private static RoundRestoreState ResumeFromTheWebDuringARecoveryVote(Server server)
     {
         RoundRestoreState restore = new RoundRestoreState();
@@ -769,9 +778,10 @@ public class MatchPhaseTests
 
         GameBackUpRounds backUps = Bare<GameBackUpRounds>();
         Set(backUps, "_restore", restore);
+        Set(backUps, "_matchService", Get(server.Timeout, "_matchService"));
         Set(server.Timeout, "_backUpManagement", backUps);
 
-        Record.Exception(() => server.Timeout.RequestResume(null));
+        RefusedFromTheWeb(server);
 
         return restore;
     }
@@ -917,10 +927,11 @@ public class MatchPhaseTests
         restore.StartLoad();
         GameBackUpRounds backUps = Bare<GameBackUpRounds>();
         Set(backUps, "_restore", restore);
+        Set(backUps, "_matchService", Get(server.Timeout, "_matchService"));
         Set(server.Timeout, "_backUpManagement", backUps);
 
         server.Timeout.EndBreakFor(ePauseReason.Restore);
-        Record.Exception(() => server.Timeout.RequestResume(null));
+        RefusedFromTheWeb(server);
 
         Assert.True(server.Timeout.IsHeld());
         Assert.True(server.Timeout.ShouldRequireTeamResume());

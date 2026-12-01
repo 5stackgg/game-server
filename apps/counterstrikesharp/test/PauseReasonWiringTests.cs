@@ -143,7 +143,11 @@ public class PauseReasonWiringTests
             "public void EndVotePause(bool pausedAlready)"
         );
 
-        Before(request, "bool pausedAlready = match.IsHeldForResume();", "mp_pause_match");
+        Assert.Matches(
+            @"bool pausedAlready =\s*match\.IsPaused\(\) \|\| \(match\.IsHeldForResume\(\) && _restore\.PassedVote != false\);",
+            request
+        );
+        Before(request, "bool pausedAlready =", "mp_pause_match");
         Before(declined, "if (recovering", "EndVotePause(pausedAlready);");
         Assert.DoesNotContain("ResumeMatch(", request);
         Assert.DoesNotContain("ResumeMatch(", end);

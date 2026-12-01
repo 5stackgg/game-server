@@ -97,7 +97,7 @@
   "backup.restart_map_needed": " No se puede restaurar ninguna ronda, un admin debe usar Reiniciar mapa.",
   "backup.backup_gone": " No se puede restaurar el inicio de la ronda {0}, su copia de seguridad ya no existe.",
   "backup.still_restoring": " Aún se está restaurando el inicio de la ronda {0}, la partida no puede reanudarse todavía.",
-  "backup.vote.not_allowed": " {0}Solo los jugadores y entrenadores de esta partida pueden iniciar una votación para restaurar.",
+  "backup.vote.not_allowed": " {0}Solo los jugadores en el lado T o CT, o un entrenador que la partida permita, pueden iniciar una votación para restaurar.",
   "backup.vote.open": " Hay una votación para restaurar abierta, la partida no puede reanudarse hasta que termine.",
   "backup.loading": " Se está restaurando una ronda, la partida no puede reanudarse todavía.",
   "backup.blocked": " Restauración de ronda bloqueada: {0}.",

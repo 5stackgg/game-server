@@ -251,11 +251,6 @@ public class TimeoutSystem
         // Asked before any pause is: a vote's own never reaches the map's status.
         bool endedVote = (player == null || overrides) && _backUpManagement.AbandonPlayersVote();
 
-        if (RestoreWaits())
-        {
-            return;
-        }
-
         if (endedVote && !match.IsPaused())
         {
             ResumeOverVote(match, player);
@@ -264,6 +259,7 @@ public class TimeoutSystem
 
         if (
             player != null
+            && !_backUpManagement.IsResettingRound()
             && !TimeoutUtility.HasPauseToResume(
                 match.GetCurrentMapStatus(),
                 MatchUtility.Rules()?.MatchWaitingForResume == true
@@ -362,6 +358,11 @@ public class TimeoutSystem
                     return;
                 }
 
+                if (RestoreWaits(player))
+                {
+                    return;
+                }
+
                 _teamsPendingResume.Remove(side);
                 if (ShouldRequireTeamResume())
                 {
@@ -381,6 +382,11 @@ public class TimeoutSystem
                     );
                     return;
                 }
+            }
+
+            if (RestoreWaits(player))
+            {
+                return;
             }
 
             if (!CanPause(player))
@@ -460,7 +466,7 @@ public class TimeoutSystem
         CCSPlayerController? player
     )
     {
-        if (ResumeWaits(player))
+        if (RestoreWaits(player) || ResumeWaits(player))
         {
             return;
         }
@@ -794,7 +800,7 @@ public class TimeoutSystem
         return BreakHint() ?? restored;
     }
 
-    private bool RestoreWaits()
+    private bool RestoreWaits(CCSPlayerController? player)
     {
         if (!_backUpManagement.IsResettingRound())
         {
@@ -802,7 +808,7 @@ public class TimeoutSystem
         }
 
         _logger.LogInformation("Resetting round, cannot resume match");
-        _backUpManagement.TellWhyResumeWaits();
+        _backUpManagement.TellWhyResumeWaits(player);
         return true;
     }
 
@@ -926,7 +932,7 @@ public class TimeoutSystem
             return;
         }
 
-        if (_teamsPendingResume.Count == 1 && ResumeWaits(player))
+        if (RestoreWaits(player) || (_teamsPendingResume.Count == 1 && ResumeWaits(player)))
         {
             return;
         }
@@ -1114,6 +1120,12 @@ public class TimeoutSystem
         }
 
         if (match.IsLan() || _reconnectTimeoutOwed || _reconnectTimer != null)
+        {
+            return true;
+        }
+
+        // A break a players' vote holds off waits for a missing player at no cost too.
+        if (_breakAfterPause != null)
         {
             return true;
         }
