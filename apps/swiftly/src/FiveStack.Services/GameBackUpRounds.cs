@@ -649,7 +649,11 @@ public class GameBackUpRounds
                             $"Restore round {round} refused after the vote: {refusal.English}"
                         );
                         TellBlocked(refusal);
-                        if (recovering && HoldStaysOn(round))
+                        if (!recovering)
+                        {
+                            _matchService.GetCurrentMatch()?.EndVotePause(pausedAlready);
+                        }
+                        else if (HoldStaysOn(round))
                         {
                             _restore.Hold(round, ActiveMapId());
                         }
@@ -680,7 +684,7 @@ public class GameBackUpRounds
                     if (
                         !recovering
                         && _environmentService.IsOfflineMode()
-                        && false
+                        && !_restore.LoadingBackup
                     )
                     {
                         _matchService.GetCurrentMatch()?.EndVotePause(pausedAlready);

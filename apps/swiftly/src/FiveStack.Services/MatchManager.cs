@@ -182,7 +182,7 @@ public class MatchManager
     // CS2 can hold the round for a resume without the map ever reading Paused.
     public bool IsHeldForResume()
     {
-        return IsPaused() || MatchUtility.Rules()?.MatchWaitingForResume == true;
+        return IsPaused();
     }
 
     public ePauseReason? GetPauseReason()
@@ -447,12 +447,30 @@ public class MatchManager
     // was there before it, or landed since, stays as it is.
     public void EndVotePause(bool pausedAlready)
     {
-        if (IsPaused() && _pauseReason != ePauseReason.Restore)
+        if (
+            !BreakUtility.WaitsFor(GetPauseReason())
+            && _timeoutSystem.StartBreakAfterPause()
+        )
         {
             return;
         }
 
-        ResumeMatch();
+        if (pausedAlready)
+        {
+            return;
+        }
+
+        // A player back before the vote ended was refused their resume.
+        if (IsPaused())
+        {
+            return;
+        }
+
+        // CS2 drops its pause when a tactical timeout ends.
+        if (IsInPlay() && !_timeoutSystem.IsTimeoutActive())
+        {
+            _gameServer.SendCommands(["mp_unpause_match"]);
+        }
     }
 
     public void ResumeMatch(Func<ILocalizer, string>? message = null, bool skipUpdate = false)
