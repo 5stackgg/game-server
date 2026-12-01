@@ -1251,12 +1251,27 @@ public class MatchManager
         return keys;
     }
 
+    // A cfg exec mid-overtime would cap money at the type's value again.
     public string[] MatchConfigExecCommands()
     {
-        return MatchConfigExecCommands(
+        string[] commands = MatchConfigExecCommands(
             _matchData,
             (key) => _logger.LogWarning($"Refusing config layer: {key}")
         );
+
+        return InOvertime(_gameServer.GetTotalRoundsPlayed())
+            ? [.. commands, OvertimeMoney.ReapplyCommand]
+            : commands;
+    }
+
+    public bool InOvertime(int roundsPlayed)
+    {
+        return _matchData != null
+            && OvertimeMoney.InOvertime(
+                roundsPlayed,
+                _matchData.options.mr,
+                _matchData.options.OvertimeEnabled()
+            );
     }
 
     public static string[] MatchConfigExecCommands(
@@ -1296,6 +1311,38 @@ public class MatchManager
             .. execs,
             .. options,
         ];
+    }
+
+    private int? _regulationMaxMoney;
+
+    // Runs at round prestart, before CS2 hands out the overtime start money.
+    public void ApplyOvertimeMoney(int roundsPlayed)
+    {
+        if (_matchData == null)
+        {
+            return;
+        }
+
+        int current = ConVar.Find("mp_maxmoney")?.GetPrimitiveValue<int>() ?? OvertimeMoney.MaxMoney;
+        bool inOvertime = InOvertime(roundsPlayed);
+        int? next = OvertimeMoney.NextCap(inOvertime, current, _regulationMaxMoney);
+
+        if (!inOvertime)
+        {
+            _regulationMaxMoney = null;
+        }
+        else if (next != null)
+        {
+            _regulationMaxMoney = current;
+        }
+
+        if (next == null)
+        {
+            return;
+        }
+
+        _logger.LogInformation($"mp_maxmoney {current} -> {next} (roundsPlayed={roundsPlayed})");
+        ConVar.Find("mp_maxmoney")?.SetValue(next.Value);
     }
 
     private void ApplyWorkshopBlockedCvars()
