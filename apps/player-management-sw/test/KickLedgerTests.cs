@@ -1,3 +1,4 @@
+using FiveStack.Entities.PlayerManagement;
 using FiveStack.Enums;
 using FiveStack.Utilities;
 using Xunit;
@@ -109,7 +110,7 @@ public class KickLedgerTests
     }
 
     [Fact]
-    public void ASessionLeavingWhileAnotherWithItsIdIsInKeepsItsKick()
+    public void ASessionLeavingWhileAnotherWithItsIdIsInKeepsTheRefusalButNotTheKick()
     {
         KickLedger kicks = new();
 
@@ -119,6 +120,58 @@ public class KickLedgerTests
 
         Assert.True(kicks.Kick(Player));
         kicks.Left(Player, true);
+        Assert.True(kicks.Kick(Player));
+    }
+
+    // A crashed session still counts as connected when its player is back, so
+    // a ban lands on two sessions with one id, and kicks the first it reaches.
+    [Fact]
+    public void ABanKicksTheSessionStillInOnceTheKickedOneLeaves()
+    {
+        KickLedger kicks = new();
+        BannedRejoinGate rejoin = new();
+        SanctionState banned = new(
+            new PlayerSanction { steam_id = Player.ToString(), type = "ban" },
+            null,
+            null
+        );
+
+        Assert.Equal(
+            eEnforceStep.KickBanned,
+            KickLedger.Step(false, eSanctionChange.Banned, false, rejoin.Holds(Player, banned))
+        );
+        Assert.True(kicks.Kick(Player));
+        rejoin.Kicked(Player);
+
+        Assert.Equal(
+            eEnforceStep.KickBanned,
+            KickLedger.Step(false, eSanctionChange.None, false, rejoin.Holds(Player, banned))
+        );
         Assert.False(kicks.Kick(Player));
+
+        kicks.Left(Player, true);
+        kicks.KeepOnly([Player]);
+
+        Assert.Equal(
+            eEnforceStep.KickBanned,
+            KickLedger.Step(false, eSanctionChange.None, false, rejoin.Holds(Player, banned))
+        );
+        Assert.True(kicks.Kick(Player));
+    }
+
+    [Fact]
+    public void ADenialKicksTheSessionStillInOnceTheKickedOneLeaves()
+    {
+        KickLedger kicks = new();
+
+        kicks.Refused(Player, Now, Wait);
+        Assert.Equal(eAccessRefusal.Kick, kicks.Refused(Player, Now.AddSeconds(4), Wait));
+        Assert.Equal(eAccessRefusal.Done, kicks.Refused(Player, Now.AddSeconds(4), Wait));
+
+        kicks.Left(Player, true);
+        kicks.KeepOnly([Player]);
+
+        Assert.Equal(eAccessRefusal.Warn, kicks.Refused(Player, Now.AddSeconds(5), Wait));
+        Assert.Equal(eAccessRefusal.Kick, kicks.Refused(Player, Now.AddSeconds(9), Wait));
     }
 }

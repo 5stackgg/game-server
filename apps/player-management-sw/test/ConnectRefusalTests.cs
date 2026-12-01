@@ -2,9 +2,6 @@ using System.Text.RegularExpressions;
 using FiveStack.Utilities;
 using Xunit;
 
-// An empty Steam ticket made the engine challenge a refused client again,
-// forever, each try holding a slot until the server was full. With a server
-// password the client is handed one that can't match, and refused once.
 public class ConnectRefusalTests
 {
     private static string Code(string app, params string[] path)
@@ -121,8 +118,10 @@ public class ConnectRefusalTests
         Assert.Matches(@"if \(_kicks\.Kick\(steamId\)\)\s*\{\s*_rejoin\.Kicked\(steamId\);", plugin);
         Assert.DoesNotContain("_kicked", plugin);
         Assert.Matches(@"bool stillHere = Humans\(\)\s*\.Any\(", plugin);
-        Assert.Contains("_access.Left(steamId.ToString(), stillHere);", plugin);
-        Assert.Contains("_kicks.Left(steamId, stillHere);", plugin);
+        Assert.Matches(
+            @"_access\.Left\(steamId\.ToString\(\), stillHere\);\s*_kicks\.Left\(steamId, stillHere\);\s*if \(stillHere\)\s*\{\s*return;\s*\}\s*_book\.Left\(steamId\.ToString\(\)\);\s*_applied\.Remove\(steamId\);\s*_mutedByUs\.Remove\(steamId\);",
+            plugin
+        );
 
         Assert.Matches(
             @"if\s*\(_access\.IsDenied\(SteamIdOf\(player\)\.ToString\(\)\)\)\s*\{\s*return HookResult\.Stop;\s*\}\s*SanctionState state = _book\.StateFor\(",
