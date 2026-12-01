@@ -60,6 +60,7 @@ public class RestoreParityTests
     [InlineData("private bool RestoreRoundOffline(int round)")]
     [InlineData("public bool IsPlayersVoteOpen()")]
     [InlineData("public bool AbandonPlayersVote()")]
+    [InlineData("public bool IsLoadExpected()")]
     [InlineData("public bool HoldsTheMatch()")]
     public void BothPluginsActTheSame(string signature)
     {
@@ -71,6 +72,9 @@ public class RestoreParityTests
     [Theory]
     [InlineData("MatchManager.cs", "public bool IsHeldForResume()")]
     [InlineData("MatchManager.cs", "public void EndVotePause(bool pausedAlready)")]
+    [InlineData("MatchManager.cs", "public int? MapStatusAsOf()")]
+    [InlineData("MatchManager.cs", "public bool MissesOurStatus(int? asOf)")]
+    [InlineData("MatchManager.cs", "public void TakeStatus(eMapStatus reported, bool missesOurs)")]
     [InlineData("TimeoutSystem.cs", "public void GiveBackBreaks(int round)")]
     [InlineData("TimeoutSystem.cs", "public void EndBreakFor(ePauseReason reason)")]
     [InlineData("TimeoutSystem.cs", "public void StartBreak()")]

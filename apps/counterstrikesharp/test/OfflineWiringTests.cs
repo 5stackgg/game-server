@@ -266,7 +266,7 @@ public class OfflineWiringTests
     [Fact]
     public void AnOfflineMatchThatIsOverLeavesTheServerIdle()
     {
-        string setup = Method(Service("MatchManager"), "public void SetupMatch(MatchData match)");
+        string setup = Method(Service("MatchManager"), "public void SetupMatch(");
         int over = At(setup, "OfflineMatchState.IsMatchOver(_matchData)");
 
         Assert.Contains("_environmentService.IsOfflineMode()", setup[..over]);

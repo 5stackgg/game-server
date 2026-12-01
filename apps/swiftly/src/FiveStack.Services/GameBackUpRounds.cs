@@ -359,6 +359,11 @@ public class GameBackUpRounds
         SetBackupWriting(!IsHoldingForRestore());
     }
 
+    public bool IsLoadExpected()
+    {
+        return _restore.LoadExpected(DateTime.UtcNow);
+    }
+
     public bool HoldsTheMatch()
     {
         return IsHoldingForRestore()
@@ -705,6 +710,12 @@ public class GameBackUpRounds
                     {
                         _matchService.GetCurrentMatch()?.EndVotePause(pausedAlready);
                         return;
+                    }
+
+                    // Offline it is loading or refused by now.
+                    if (!_environmentService.IsOfflineMode())
+                    {
+                        _restore.ExpectLoad(DateTime.UtcNow);
                     }
 
                     // Loaded or not, the rounds are undone now and playing on deletes

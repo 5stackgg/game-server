@@ -50,7 +50,7 @@ public class PlayerNameWiringTests
     [Fact]
     public void NamesAreCheckedForAsLongAsTheMatchIsSetUp()
     {
-        string setup = Method("public void SetupMatch(MatchData match)");
+        string setup = Method("public void SetupMatch(");
         int start = setup.IndexOf("StartPlayerNameCheck();", StringComparison.Ordinal);
         string timer = Method("private void StartPlayerNameCheck()");
 
