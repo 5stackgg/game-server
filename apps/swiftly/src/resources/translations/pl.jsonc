@@ -160,5 +160,6 @@
   "break.center_both": "Przerwa: obie drużyny wpisują {0}r, gdy są gotowe",
   "break.center_one": "Przerwa: czekamy jeszcze: {0}, wpisz {1}r",
   "break.both_ready": "Obie drużyny są gotowe, gra zostaje wznowiona.",
-  "break.held": "Admin wstrzymuje mecz. Tylko admin może go wznowić."
+  "break.held": "Admin wstrzymuje mecz. Tylko admin może go wznowić.",
+  "break.queued": "Ta przerwa zacznie się po przerwie taktycznej. Wpisz wtedy {0}r."
 }

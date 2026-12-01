@@ -114,7 +114,7 @@ public class PauseReasonWiringTests
             @"ResumeMatch\(message\);\s*if \(!match\.IsPaused\(\) && _cameraSystem\.IsBlocking\(\)\)\s*\{\s*_cameraSystem\.Override\(\);\s*\}",
             Method(timeout, "private void Resume(")
         );
-        Assert.Equal(2, Regex.Matches(request, @"\bResume\(match, resumeMessage\);").Count);
+        Assert.Equal(2, Regex.Matches(request, @"\bResume\(match, resumeMessage, player\);").Count);
         Assert.Single(Regex.Matches(request, @"ResumeMatch\("));
     }
 

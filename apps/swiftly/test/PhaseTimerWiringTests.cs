@@ -273,7 +273,7 @@ public class PhaseTimerWiringTests
         string resume = TimeoutMethod("public void RequestResume(");
         Match refusal = Regex.Match(
             resume,
-            @"bool (\w+) = TimeoutUtility\.HasPauseToResume\(\s*match\.GetCurrentMapStatus\(\),\s*MatchUtility\.Rules\(\)\?\.MatchWaitingForResume == true\s*\);\s*if \(player != null && !\1\)\s*\{\s*if \(!IsTimeoutActive\(\)\)\s*\{[^{}]*""timeout\.not_paused""[^{}]*\}\s*return;\s*\}"
+            @"if \(\s*player != null\s*&& !TimeoutUtility\.HasPauseToResume\(\s*match\.GetCurrentMapStatus\(\),\s*MatchUtility\.Rules\(\)\?\.MatchWaitingForResume == true\s*\)\s*\)\s*\{\s*if \(!IsTimeoutActive\(\)\)\s*\{[^{}]*""timeout\.not_paused""[^{}]*\}\s*return;\s*\}"
         );
 
         Assert.True(refusal.Success, "resume is not refused when nothing is paused");

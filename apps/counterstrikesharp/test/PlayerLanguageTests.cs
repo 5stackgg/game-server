@@ -222,7 +222,8 @@ public class PlayerLanguageTests
     {
         string timeout = Compact(Path.Combine("FiveStack.Services", "TimeoutSystem.cs"));
 
-        Assert.Equal(2, Regex.Matches(timeout, @"CannotPauseMessage\(player,").Count);
+        Assert.Equal(3, Regex.Matches(timeout, @"CannotPauseMessage\(player,").Count);
+        Assert.Contains("CannotPauseMessage(player,blocked)", timeout);
         Assert.Contains(
             "CannotPauseMessage(player,TimeoutUtility.ResumeRefusal(GetTechnicalPauseSetting()))",
             timeout
@@ -795,6 +796,7 @@ public class PlayerLanguageTests
         Assert.Contains("{1}r", lines["break.overtime"]);
         Assert.Contains("{0}r", lines["break.center_both"]);
         Assert.Contains("{1}r", lines["break.center_one"]);
+        Assert.Contains("{0}r", lines["break.queued"]);
 
         foreach (string key in new[] { "break.team_ready", "break.team_already_ready", "break.not_in_lineup", "break.both_ready", "break.held" })
         {
