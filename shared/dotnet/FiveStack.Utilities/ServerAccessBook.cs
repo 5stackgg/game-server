@@ -127,6 +127,11 @@ public class ServerAccessBook
     // the newer one is already in.
     public void Left(string steamId, bool stillHere)
     {
+        if (stillHere)
+        {
+            return;
+        }
+
         lock (_lock)
         {
             int visits = _visits.GetValueOrDefault(steamId);

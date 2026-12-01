@@ -21,7 +21,7 @@ public class KickLedger
         bool bannedRejoin
     )
     {
-        if (!awaiting && changes.HasFlag(eSanctionChange.Banned))
+        if (bannedRejoin || (!awaiting && changes.HasFlag(eSanctionChange.Banned)))
         {
             return eEnforceStep.KickBanned;
         }
@@ -87,6 +87,11 @@ public class KickLedger
     // a quick reconnect.
     public void Left(ulong steamId, bool stillHere)
     {
+        if (stillHere)
+        {
+            return;
+        }
+
         _kicked.Remove(steamId);
         _refusing.Remove(steamId);
     }
