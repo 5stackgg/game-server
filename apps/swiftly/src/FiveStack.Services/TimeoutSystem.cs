@@ -273,11 +273,7 @@ public class TimeoutSystem
             )
         )
         {
-            if (IsTimeoutActive())
-            {
-                SendTimeoutAlreadyActiveMessage(player);
-            }
-            else
+            if (!IsTimeoutActive())
             {
                 _gameServer.Message(
                     MessageType.Chat,

@@ -729,6 +729,7 @@ public class MatchPhaseTests
     public void A_Restore_In_A_Break_Takes_The_Pause_And_Gives_The_Break_Back()
     {
         Server server = OnBreak();
+        Publishes(server);
         BreaksTaken(server).Add((MapOf(server), 12));
 
         server.Timeout.GiveBackBreaks(12);
@@ -836,7 +837,7 @@ public class MatchPhaseTests
         object events = Get(server.Timeout, "_matchEvents")!;
         Set(events, "_publishQueue", queue);
         Set(events, "_sent", new ConcurrentDictionary<string, int>());
-        Set(server.Match, "_activeMapId", (Guid?)Guid.NewGuid());
+        MapOf(server);
 
         return queue;
     }

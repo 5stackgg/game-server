@@ -41,7 +41,7 @@ public sealed class FakeServer : IDisposable
     private readonly ConcurrentQueue<Action> _ticks = new();
     private readonly List<Delay> _delays = new();
     private readonly List<IPlayer> _players = new();
-    private readonly Dictionary<IPlayer, List<string>> _told = new();
+    private readonly Dictionary<ulong, List<string>> _told = new();
     private readonly Channel<(
         Guid MatchId,
         Guid MapId,
@@ -292,7 +292,7 @@ public sealed class FakeServer : IDisposable
         });
 
         _players.Add(player);
-        _told[player] = told;
+        _told[player.SteamID] = told;
 
         return player;
     }
@@ -313,14 +313,14 @@ public sealed class FakeServer : IDisposable
 
     public void Leave(string steamId)
     {
-        _players.Remove(Player(steamId));
+        _players.RemoveAll(player => player.SteamID.ToString() == steamId);
     }
 
     // What a player was sent since they were last asked about.
     public List<string> Told(IPlayer player)
     {
-        List<string> told = _told[player].ToList();
-        _told[player].Clear();
+        List<string> told = _told[player.SteamID].ToList();
+        _told[player.SteamID].Clear();
 
         return told;
     }

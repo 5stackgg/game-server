@@ -510,17 +510,6 @@ public class RestoreVoteFlowTests : IDisposable
     }
 
     [Fact]
-    public void A_Resume_In_A_Tactical_Timeout_Says_Why_Not()
-    {
-        IPlayer player = _server.Player(FakeServer.Player1);
-        _server.TacticalTimeout = true;
-
-        Resume(player);
-
-        Assert.Contains("timeout.already_active", _server.Told(player));
-    }
-
-    [Fact]
     public void A_Resume_While_A_Round_Loads_Says_Why_Not()
     {
         IPlayer player = _server.Player(FakeServer.Player1);
