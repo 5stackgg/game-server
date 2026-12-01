@@ -94,7 +94,7 @@ public class ReplayWiringTests
         );
         Assert.Matches(
             @"MatchEventPayloads\.RestoreRound\(\s*round,\s*mapId,\s*replay\s*\)",
-            Method(Backups(), "public void SendRestoreRoundToBackend(")
+            Method(Backups(), "public bool SendRestoreRoundToBackend(")
         );
     }
 
@@ -125,8 +125,8 @@ public class ReplayWiringTests
         Assert.True(abandon < resume, state);
         Assert.True(resume < update, state);
         Assert.Contains("if (held)", state[abandon..resume]);
-        Assert.Contains(
-            "return IsHoldingForRestore() || IsPlayersVoteOpen() || IsVotePauseOn();",
+        Assert.Matches(
+            @"return IsHoldingForRestore\(\)\s*\|\| IsPlayersVoteOpen\(\)\s*\|\| _matchService\.GetCurrentMatch\(\)\?\.GetPauseReason\(\) == ePauseReason\.Restore;",
             Method(Backups(), "public bool HoldsTheMatch()")
         );
         Assert.DoesNotContain("IsResettingRound", state);

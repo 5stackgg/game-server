@@ -294,10 +294,7 @@ public class BreakWiringTests
         string after = Timeouts("public bool StartBreakAfterPause(");
         string arm = Timeouts("private bool ArmBreak(");
 
-        Assert.Matches(
-            @"!skipUpdate\s*&& \(IsPaused\(\) \|\| _backUpManagement\.IsVotePauseOn\(\)\)\s*&& _timeoutSystem\.StartBreakAfterPause\(\)",
-            resume
-        );
+        Assert.Contains("!skipUpdate && IsPaused() && _timeoutSystem.StartBreakAfterPause()", resume);
         Before(resume, "IsResettingRound()", "StartBreakAfterPause()");
         Before(resume, "StartBreakAfterPause()", "mp_unpause_match");
         Assert.Contains("IsFreezePeriod()", after);

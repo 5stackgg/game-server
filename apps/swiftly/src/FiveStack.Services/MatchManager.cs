@@ -489,11 +489,7 @@ public class MatchManager
             return;
         }
 
-        if (
-            !skipUpdate
-            && (IsPaused() || _backUpManagement.IsVotePauseOn())
-            && _timeoutSystem.StartBreakAfterPause()
-        )
+        if (!skipUpdate && IsPaused() && _timeoutSystem.StartBreakAfterPause())
         {
             return;
         }
@@ -504,7 +500,6 @@ public class MatchManager
         _gameServer.SendCommands(["mp_unpause_match"]);
 
         KillPhaseTimer(_resumeMessageTimer);
-        _backUpManagement.ForgetPassedVote();
         _timeoutSystem.Reset();
 
         if (!IsPaused())

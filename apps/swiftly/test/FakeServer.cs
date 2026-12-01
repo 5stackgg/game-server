@@ -8,6 +8,7 @@ using FiveStack.Enums;
 using FiveStack.Utilities;
 using Microsoft.Extensions.Logging.Abstractions;
 using SwiftlyS2.Shared;
+using SwiftlyS2.Shared.Commands;
 using SwiftlyS2.Shared.Convars;
 using SwiftlyS2.Shared.EntitySystem;
 using SwiftlyS2.Shared.Natives;
@@ -60,8 +61,10 @@ public sealed class FakeServer : IDisposable
     public readonly TimeoutSystem Timeouts;
     public readonly GameBackUpRounds Backups;
     public readonly EnvironmentService Environment;
+    public readonly SurrenderSystem Surrender;
     public readonly MatchEvents Events;
 
+    private readonly MatchService _matchService = Bare<MatchService>();
     private readonly CCSGameRules _rules = Fake.Of<CCSGameRules>();
     private readonly string _gameDirectory = Directory
         .CreateTempSubdirectory("fivestack-fake-server")
@@ -81,7 +84,7 @@ public sealed class FakeServer : IDisposable
 
         Environment = Bare<EnvironmentService>();
 
-        MatchService matchService = Bare<MatchService>();
+        MatchService matchService = _matchService;
         Set(matchService, "_core", core);
         Set(matchService, "_environmentService", Environment);
 
@@ -152,13 +155,13 @@ public sealed class FakeServer : IDisposable
         );
         ReadySystem ready = new ReadySystem(
             NullLogger<ReadySystem>.Instance,
-            null!,
+            gameServer,
             matchService,
-            null!,
-            null!,
-            null!
+            coaches,
+            captains,
+            cameras
         );
-        SurrenderSystem surrender = new SurrenderSystem(
+        Surrender = new SurrenderSystem(
             NullLogger<ReadySystem>.Instance,
             events,
             matchService,
@@ -193,7 +196,7 @@ public sealed class FakeServer : IDisposable
             captains,
             Environment,
             Timeouts,
-            surrender,
+            Surrender,
             matchService,
             null!,
             null!,
@@ -392,12 +395,15 @@ public sealed class FakeServer : IDisposable
         Tick();
     }
 
-    public void ElapseFirst(float seconds)
+    // Every timer that is running, whenever it is due.
+    public void ElapseAll()
     {
-        Delay delay = _delays.First(delay => delay.Seconds == seconds);
+        foreach (Delay delay in _delays.Where(delay => !delay.Cancel.IsCancellationRequested).ToList())
+        {
+            _delays.Remove(delay);
+            delay.Run();
+        }
 
-        _delays.Remove(delay);
-        delay.Run();
         Tick();
     }
 
@@ -419,6 +425,21 @@ public sealed class FakeServer : IDisposable
     public void Offline()
     {
         System.Environment.SetEnvironmentVariable("OFFLINE_MODE", "true");
+    }
+
+    // What the api sends for Restart Map. Warmup tags each player, which takes the
+    // engine, so nobody is on the server for it.
+    public void RestartMap()
+    {
+        FiveStackPlugin plugin = Bare<FiveStackPlugin>();
+        Set(plugin, "_matchService", _matchService);
+        Set(plugin, "_gameBackupRounds", Backups);
+        _players.Clear();
+
+        plugin.SetMatchState(
+            Fake.Of<ICommandContext>(context => context.Values["Args"] = new[] { "Warmup" })
+        );
+        Tick();
     }
 
     // A pause as the plugin makes one, on the engine and on the map.

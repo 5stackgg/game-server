@@ -57,14 +57,9 @@ public class RestoreParityTests
     [InlineData("public bool IsResettingRound()")]
     [InlineData("public bool IsHoldingForRestore()")]
     [InlineData("public bool HoldsRoundResults()")]
-    [InlineData("private void RestoreRoundOffline(int round)")]
+    [InlineData("private bool RestoreRoundOffline(int round)")]
     [InlineData("public bool IsPlayersVoteOpen()")]
     [InlineData("public bool AbandonPlayersVote()")]
-    [InlineData("private void GiveBackVotePause(bool? passed)")]
-    [InlineData("private void AwaitLoad(bool pausedAlready)")]
-    [InlineData("private void PassedVoteTimedOut(int passing)")]
-    [InlineData("public bool IsVotePauseOn()")]
-    [InlineData("public void ForgetPassedVote()")]
     [InlineData("public bool HoldsTheMatch()")]
     public void BothPluginsActTheSame(string signature)
     {

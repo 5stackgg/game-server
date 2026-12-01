@@ -356,61 +356,48 @@ public class RestoreWiringTests
 
         Assert.Matches(@"if \(!recovering\)\s*\{[^{}]*EndVotePause\(pausedAlready\);\s*\}", passed);
         Assert.Matches(
-            @"if \(!recovering\)\s*\{\s*AwaitLoad\(pausedAlready\);\s*\}\s*SendRestoreRoundToBackend\(round\);\s*if \(_environmentService\.IsOfflineMode\(\) && !_restore\.LoadingBackup\)\s*\{\s*GiveBackVotePause\(_restore\.TakePassedVote\(\)\);",
+            @"if \(recovering\)\s*\{\s*return;\s*\}\s*if \(!sent\)\s*\{[^{}]*EndVotePause\(pausedAlready\);\s*return;\s*\}",
             passed
         );
     }
 
-    // The api refuses a restore without an answer, and can fail to reach the server.
+    // The api undoes the rounds before it asks for the load, and the load may never come.
     [Fact]
-    public void APassedVoteWaitsOnlySoLongForItsLoad()
+    public void AVoteThatPassedPausesTheMapOnceItsRestoreIsSent()
     {
-        string waits = Method(Backups(), "private void AwaitLoad(bool pausedAlready)");
-        string timedOut = Method(Backups(), "private void PassedVoteTimedOut(int passing)");
+        string passed = PassedVote();
+        int sent = passed.IndexOf("bool sent = SendRestoreRoundToBackend(round);", StringComparison.Ordinal);
+        int recovering = passed.LastIndexOf("if (recovering)", StringComparison.Ordinal);
+        int unsent = passed.IndexOf("if (!sent)", StringComparison.Ordinal);
+        int paused = passed.IndexOf("PauseMatch(ePauseReason.Restore);", StringComparison.Ordinal);
 
-        Assert.Contains("_restore.VotePassed(pausedAlready, ActiveMapId())", waits);
-        Assert.Contains("?.PhaseTimer(RoundRestoreState.PassedSeconds,", waits);
-        Assert.Contains("_restore.PassedTimedOut(passing, ActiveMapId())", timedOut);
-        Assert.Contains("_matchEvents.WithdrawRestoreRequests();", timedOut);
-        Assert.Contains("GiveBackVotePause(_restore.TakePassedVote());", timedOut);
+        Assert.True(sent >= 0 && recovering > sent, "a vote is paused for before it is sent");
+        Assert.True(unsent > recovering && paused > unsent, "a vote that sent nothing is paused for");
     }
 
     [Fact]
-    public void ALoadThatIsRefusedOrFailsGivesAPassedVotesPauseBack()
+    public void ALoadThatIsRefusedOrFailsResumesNothing()
     {
         foreach (string signature in new[] { "private void ReturnOwedToHold()", "private void FailLoad()" })
         {
             string refused = Method(Backups(), signature);
-            int taken = refused.IndexOf("bool? passed = _restore.TakePassedVote();", StringComparison.Ordinal);
 
-            Assert.True(taken >= 0, $"{signature} leaves the vote's pause on");
-            Assert.True(
-                refused.IndexOf("_restore.FailedLoad()", StringComparison.Ordinal) > taken,
-                $"{signature} forgets the vote before it gives its pause back"
-            );
-            Assert.Contains("GiveBackVotePause(passed);", refused);
+            Assert.DoesNotContain("EndVotePause", refused);
+            Assert.DoesNotContain("ResumeMatch", refused);
+            Assert.DoesNotContain("unpause", refused);
         }
-
-        string restore = Method(Backups(), "public void RestoreRound(int round)");
-        int loaded = restore.IndexOf("_restore.TakePassedVote();", StringComparison.Ordinal);
-
-        Assert.True(loaded > 0, "the pause of a round that loaded is still the vote's");
-        Assert.True(
-            loaded < restore.IndexOf("PauseMatch(ePauseReason.Restore)", StringComparison.Ordinal)
-        );
     }
 
     [Fact]
-    public void AResumeByHandTakesAPassedVotesPauseOff()
+    public void OnlyARestoreThatWentOutCountsAsSent()
     {
-        string resume = Method(Code("FiveStack.Services", "MatchManager.cs"), "public void ResumeMatch(");
-        int unpaused = resume.IndexOf("mp_unpause_match", StringComparison.Ordinal);
+        string online = Method(Backups(), "public bool SendRestoreRoundToBackend(");
+        string offline = Method(Backups(), "private bool RestoreRoundOffline(int round)");
 
-        Assert.True(
-            unpaused >= 0
-                && resume.IndexOf("_backUpManagement.ForgetPassedVote();", StringComparison.Ordinal)
-                    > unpaused
-        );
+        Assert.Matches(@"return false;\s*\}\s*Guid mapId", online);
+        Assert.Matches(@"MatchEventPayloads\.RestoreRound\(round, mapId, replay\)\s*\);\s*return true;", online);
+        Assert.Matches(@"TellBlocked\(refusal\);\s*return false;", offline);
+        Assert.Matches(@"_matchService\.SaveOfflineProgress\(\);\s*return true;", offline);
     }
 
     // Only whoever typed it, or any spectator could put a line on every screen.
