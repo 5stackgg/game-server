@@ -185,10 +185,69 @@ public class BreakWiringTests
     [Fact]
     public void Only_Connected_Staff_Force_A_Break()
     {
+        Assert.Contains("IsBreakStaff(player, matchData)", Timeouts("public void RequestResume("));
         Assert.Contains(
             "TimeoutUtility.IsStaff(ConnectedRole(player, matchData), null)",
-            Timeouts("public void RequestResume(")
+            Timeouts("private static bool IsBreakStaff(")
         );
+    }
+
+    // The api skips its pause alert for a break, so the status has to say why.
+    [Fact]
+    public void The_Paused_Status_Says_Why()
+    {
+        Assert.Contains(
+            "_matchEvents.PublishMapStatus(status, winningLineupId, replay, _pauseReason);",
+            Manager("public void UpdateMapStatus(")
+        );
+    }
+
+    [Fact]
+    public void A_Tech_Or_Admin_Pause_At_The_Break_Is_Kept_And_The_Break_Owed()
+    {
+        string arm = Timeouts("private bool ArmBreak(");
+
+        Assert.Contains("BreakUtility.WaitsFor(match.GetPauseReason())", arm);
+        Before(arm, "_breakAfterPause = key;", "_breaksTaken.Add(key);");
+        Before(arm, "BreakUtility.WaitsFor(", ".PauseMatch(");
+        Assert.Contains("_breakAfterPause = null;", Timeouts("public void StartBreak("));
+    }
+
+    // Resuming that pause starts the owed break instead, with the engine still paused.
+    [Fact]
+    public void Resuming_The_Kept_Pause_Starts_The_Break()
+    {
+        string resume = Manager("public void ResumeMatch(");
+        string after = Timeouts("public bool StartBreakAfterPause(");
+        string arm = Timeouts("private bool ArmBreak(");
+
+        Assert.Contains("!skipUpdate && IsPaused() && _timeoutSystem.StartBreakAfterPause()", resume);
+        Before(resume, "IsResettingRound()", "StartBreakAfterPause()");
+        Before(resume, "StartBreakAfterPause()", "mp_unpause_match");
+        Assert.Contains("IsFreezePeriod()", after);
+        Assert.Contains("ArmBreak(false, owed)", after);
+        Before(arm, "match.HandPauseTo(ePauseReason.Break);", ".PauseMatch(");
+    }
+
+    // Staff .pause in a break holds it, as a broadcast waits on its own cue.
+    [Fact]
+    public void Staff_Pause_In_A_Break_Holds_It()
+    {
+        string pause = Timeouts("public void RequestPause(");
+
+        Assert.Contains("IsBreak() && (player == null || IsBreakStaff(player, match.GetMatchData()))", pause);
+        Before(pause, "HoldBreak(match);", "if (ShouldRequireTeamResume())");
+        Assert.Contains("\"timeout.admin_paused\"", pause);
+    }
+
+    [Fact]
+    public void Only_Staff_End_A_Held_Break()
+    {
+        string resume = Timeouts("public void RequestResume(");
+
+        Before(resume, "if (overrides)", "if (_breakHeld)");
+        Before(resume, "if (_breakHeld)", "if (!CanPause(player))");
+        Assert.Contains("_breakHeld = false;", Timeouts("public void ClearPendingTeamResumes()"));
     }
 
     // ResumeMatch refuses during a tactical timeout or a restore, and the break

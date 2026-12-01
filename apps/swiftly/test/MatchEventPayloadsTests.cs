@@ -49,6 +49,32 @@ public class MatchEventPayloadsTests
         );
     }
 
+    [Theory]
+    [InlineData(ePauseReason.Break, "Break")]
+    [InlineData(ePauseReason.Tech, "Tech")]
+    public void APauseSaysWhy(ePauseReason reason, string sent)
+    {
+        Assert.Equal(
+            sent,
+            Sent(MatchEventPayloads.MapStatus(eMapStatus.Paused, null, At, Map, pauseReason: reason))
+                .GetProperty("pause_reason")
+                .GetString()
+        );
+    }
+
+    [Theory]
+    [InlineData(eMapStatus.Live)]
+    [InlineData(eMapStatus.Overtime)]
+    public void OnlyAPauseSaysWhy(eMapStatus status)
+    {
+        Assert.Equal(
+            new[] { "status", "winning_lineup_id", "time", "match_map_id" },
+            MatchEventPayloads
+                .MapStatus(status, null, At, Map, pauseReason: ePauseReason.Break)
+                .Keys.ToArray()
+        );
+    }
+
     [Fact]
     public void AStatusWithNoActiveMapNamesNone()
     {

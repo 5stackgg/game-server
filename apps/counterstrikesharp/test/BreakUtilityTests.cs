@@ -145,12 +145,35 @@ public class BreakUtilityTests
         Assert.Equal(eBreakReady.Refused, BreakUtility.WhoReadies(false, false, readyCommand));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Staff_Off_The_Lineups_Force_The_Break(bool readyCommand)
+    [Fact]
+    public void Staff_Off_The_Lineups_Force_The_Break_With_Resume()
     {
-        Assert.Equal(eBreakReady.Force, BreakUtility.WhoReadies(true, false, readyCommand));
+        Assert.Equal(eBreakReady.Force, BreakUtility.WhoReadies(true, false, false));
+    }
+
+    [Fact]
+    public void A_Spectating_Admins_Ready_Readies_Nobody()
+    {
+        Assert.Equal(eBreakReady.Refused, BreakUtility.WhoReadies(true, false, true));
+    }
+
+    [Theory]
+    [InlineData(ePauseReason.Tech)]
+    [InlineData(ePauseReason.Admin)]
+    public void A_Tech_Or_Admin_Pause_Running_At_The_Break_Is_Kept(ePauseReason running)
+    {
+        Assert.True(BreakUtility.WaitsFor(running));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ePauseReason.Roster)]
+    [InlineData(ePauseReason.Restore)]
+    [InlineData(ePauseReason.Camera)]
+    [InlineData(ePauseReason.Break)]
+    public void The_Break_Takes_Over_Any_Other_Pause(ePauseReason? running)
+    {
+        Assert.False(BreakUtility.WaitsFor(running));
     }
 
     [Fact]

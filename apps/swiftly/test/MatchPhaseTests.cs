@@ -744,6 +744,32 @@ public class MatchPhaseTests
     }
 
     [Fact]
+    public void Staff_Hold_A_Break_Past_The_Teams_Ready()
+    {
+        Server server = OnBreak();
+
+        Call(server.Timeout, "HoldBreak", server.Match);
+
+        Assert.False(server.Timeout.IsBreak());
+        Assert.True(server.Timeout.ShouldRequireTeamResume());
+        Assert.Equal(Reason("Admin"), server.Match.GetPauseReason());
+        Assert.Null(server.Timeout.BreakHint());
+        Assert.True((bool)Get(server.Timeout, "_breakHeld")!);
+    }
+
+    [Fact]
+    public void A_Held_Break_Ends_With_Its_Pause()
+    {
+        Server server = OnBreak();
+        Call(server.Timeout, "HoldBreak", server.Match);
+
+        server.Timeout.ClearPendingTeamResumes();
+
+        Assert.False((bool)Get(server.Timeout, "_breakHeld")!);
+        Assert.False(server.Timeout.ShouldRequireTeamResume());
+    }
+
+    [Fact]
     public void Ending_A_Break_Leaves_Any_Other_Pause_Alone()
     {
         Server server = PausedFor("Tech");

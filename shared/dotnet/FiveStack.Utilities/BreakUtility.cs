@@ -60,6 +60,11 @@ public static class BreakUtility
         return breakNumber == Halftime || tied;
     }
 
+    public static bool WaitsFor(ePauseReason? running)
+    {
+        return false;
+    }
+
     // .r readies the caller's own team, staff included; staff force the break
     // with .resume, or with .r when they are not in the match.
     public static eBreakReady WhoReadies(bool staff, bool inMatch, bool readyCommand)
