@@ -8,7 +8,8 @@ public static class PauseReasonUtility
     public static ePauseReason? Kept(string? reason)
     {
         return Enum.TryParse(reason, out ePauseReason kept)
-            && kept >= 0
+            && Enum.IsDefined(kept)
+            && kept.ToString() == reason
             ? kept
             : null;
     }

@@ -119,7 +119,7 @@ public static class OfflineMatchState
         }
 
         map.status = status.ToString();
-        map.pause_reason = pauseReason?.ToString();
+        map.pause_reason = status == eMapStatus.Paused ? pauseReason?.ToString() : null;
 
         if (winningLineupId != null && IsOver(status))
         {
@@ -340,6 +340,7 @@ public static class OfflineMatchState
             }
 
             map.status = saved.status;
+            map.pause_reason = saved.pause_reason;
             map.winning_lineup_id = saved.winning_lineup_id;
 
             if (!HasGoneLive(StatusOf(map)))
