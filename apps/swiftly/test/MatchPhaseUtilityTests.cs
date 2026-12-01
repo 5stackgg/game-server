@@ -86,4 +86,21 @@ public class MatchPhaseUtilityTests
     {
         Assert.False(MatchPhaseUtility.StartsIntoTvWait(known, reported));
     }
+
+    // A panel match server is a game node; with tv_delay 0 the map used to restart
+    // a second after game over, before the win panel, and stuck at 12-11.
+    [Theory]
+    [InlineData(0, true, 30)]
+    [InlineData(115, true, 145)]
+    [InlineData(0, false, 300)]
+    [InlineData(115, false, 415)]
+    [InlineData(-5, true, 30)]
+    public void Cs2_Restarts_The_Map_Only_After_The_Plugin_Has_Ended_It(
+        int tvDelay,
+        bool onGameNode,
+        int restartDelay
+    )
+    {
+        Assert.Equal(restartDelay, MatchPhaseUtility.MatchRestartDelay(tvDelay, onGameNode));
+    }
 }
