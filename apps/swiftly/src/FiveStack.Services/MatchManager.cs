@@ -179,6 +179,12 @@ public class MatchManager
         return false;
     }
 
+    // CS2 can hold the round for a resume without the map ever reading Paused.
+    public bool IsHeldForResume()
+    {
+        return IsPaused() || MatchUtility.Rules()?.MatchWaitingForResume == true;
+    }
+
     public ePauseReason? GetPauseReason()
     {
         return IsPaused() ? _pauseReason : null;
@@ -368,7 +374,12 @@ public class MatchManager
             3,
             () =>
             {
-                if (!IsFreezePeriod() || !IsPaused() || _backUpManagement.IsResettingRound())
+                if (
+                    !IsFreezePeriod()
+                    || !IsPaused()
+                    || _backUpManagement.IsResettingRound()
+                    || _backUpManagement.IsLoadExpected()
+                )
                 {
                     return;
                 }
@@ -437,15 +448,35 @@ public class MatchManager
         UpdateMapStatus(eMapStatus.Overtime);
     }
 
-    public void ResumeFrom(ePauseReason reason)
+    // A vote that came to nothing takes back its own pause and no other: one that
+    // was there before it, or landed since, stays as it is.
+    public void EndVotePause(bool pausedAlready)
     {
-        if (IsPaused() && _pauseReason != reason)
+        if (
+            !BreakUtility.WaitsFor(GetPauseReason())
+            && _timeoutSystem.StartBreakAfterPause()
+        )
         {
-            _logger.LogInformation($"Still paused for {_pauseReason}, not resuming for {reason}");
             return;
         }
 
-        ResumeMatch();
+        if (pausedAlready)
+        {
+            return;
+        }
+
+        // A player back before the vote ended was refused their resume.
+        if (IsPaused())
+        {
+            _surrenderSystem.ResumeIfRosterWhole();
+            return;
+        }
+
+        // CS2 drops its pause when a tactical timeout ends.
+        if (IsInPlay() && !_timeoutSystem.IsTimeoutActive())
+        {
+            _gameServer.SendCommands(["mp_unpause_match"]);
+        }
     }
 
     public void ResumeMatch(Func<ILocalizer, string>? message = null, bool skipUpdate = false)
@@ -750,7 +781,41 @@ public class MatchManager
         }
     }
 
-    public void SetupMatch(MatchData match)
+    public int? MapStatusAsOf()
+    {
+        return _matchEvents.IsPending("mapStatus") ? null : _matchEvents.Sent("mapStatus");
+    }
+
+    // As with the captains: a status of ours still unanswered when the api was asked,
+    // or sent since, is not in its answer.
+    public bool MissesOurStatus(int? asOf)
+    {
+        return asOf == null || asOf != _matchEvents.Sent("mapStatus");
+    }
+
+    // Only we pause play and go on with it, so there the api is the one behind. A map
+    // that is over, starts again or is another one is the api's to say.
+    public void TakeStatus(eMapStatus reported, bool missesOurs)
+    {
+        if (
+            missesOurs
+            && MatchPhaseUtility.PhaseOf(_currentMapStatus) == eMatchPhase.InPlay
+            && MatchPhaseUtility.PhaseOf(reported) == eMatchPhase.InPlay
+        )
+        {
+            _logger.LogInformation(
+                $"Keeping map status {_currentMapStatus} over the {reported} the api still has"
+            );
+            return;
+        }
+
+        if (reported != _currentMapStatus)
+        {
+            UpdateMapStatus(reported);
+        }
+    }
+
+    public void SetupMatch(MatchData match, bool missesOurStatus = false)
     {
         _matchData = match;
 
@@ -904,10 +969,7 @@ public class MatchManager
                 reported
             );
 
-            if (reported != _currentMapStatus)
-            {
-                UpdateMapStatus(reported);
-            }
+            TakeStatus(reported, missesOurStatus && wasAlreadySetup);
 
             if (startsIntoTvWait && _currentMapStatus == eMapStatus.WaitingForTV)
             {

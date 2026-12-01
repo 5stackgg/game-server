@@ -20,6 +20,10 @@ namespace FiveStack.Utilities
         // the hold early costs a second vote. Waiting costs a few paused minutes.
         public const int OwedSeconds = 300;
 
+        // How long the resume hint waits for a load a vote asked for. It outlasts one
+        // resend of the request, and a resume before the load would only be undone.
+        public const int ExpectedSeconds = 30;
+
         // A hold on this has rounds recorded ahead of it and no backup of any of
         // them. There is nothing to vote on, and playing would go over them, so it
         // stays held until Restart Map.
@@ -31,6 +35,7 @@ namespace FiveStack.Utilities
         private int? _owedRound;
         private Guid? _map;
         private Guid? _heldMap;
+        private DateTime? _expectedSince;
         private int? _loadOwed;
 
         public int? HeldRound { get; private set; }
@@ -38,6 +43,11 @@ namespace FiveStack.Utilities
         public int? OwedRound => _owedRound;
 
         public bool LoadingBackup { get; private set; }
+
+        public bool Voting => _voting;
+
+        // A recovery vote protects rounds the backend has, so only its answer ends it.
+        public bool PlayersVoting => _voting && !_recoveryVote;
 
         public bool VotingOrLoading => _voting || LoadingBackup;
 
@@ -107,6 +117,16 @@ namespace FiveStack.Utilities
             return ++_owing;
         }
 
+        public void ExpectLoad(DateTime now)
+        {
+            _expectedSince = now;
+        }
+
+        public bool LoadExpected(DateTime now)
+        {
+            return _expectedSince is DateTime since && now < since.AddSeconds(ExpectedSeconds);
+        }
+
         // heldRound is a hold this load took over, which a failed load puts back.
         public void StartLoad(int? heldRound = null)
         {
@@ -115,6 +135,7 @@ namespace FiveStack.Utilities
             _voting = false;
             _recoveryVote = false;
             LoadingBackup = true;
+            _expectedSince = null;
             LoadStarted?.Invoke();
         }
 
@@ -151,6 +172,7 @@ namespace FiveStack.Utilities
             _map = null;
             _loadOwed = null;
             LoadingBackup = false;
+            _expectedSince = null;
         }
 
         public void Abandon()

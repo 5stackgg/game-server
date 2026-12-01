@@ -86,6 +86,7 @@ public class MatchService
             {
                 int fetch = _fetches.Request();
                 int? captainsAsOf = _currentMatch?.CaptainsAsOf();
+                int? statusAsOf = _currentMatch?.MapStatusAsOf();
                 string matchUri =
                     $"{_environmentService.GetApiUrl()}/matches/current-match/{serverId}";
 
@@ -147,7 +148,10 @@ public class MatchService
                             $"Match {matchData.id} still assigned — re-running setup"
                         );
                         _currentMatch!.TakeLineups(matchData, captainsAsOf);
-                        _currentMatch.SetupMatch(matchData);
+                        _currentMatch.SetupMatch(
+                            matchData,
+                            _currentMatch.MissesOurStatus(statusAsOf)
+                        );
                         return;
                     }
 

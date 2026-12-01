@@ -80,7 +80,7 @@ public class PlaceholderClaimWiringTests
     public void A_Get_Match_Puts_A_Newly_Bound_Player_On_Their_Team()
     {
         Assert.Contains(
-            "if(previousMatchId==matchData.id){_logger.LogInformation($\"Match{matchData.id}stillassigned—re-runningsetup\");_currentMatch!.TakeLineups(matchData,captainsAsOf);_currentMatch.SetupMatch(matchData);return;}",
+            "if(previousMatchId==matchData.id){_logger.LogInformation($\"Match{matchData.id}stillassigned—re-runningsetup\");_currentMatch!.TakeLineups(matchData,captainsAsOf);_currentMatch.SetupMatch(matchData,_currentMatch.MissesOurStatus(statusAsOf));return;}",
             Fetch()
         );
     }
@@ -117,6 +117,27 @@ public class PlaceholderClaimWiringTests
         Assert.True(
             asked >= 0 && asked < fetch.IndexOf("HttpClientProvider.Client.SendAsync(", StringComparison.Ordinal),
             "the captains are read when the answer comes, not when it was asked for"
+        );
+    }
+
+    [Fact]
+    public void A_Status_The_Api_Has_Not_Taken_Survives_A_Get_Match()
+    {
+        Assert.Contains(
+            "return_matchEvents.IsPending(\"mapStatus\")?null:_matchEvents.Sent(\"mapStatus\");",
+            Manager("public int? MapStatusAsOf()")
+        );
+        Assert.Contains(
+            "returnasOf==null||asOf!=_matchEvents.Sent(\"mapStatus\");",
+            Manager("public bool MissesOurStatus(int? asOf)")
+        );
+
+        string fetch = Fetch();
+        int asked = fetch.IndexOf("int?statusAsOf=_currentMatch?.MapStatusAsOf();", StringComparison.Ordinal);
+
+        Assert.True(
+            asked >= 0 && asked < fetch.IndexOf("HttpClientProvider.Client.SendAsync(", StringComparison.Ordinal),
+            "the status is read when the answer comes, not when it was asked for"
         );
     }
 

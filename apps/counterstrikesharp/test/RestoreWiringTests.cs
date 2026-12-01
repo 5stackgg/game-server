@@ -213,8 +213,8 @@ public class RestoreWiringTests
     public void AResumeOnNothingToLoadSaysWhy()
     {
         Assert.Matches(
-            @"ResumeRefusalLine\(\s*_restore\.OwedRound,\s*_restore\.NeedsRestartMap\s*\)",
-            Method(Backups(), "public void TellWhyResumeWaits()")
+            @"ResumeRefusalLine\(\s*_restore,\s*connectedPlayers,\s*expectedPlayers\s*\)",
+            Method(Backups(), "public void TellWhyResumeWaits(")
         );
     }
 
@@ -318,6 +318,149 @@ public class RestoreWiringTests
         int abandoned = state.IndexOf("_gameBackupRounds.AbandonRestore();", StringComparison.Ordinal);
 
         Assert.True(abandoned > refused, "a refused restart can drop a hold");
+    }
+
+    [Fact]
+    public void OnlySomeoneWhoCouldVoteOpensAVote()
+    {
+        string request = Method(Backups(), "public void RequestRestoreBackupRound(");
+        int asked = request.IndexOf(
+            "if (player != null && !CanOpenVote(match?.GetMatchData(), player))",
+            StringComparison.Ordinal
+        );
+        int told = request.IndexOf("\"backup.vote.not_allowed\"", StringComparison.Ordinal);
+        int restoring = request.IndexOf("if (IsResettingRound())", StringComparison.Ordinal);
+        int paused = request.IndexOf("mp_pause_match", StringComparison.Ordinal);
+
+        Assert.True(asked >= 0 && told > asked, "anyone can open a vote");
+        Assert.True(restoring > told && paused > restoring, "the match is paused before it is asked");
+        Assert.Matches(
+            @"RoundRestoreGateUtility\.CanOpenVote\(\s*match,\s*player\.SteamID\.ToString\(\),\s*player\.Team == CsTeam\.Terrorist \|\| player\.Team == CsTeam\.CounterTerrorist\s*\)",
+            Method(Backups(), "private static bool CanOpenVote(")
+        );
+    }
+
+    [Fact]
+    public void AVoteEndsOnTheClockUnlessItIsARecoveryVote()
+    {
+        Assert.Matches(
+            @"true,\s*RoundRestoreGateUtility\.VoteTimeout\(recovering\)\s*\);",
+            Method(Backups(), "public void RequestRestoreBackupRound(")
+        );
+    }
+
+    [Fact]
+    public void AVoteThatPassesWithNothingToRestoreGivesItsPauseBack()
+    {
+        string passed = PassedVote();
+
+        Assert.Matches(@"if \(!recovering\)\s*\{[^{}]*EndVotePause\(pausedAlready\);\s*\}", passed);
+        Assert.Matches(
+            @"if \(recovering\)\s*\{\s*return;\s*\}\s*if \(!sent\)\s*\{[^{}]*EndVotePause\(pausedAlready\);\s*return;\s*\}",
+            passed
+        );
+    }
+
+    // The api undoes the rounds before it asks for the load, and the load may never come.
+    [Fact]
+    public void AVoteThatPassedPausesTheMapOnceItsRestoreIsSent()
+    {
+        string passed = PassedVote();
+        int sent = passed.IndexOf("bool sent = SendRestoreRoundToBackend(round);", StringComparison.Ordinal);
+        int recovering = passed.LastIndexOf("if (recovering)", StringComparison.Ordinal);
+        int unsent = passed.IndexOf("if (!sent)", StringComparison.Ordinal);
+        int paused = passed.IndexOf("PauseMatch(ePauseReason.Restore);", StringComparison.Ordinal);
+
+        Assert.True(sent >= 0 && recovering > sent, "a vote is paused for before it is sent");
+        Assert.True(unsent > recovering && paused > unsent, "a vote that sent nothing is paused for");
+    }
+
+    // Resuming before the load is only undone by it.
+    [Fact]
+    public void TheResumeHintWaitsForALoadOnItsWay()
+    {
+        string pause = Method(Code("FiveStack.Services", "MatchManager.cs"), "public void PauseMatch(");
+        string passed = PassedVote();
+        int expected = passed.IndexOf("_restore.ExpectLoad(DateTime.UtcNow);", StringComparison.Ordinal);
+
+        Assert.Matches(
+            @"!IsFreezePeriod\(\)\s*\|\| !IsPaused\(\)\s*\|\| _backUpManagement\.IsResettingRound\(\)\s*\|\| _backUpManagement\.IsLoadExpected\(\)\s*\)\s*\{\s*return;",
+            pause
+        );
+        Assert.True(expected > passed.IndexOf("if (!sent)", StringComparison.Ordinal));
+        Assert.True(
+            expected < passed.IndexOf("PauseMatch(ePauseReason.Restore);", StringComparison.Ordinal),
+            "the hint can run before the load is expected"
+        );
+    }
+
+    [Fact]
+    public void ALoadThatIsRefusedOrFailsResumesNothing()
+    {
+        foreach (string signature in new[] { "private void ReturnOwedToHold()", "private void FailLoad()" })
+        {
+            string refused = Method(Backups(), signature);
+
+            Assert.DoesNotContain("EndVotePause", refused);
+            Assert.DoesNotContain("ResumeMatch", refused);
+            Assert.DoesNotContain("unpause", refused);
+        }
+    }
+
+    [Fact]
+    public void OnlyARestoreThatWentOutCountsAsSent()
+    {
+        string online = Method(Backups(), "public bool SendRestoreRoundToBackend(");
+        string offline = Method(Backups(), "private bool RestoreRoundOffline(int round)");
+
+        Assert.Matches(@"return false;\s*\}\s*Guid mapId", online);
+        Assert.Matches(@"MatchEventPayloads\.RestoreRound\(round, mapId, replay\)\s*\);\s*return true;", online);
+        Assert.Matches(@"TellBlocked\(refusal\);\s*return false;", offline);
+        Assert.Matches(@"_matchService\.SaveOfflineProgress\(\);\s*return true;", offline);
+    }
+
+    // Only whoever typed it, or any spectator could put a line on every screen.
+    [Fact]
+    public void ARefusedResumeIsToldToWhoeverAsked()
+    {
+        string tell = Method(Backups(), "public void TellWhyResumeWaits(");
+
+        Assert.Matches(@"if \(player == null\)\s*\{\s*TellEveryone\(refusal\);\s*return;\s*\}\s*_gameServer\.Message\(\s*\w+\.Chat,[\s\S]*, player\);", tell);
+        Assert.DoesNotContain(
+            "TellWhyResumeWaits()",
+            Code("FiveStack.Services", "TimeoutSystem.cs")
+        );
+    }
+
+    // Before any pause is asked for: the vote's own never reaches the map's status.
+    [Fact]
+    public void OnlyWhoeverResumesOverTheTeamsEndsTheirVote()
+    {
+        string resume = Method(Code("FiveStack.Services", "TimeoutSystem.cs"), "public void RequestResume(");
+        int overrides = resume.IndexOf("BreakUtility.OverridesResume(", StringComparison.Ordinal);
+        int ended = resume.IndexOf(
+            "bool endedVote = (player == null || overrides) && _backUpManagement.AbandonPlayersVote();",
+            StringComparison.Ordinal
+        );
+        int waits = resume.IndexOf("if (RestoreWaits(player))", StringComparison.Ordinal);
+        int over = resume.IndexOf("if (endedVote && !match.IsPaused())", StringComparison.Ordinal);
+        int paused = resume.IndexOf("TimeoutUtility.HasPauseToResume(", StringComparison.Ordinal);
+
+        Assert.True(overrides >= 0 && ended > overrides, "a vote ends before it is known who asked");
+        Assert.True(over > ended && paused > over, "a resume answers the pause first");
+        Assert.True(waits > paused, "a refusal comes before the checks for who may ask");
+        Assert.Single(
+            Regex.Matches(Code("FiveStack.Services", "TimeoutSystem.cs"), @"AbandonPlayersVote\(\)")
+        );
+    }
+
+    [Fact]
+    public void ResumingOverAVoteStartsTheBreakItHeldOff()
+    {
+        Assert.Matches(
+            @"if \(StartBreakAfterPause\(\) \|\| ResumeWaits\(player\)\)\s*\{\s*return;\s*\}[\s\S]*""timeout\.admin_resumed""[\s\S]*Resume\(match, resumed, player\);",
+            Method(Code("FiveStack.Services", "TimeoutSystem.cs"), "private void ResumeOverVote(")
+        );
     }
 
     [Fact]

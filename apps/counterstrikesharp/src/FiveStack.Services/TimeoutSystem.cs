@@ -23,7 +23,6 @@ public class TimeoutSystem
     private bool _breakPause;
     private bool _breakHeld;
     private readonly HashSet<(Guid MapId, int Round)> _breaksTaken = new();
-    private (Guid MapId, int Round)? _breakKey;
     private (Guid MapId, int Round)? _breakAfterPause;
     private readonly MatchEvents _matchEvents;
     private readonly GameServer _gameServer;
@@ -249,8 +248,18 @@ public class TimeoutSystem
                 readyCommand
             );
 
+        // Asked before any pause is: a vote's own never reaches the map's status.
+        bool endedVote = (player == null || overrides) && _backUpManagement.AbandonPlayersVote();
+
+        if (endedVote && !match.IsPaused())
+        {
+            ResumeOverVote(match, player);
+            return;
+        }
+
         if (
             player != null
+            && !_backUpManagement.IsResettingRound()
             && !TimeoutUtility.HasPauseToResume(
                 match.GetCurrentMapStatus(),
                 MatchUtility.Rules()?.MatchWaitingForResume == true
@@ -349,6 +358,11 @@ public class TimeoutSystem
                     return;
                 }
 
+                if (RestoreWaits(player))
+                {
+                    return;
+                }
+
                 _teamsPendingResume.Remove(side);
                 if (ShouldRequireTeamResume())
                 {
@@ -368,6 +382,11 @@ public class TimeoutSystem
                     );
                     return;
                 }
+            }
+
+            if (RestoreWaits(player))
+            {
+                return;
             }
 
             if (!CanPause(player))
@@ -447,7 +466,7 @@ public class TimeoutSystem
         CCSPlayerController? player
     )
     {
-        if (ResumeWaits(player))
+        if (RestoreWaits(player) || ResumeWaits(player))
         {
             return;
         }
@@ -459,6 +478,21 @@ public class TimeoutSystem
         {
             _cameraSystem.Override();
         }
+    }
+
+    // The vote was all that paused play, so the map has no pause of its own to end.
+    private void ResumeOverVote(MatchManager match, CCSPlayerController? player)
+    {
+        if (StartBreakAfterPause() || ResumeWaits(player))
+        {
+            return;
+        }
+
+        Func<CCSPlayerController?, string> resumed = viewer =>
+            _gameServer.Localize(viewer, "timeout.admin_resumed");
+
+        _gameServer.MessageEach(HudDestination.Center, resumed);
+        Resume(match, resumed, player);
     }
 
     public void ClearPendingTeamResumes()
@@ -516,7 +550,6 @@ public class TimeoutSystem
     public void ForgetBreaks()
     {
         _breaksTaken.Clear();
-        _breakKey = null;
         _breakAfterPause = null;
     }
 
@@ -532,7 +565,7 @@ public class TimeoutSystem
         return _matchService.GetCurrentMatch()?.IsFreezePeriod() == true && ArmBreak(true);
     }
 
-    // Instead of resuming, the pause that held the break off becomes the break.
+    // Instead of resuming, the pause or vote that held the break off becomes the break.
     public bool StartBreakAfterPause()
     {
         (Guid MapId, int Round)? owed = _breakAfterPause;
@@ -564,11 +597,17 @@ public class TimeoutSystem
             matchData.options.OvertimeEnabled()
         );
 
+        bool votedOn = _backUpManagement.IsPlayersVoteOpen();
+
         if (
             !BreakUtility.Owed(
                 matchData.options.halftime_pausematch,
                 (reloaded || match.IsInPlay()) && !match.isSurrendered(),
-                _backUpManagement.HoldsRoundResults() || _backUpManagement.IsResettingRound(),
+                !votedOn
+                    && (
+                        _backUpManagement.HoldsRoundResults()
+                        || _backUpManagement.IsResettingRound()
+                    ),
                 _breaksTaken.Contains(key),
                 ScoresTied(),
                 breakNumber
@@ -583,14 +622,17 @@ public class TimeoutSystem
             return false;
         }
 
-        if (owedAfterPause == null && !reloaded && BreakUtility.WaitsFor(match.GetPauseReason()))
+        if (
+            owedAfterPause == null
+            && !reloaded
+            && (votedOn || BreakUtility.WaitsFor(match.GetPauseReason()))
+        )
         {
             _breakAfterPause = key;
             return false;
         }
 
         _breaksTaken.Add(key);
-        _breakKey = key;
 
         pauseVote?.Abandon();
         pauseVote = null;
@@ -616,7 +658,7 @@ public class TimeoutSystem
                     : _gameServer.Localize(viewer, "break.overtime", overtime, trigger)
         );
 
-        if (owedAfterPause != null)
+        if (owedAfterPause != null && match.IsPaused())
         {
             match.HandPauseTo(ePauseReason.Break);
             return true;
@@ -639,21 +681,19 @@ public class TimeoutSystem
         match.HandPauseTo(ePauseReason.Admin);
     }
 
-    // A restore gives the break back, as the rounds before it are played again.
-    // Players vote one through and only staff end a hold, so it leaves that alone.
+    // Every round from the restored one on is played again, and so is its break.
+    public void GiveBackBreaks(int round)
+    {
+        MatchManager? match = _matchService.GetCurrentMatch();
+        Guid? map = match?.GetActiveMapId() ?? match?.GetCurrentMap()?.id;
+
+        _breaksTaken.RemoveWhere(taken => taken.MapId == map && taken.Round >= round);
+    }
+
+    // Players vote a restore through and only staff end a hold, so it leaves that alone.
     public void EndBreakFor(ePauseReason reason)
     {
-        if (!_breakPause && !_breakHeld)
-        {
-            return;
-        }
-
-        if (reason == ePauseReason.Restore && _breakKey != null)
-        {
-            _breaksTaken.Remove(_breakKey.Value);
-        }
-
-        if (_breakHeld)
+        if (!_breakPause)
         {
             return;
         }
@@ -674,16 +714,21 @@ public class TimeoutSystem
         return BreakHint() ?? restored;
     }
 
-    // ResumeMatch refuses during a tactical timeout or a restore, and what holds the pause must outlast that.
-    private bool ResumeWaits(CCSPlayerController? player)
+    private bool RestoreWaits(CCSPlayerController? player)
     {
-        if (_backUpManagement.IsResettingRound())
+        if (!_backUpManagement.IsResettingRound())
         {
-            _logger.LogInformation("Resetting round, cannot resume match");
-            _backUpManagement.TellWhyResumeWaits();
-            return true;
+            return false;
         }
 
+        _logger.LogInformation("Resetting round, cannot resume match");
+        _backUpManagement.TellWhyResumeWaits(player);
+        return true;
+    }
+
+    // ResumeMatch refuses during a tactical timeout, and what holds the pause must outlast that.
+    private bool ResumeWaits(CCSPlayerController? player)
+    {
         if (IsTimeoutActive())
         {
             _logger.LogInformation("Timeout is active, cannot resume match");
@@ -801,7 +846,7 @@ public class TimeoutSystem
             return;
         }
 
-        if (_teamsPendingResume.Count == 1 && ResumeWaits(player))
+        if (RestoreWaits(player) || (_teamsPendingResume.Count == 1 && ResumeWaits(player)))
         {
             return;
         }
@@ -989,6 +1034,12 @@ public class TimeoutSystem
         }
 
         if (match.IsLan() || _reconnectTimeoutOwed || _reconnectTimer != null)
+        {
+            return true;
+        }
+
+        // A break a players' vote holds off waits for a missing player at no cost too.
+        if (_breakAfterPause != null)
         {
             return true;
         }

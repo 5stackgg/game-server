@@ -583,4 +583,181 @@ public class RoundRestoreStateTests
     {
         Assert.Null(RoundRestoreGateUtility.ResumeRefusal(null));
     }
+
+    [Fact]
+    public void OnlyAVoteThePlayersOpenedIsTheirs()
+    {
+        Assert.False(_state.PlayersVoting);
+
+        _state.StartVote();
+
+        Assert.True(_state.PlayersVoting);
+
+        _state.StartVote(recovering: true);
+
+        Assert.False(_state.PlayersVoting);
+        Assert.True(_state.Voting);
+
+        _state.End();
+
+        Assert.False(_state.Voting);
+    }
+
+    // A recovery vote that fails replays the map from 0-0, so the clock never fails one.
+    [Fact]
+    public void OnlyAVoteThePlayersOpenedRunsOut()
+    {
+        Assert.Equal(30f, RoundRestoreGateUtility.VoteTimeout(recovering: false));
+        Assert.Null(RoundRestoreGateUtility.VoteTimeout(recovering: true));
+    }
+
+    private string? WhyResumeWaits()
+    {
+        return RoundRestoreGateUtility.ResumeRefusalLine(_state, 9, 10)?.Key;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AResumeOverAnOpenVoteIsToldOfIt(bool recovering)
+    {
+        _state.StartVote(recovering);
+
+        Assert.Equal("backup.vote.open", WhyResumeWaits());
+    }
+
+    [Fact]
+    public void AResumeOverALoadIsToldOfIt()
+    {
+        _state.StartLoad();
+
+        Assert.Equal("backup.loading", WhyResumeWaits());
+    }
+
+    [Fact]
+    public void AResumeOverAnOwedLoadIsToldOfIt()
+    {
+        _state.StartOwing(Round, Map);
+
+        Assert.Equal("backup.still_restoring", WhyResumeWaits());
+    }
+
+    [Fact]
+    public void AResumeOverAHoldIsToldWhoItWaitsFor()
+    {
+        _state.Hold(Round, Map);
+
+        PlayerLine? line = RoundRestoreGateUtility.ResumeRefusalLine(_state, 9, 10);
+
+        Assert.Equal("backup.waiting_for_vote", line?.Key);
+        Assert.Equal(new object[] { 9, 10, Round + 1 }, line?.Args);
+        Assert.Contains($"(9/10) to vote on restoring the start of round {Round + 1}", line?.English);
+    }
+
+    [Fact]
+    public void AResumeWithNothingToLoadIsToldToRestartTheMap()
+    {
+        _state.Hold(RoundRestoreState.NothingToLoad, Map);
+
+        Assert.Equal("backup.restart_map_needed", WhyResumeWaits());
+    }
+
+    [Fact]
+    public void EveryRestoreThatRefusesAResumeSaysWhy()
+    {
+        Action[] restores =
+        [
+            () => _state.StartVote(),
+            () => _state.StartVote(recovering: true),
+            () => _state.StartLoad(),
+            () => _state.StartOwing(Round, Map),
+            () => _state.Hold(Round, Map),
+            () => _state.Hold(RoundRestoreState.NothingToLoad, Map),
+        ];
+
+        foreach (Action restore in restores)
+        {
+            _state.Abandon();
+            restore();
+
+            Assert.True(_state.Resetting);
+            Assert.NotNull(WhyResumeWaits());
+        }
+
+        _state.Abandon();
+
+        Assert.Null(WhyResumeWaits());
+    }
+
+    private static readonly DateTime Now = new(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void ALoadIsExpectedForSoLong()
+    {
+        Assert.False(_state.LoadExpected(Now));
+
+        _state.ExpectLoad(Now);
+
+        Assert.True(_state.LoadExpected(Now));
+        Assert.True(_state.LoadExpected(Now.AddSeconds(RoundRestoreState.ExpectedSeconds - 1)));
+        Assert.False(_state.LoadExpected(Now.AddSeconds(RoundRestoreState.ExpectedSeconds)));
+        Assert.False(_state.Resetting);
+    }
+
+    [Fact]
+    public void ALoadThatStartsOrIsRefusedIsNoLongerExpected()
+    {
+        Action[] since =
+        [
+            () => _state.StartLoad(),
+            () => _state.FailedLoad(),
+            () => _state.StartVote(),
+            () => _state.Abandon(),
+            () => _state.End(),
+        ];
+
+        foreach (Action next in since)
+        {
+            _state.ExpectLoad(Now);
+            next();
+
+            Assert.False(_state.LoadExpected(Now));
+        }
+    }
+
+    private static MatchData Coached(bool coaches)
+    {
+        return new MatchData
+        {
+            options = new MatchOptions { coaches = coaches },
+            lineup_1 = new MatchLineUp { coach_steam_id = "1" },
+            lineup_2 = new MatchLineUp { coach_steam_id = "2" },
+        };
+    }
+
+    [Theory]
+    [InlineData("1", true, true)]
+    [InlineData("2", true, true)]
+    [InlineData("3", true, false)]
+    [InlineData("", true, false)]
+    [InlineData("1", false, false)]
+    public void OffTheTwoSidesOnlyACoachOpensAVote(string steamId, bool coaches, bool opens)
+    {
+        Assert.Equal(opens, RoundRestoreGateUtility.CanOpenVote(Coached(coaches), steamId, false));
+    }
+
+    [Fact]
+    public void AnEmptyCoachSeatIsNobodys()
+    {
+        Assert.False(RoundRestoreGateUtility.CanOpenVote(new MatchData(), "", false));
+        Assert.False(RoundRestoreGateUtility.CanOpenVote(null, "1", false));
+    }
+
+    [Theory]
+    [InlineData("3")]
+    [InlineData("1")]
+    public void AnyoneOnASideOpensAVote(string steamId)
+    {
+        Assert.True(RoundRestoreGateUtility.CanOpenVote(Coached(true), steamId, true));
+    }
 }

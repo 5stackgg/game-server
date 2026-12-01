@@ -666,6 +666,7 @@ public class PlayerLanguageTests
     [InlineData("FiveStack.Services/TimeoutSystem.cs", "timeout.cannot_resume_empty_team")]
     [InlineData("FiveStack.Services/TimeoutSystem.cs", "timeout.cannot_tac_not_live")]
     [InlineData("FiveStack.Services/TimeoutSystem.cs", "timeout.no_timeouts_left")]
+    [InlineData("FiveStack.Services/GameBackUpRounds.cs", "backup.vote.not_allowed")]
     [InlineData("FiveStack.Services/KnifeSystem.cs", "knife.not_captain")]
     [InlineData("FiveStack.Services/KnifeSystem.cs", "knife.captain_prompt")]
     [InlineData("FiveStack.Events/GagPlayer.cs", "gag.you_are_gagged")]

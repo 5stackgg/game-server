@@ -359,6 +359,18 @@ public class GameBackUpRounds
         SetBackupWriting(!IsHoldingForRestore());
     }
 
+    public bool IsLoadExpected()
+    {
+        return _restore.LoadExpected(DateTime.UtcNow);
+    }
+
+    public bool HoldsTheMatch()
+    {
+        return IsHoldingForRestore()
+            || IsPlayersVoteOpen()
+            || _matchService.GetCurrentMatch()?.GetPauseReason() == ePauseReason.Restore;
+    }
+
     private Guid? ActiveMapId()
     {
         MatchManager? matchManager = _matchService.GetCurrentMatch();
@@ -405,15 +417,49 @@ public class GameBackUpRounds
         }
     }
 
-    public void TellWhyResumeWaits()
+    public void TellWhyResumeWaits(IPlayer? player = null)
     {
-        if (
-            RoundRestoreGateUtility.ResumeRefusalLine(_restore.OwedRound, _restore.NeedsRestartMap)
-            is PlayerLine refusal
-        )
+        (int connectedPlayers, int expectedPlayers) = RosterCount();
+        PlayerLine? refusal = RoundRestoreGateUtility.ResumeRefusalLine(
+            _restore,
+            connectedPlayers,
+            expectedPlayers
+        );
+
+        if (refusal == null)
+        {
+            return;
+        }
+
+        _logger.LogInformation($"Resume refused:{refusal.English}");
+
+        if (player == null)
         {
             TellEveryone(refusal);
+            return;
         }
+
+        _gameServer.Message(MessageType.Chat, GameServer.Render(_gameServer.LocalizerFor(player), refusal), player);
+    }
+
+    public bool IsPlayersVoteOpen()
+    {
+        return _restore.PlayersVoting;
+    }
+
+    public bool AbandonPlayersVote()
+    {
+        if (!_restore.PlayersVoting)
+        {
+            return false;
+        }
+
+        _logger.LogInformation("restore round vote abandoned for a resume");
+        restoreRoundVote?.Abandon();
+        restoreRoundVote = null;
+        _restore.End();
+
+        return true;
     }
 
     // Restart Map starts the map over, so whatever a restore was protecting is
@@ -556,6 +602,18 @@ public class GameBackUpRounds
     )
     {
         _logger.LogInformation($"Restoring Backup Round {round}");
+        MatchManager? match = _matchService.GetCurrentMatch();
+
+        if (player != null && !CanOpenVote(match?.GetMatchData(), player))
+        {
+            _gameServer.Message(
+                MessageType.Chat,
+                _gameServer.LocalizerFor(player)["backup.vote.not_allowed", ChatColors.Red],
+                player
+            );
+            return;
+        }
+
         if (IsResettingRound())
         {
             return;
@@ -566,9 +624,7 @@ public class GameBackUpRounds
             return;
         }
 
-        MatchMap? matchMap = _matchService.GetCurrentMatch()?.GetCurrentMap();
-
-        if (matchMap == null)
+        if (match?.GetCurrentMap() == null)
         {
             return;
         }
@@ -580,6 +636,8 @@ public class GameBackUpRounds
             TellBlocked(refusal);
             return;
         }
+
+        bool pausedAlready = match.IsHeldForResume();
 
         _gameServer.SendCommands(["mp_pause_match"]);
 
@@ -612,7 +670,11 @@ public class GameBackUpRounds
                             $"Restore round {round} refused after the vote: {refusal.English}"
                         );
                         TellBlocked(refusal);
-                        if (recovering && HoldStaysOn(round))
+                        if (!recovering)
+                        {
+                            _matchService.GetCurrentMatch()?.EndVotePause(pausedAlready);
+                        }
+                        else if (HoldStaysOn(round))
                         {
                             _restore.Hold(round, ActiveMapId());
                         }
@@ -637,7 +699,28 @@ public class GameBackUpRounds
                         SetBackupWriting(true);
                     }
 
-                    SendRestoreRoundToBackend(round);
+                    bool sent = SendRestoreRoundToBackend(round);
+
+                    if (recovering)
+                    {
+                        return;
+                    }
+
+                    if (!sent)
+                    {
+                        _matchService.GetCurrentMatch()?.EndVotePause(pausedAlready);
+                        return;
+                    }
+
+                    // Offline it is loading or refused by now.
+                    if (!_environmentService.IsOfflineMode())
+                    {
+                        _restore.ExpectLoad(DateTime.UtcNow);
+                    }
+
+                    // Loaded or not, the rounds are undone now and playing on deletes
+                    // them for good, so nothing but a person resumes this.
+                    _matchService.GetCurrentMatch()?.PauseMatch(ePauseReason.Restore);
                 },
                 () =>
                 {
@@ -659,9 +742,10 @@ public class GameBackUpRounds
                         return;
                     }
 
-                    _matchService.GetCurrentMatch()?.ResumeFrom(ePauseReason.Restore);
+                    _matchService.GetCurrentMatch()?.EndVotePause(pausedAlready);
                 },
-                true
+                true,
+                RoundRestoreGateUtility.VoteTimeout(recovering)
             );
 
             if (player != null && restoreRoundVote != null)
@@ -672,6 +756,15 @@ public class GameBackUpRounds
             return;
         }
         SendRestoreRoundToBackend(round);
+    }
+
+    private static bool CanOpenVote(MatchData? match, IPlayer player)
+    {
+        return RoundRestoreGateUtility.CanOpenVote(
+            match,
+            player.SteamID.ToString(),
+            player.Controller.Team == Team.T || player.Controller.Team == Team.CT
+        );
     }
 
     public string? GetBackupRoundFile(int round)
@@ -750,14 +843,14 @@ public class GameBackUpRounds
         return null;
     }
 
-    public void SendRestoreRoundToBackend(int round, bool replay = false)
+    // False when nothing went out and no round was undone.
+    public bool SendRestoreRoundToBackend(int round, bool replay = false)
     {
         _logger.LogInformation($"Restoring Round {round}");
 
         if (_environmentService.IsOfflineMode())
         {
-            RestoreRoundOffline(round);
-            return;
+            return RestoreRoundOffline(round);
         }
 
         MatchManager? matchManager = _matchService.GetCurrentMatch();
@@ -770,7 +863,7 @@ public class GameBackUpRounds
                 match != null,
                 match?.current_match_map_id?.ToString() ?? "<null>"
             );
-            return;
+            return false;
         }
 
         Guid mapId = matchManager.GetActiveMapId() ?? match.current_match_map_id.Value;
@@ -786,11 +879,13 @@ public class GameBackUpRounds
             "restoreRound",
             MatchEventPayloads.RestoreRound(round, mapId, replay)
         );
+
+        return true;
     }
 
     // Offline there is no api to reset the map and answer with api_restore_round,
     // so this does both.
-    private void RestoreRoundOffline(int round)
+    private bool RestoreRoundOffline(int round)
     {
         MatchData? match = _matchService.GetCurrentMatch()?.GetMatchData();
         MatchMap? matchMap = _matchService.GetCurrentMatch()?.GetCurrentMap();
@@ -798,7 +893,7 @@ public class GameBackUpRounds
         if (match == null || matchMap == null)
         {
             _logger.LogWarning($"Restore round {round} dropped: no current match or match map");
-            return;
+            return false;
         }
 
         PlayerLine? refusal = OfflineMatchState.ResetToRoundLine(
@@ -812,11 +907,13 @@ public class GameBackUpRounds
         {
             _logger.LogWarning($"Restore round {round} ignored offline: {refusal.English}");
             TellBlocked(refusal);
-            return;
+            return false;
         }
 
         RestoreRound(round);
         _matchService.SaveOfflineProgress();
+
+        return true;
     }
 
     public void RestoreRound(int round)
@@ -922,6 +1019,7 @@ public class GameBackUpRounds
                 _gameServer.SendCommands(
                     [$"mp_backup_restore_load_file {backupRoundFileName}"]
                 );
+                _matchService.GetCurrentMatch()?.timeoutSystem.GiveBackBreaks(round);
                 _matchService.GetCurrentMatch()?.timeoutSystem.EndBreakFor(ePauseReason.Restore);
                 _matchService.GetCurrentMatch()?.PauseMatch(ePauseReason.Restore);
             });

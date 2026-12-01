@@ -134,14 +134,15 @@ public class OfflineWiringTests
     [Fact]
     public void AnOfflineRestoreLoadsHereInsteadOfWaitingOnTheApi()
     {
-        string send = Method(Service("GameBackUpRounds"), "public void SendRestoreRoundToBackend(");
+        string send = Method(Service("GameBackUpRounds"), "public bool SendRestoreRoundToBackend(");
         int offline = At(send, "if (_environmentService.IsOfflineMode())");
 
-        Assert.True(offline < At(send, "RestoreRoundOffline(round);"));
-        Assert.True(At(send, "RestoreRoundOffline(round);") < At(send, "return;"));
-        Assert.True(At(send, "return;") < At(send, "_matchEvents.PublishGameEvent("));
+        Assert.True(offline < At(send, "return RestoreRoundOffline(round);"));
+        Assert.True(
+            At(send, "return RestoreRoundOffline(round);") < At(send, "_matchEvents.PublishGameEvent(")
+        );
 
-        string local = Method(Service("GameBackUpRounds"), "private void RestoreRoundOffline(int round)");
+        string local = Method(Service("GameBackUpRounds"), "private bool RestoreRoundOffline(int round)");
 
         Assert.True(At(local, "OfflineMatchState.ResetToRoundLine(") < At(local, "RestoreRound(round);"));
         Assert.Contains("match.options.IsRush()", local);
@@ -265,7 +266,7 @@ public class OfflineWiringTests
     [Fact]
     public void AnOfflineMatchThatIsOverLeavesTheServerIdle()
     {
-        string setup = Method(Service("MatchManager"), "public void SetupMatch(MatchData match)");
+        string setup = Method(Service("MatchManager"), "public void SetupMatch(");
         int over = At(setup, "OfflineMatchState.IsMatchOver(_matchData)");
 
         Assert.Contains("_environmentService.IsOfflineMode()", setup[..over]);
@@ -298,7 +299,7 @@ public class OfflineWiringTests
     [Fact]
     public void PlayersAreToldWhenAnOfflineRestoreIsRefused()
     {
-        string local = Method(Service("GameBackUpRounds"), "private void RestoreRoundOffline(int round)");
+        string local = Method(Service("GameBackUpRounds"), "private bool RestoreRoundOffline(int round)");
         string refused = local[At(local, "if (refusal != null)")..At(local, "RestoreRound(round);")];
 
         Assert.Contains("TellBlocked(refusal);", refused);
