@@ -251,6 +251,11 @@ public class TimeoutSystem
         // Asked before any pause is: a vote's own never reaches the map's status.
         bool endedVote = (player == null || overrides) && _backUpManagement.AbandonPlayersVote();
 
+        if (RestoreWaits())
+        {
+            return;
+        }
+
         if (endedVote && !match.IsPaused())
         {
             ResumeOverVote(match, player);
@@ -718,11 +723,6 @@ public class TimeoutSystem
     // ResumeMatch refuses during a tactical timeout, and what holds the pause must outlast that.
     private bool ResumeWaits(CCSPlayerController? player)
     {
-        if (RestoreWaits())
-        {
-            return true;
-        }
-
         if (IsTimeoutActive())
         {
             _logger.LogInformation("Timeout is active, cannot resume match");

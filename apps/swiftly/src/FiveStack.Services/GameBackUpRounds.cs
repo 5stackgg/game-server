@@ -428,7 +428,7 @@ public class GameBackUpRounds
 
     public bool AbandonPlayersVote()
     {
-        if (_restore.PlayersVoting || !_restore.PlayersVoting)
+        if (!_restore.PlayersVoting)
         {
             return false;
         }
