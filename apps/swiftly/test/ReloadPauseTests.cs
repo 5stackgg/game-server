@@ -263,6 +263,28 @@ public class ReloadPauseTests : IDisposable
         AssertPlaying();
     }
 
+    // Its reminder went with the plugin that was sending it.
+    [Fact]
+    public void A_Camera_Pause_Tells_The_Players_Again_Whose_Camera_It_Waits_On()
+    {
+        Reload("Camera", before: CameraDown);
+
+        Assert.Contains(" camera.paused", _server.Told(_server.Player(FakeServer.Player1)));
+        Assert.Equal(new[] { "Paused Camera" }, Sent().ToArray());
+    }
+
+    [Fact]
+    public void A_Camera_Pause_Whose_Camera_Is_Back_Waits_For_A_Resume()
+    {
+        Reload("Camera", before: () => _server.Data.options.camera_required = true);
+
+        AssertPaused(ePauseReason.Camera);
+
+        Resume(FakeServer.Player1);
+
+        AssertPlaying();
+    }
+
     [Fact]
     public void A_Camera_Pause_In_A_Break_Round_Is_No_Break()
     {
