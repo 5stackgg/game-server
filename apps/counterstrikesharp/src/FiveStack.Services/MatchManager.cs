@@ -16,10 +16,6 @@ namespace FiveStack;
 
 public class MatchManager
 {
-    // Extra seconds added to mp_match_restart_delay on dedicated servers so CS2's
-    // auto-restart stays behind the plugin's stop-recording + demo-upload flow.
-    private const int DemoUploadRestartBufferSeconds = 300;
-
     private MatchData? _matchData;
     private eMapStatus _currentMapStatus = eMapStatus.Unknown;
     private Guid? _activeMapId;
@@ -867,17 +863,14 @@ public class MatchManager
 
             FiveStackPlugin.SetPasswordBuffer(_matchData.password);
             ConVar.Find("sv_password")?.SetValue(_matchData.password);
-            // On a dedicated server the plugin runs a longer end-of-map flow (wait
-            // for GOTV, stop recording, upload the demo) and changes the map itself,
-            // so push CS2's auto-restart out past that flow — otherwise the map
-            // rotates mid-upload. Game-server nodes skip the upload, so tv_delay is
-            // enough there.
-            int matchRestartDelay = _matchData.options.tv_delay;
-            if (!_environmentService.isOnGameServerNode())
-            {
-                matchRestartDelay += DemoUploadRestartBufferSeconds;
-            }
-            ConVar.Find("mp_match_restart_delay")?.SetValue(matchRestartDelay);
+            ConVar
+                .Find("mp_match_restart_delay")
+                ?.SetValue(
+                    MatchPhaseUtility.MatchRestartDelay(
+                        _matchData.options.tv_delay,
+                        _environmentService.isOnGameServerNode()
+                    )
+                );
             ConVar.Find("hostname")?.SetValue("5Stack.gg");
 
             eMapStatus reported = MatchUtility.MapStatusStringToEnum(_currentMap.status);
