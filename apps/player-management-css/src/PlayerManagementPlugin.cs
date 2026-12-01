@@ -47,9 +47,9 @@ public partial class PlayerManagementPlugin : BasePlugin, IPluginConfig<PlayerMa
     // and never one an admin plugin on the same server set.
     private readonly Dictionary<ulong, SanctionState> _applied = new();
     private readonly HashSet<ulong> _mutedByUs = new();
-    private readonly HashSet<ulong> _kicked = new();
+    private readonly KickLedger _kicks = new();
 
-    // Kept after they leave, unlike _kicked, so a rejoin is refused at connect.
+    // Kept after they leave, unlike _kicks, so a rejoin is refused at connect.
     private readonly BannedRejoinGate _rejoin = new();
 
     private readonly HealthBook _health = new();
@@ -105,7 +105,7 @@ public partial class PlayerManagementPlugin : BasePlugin, IPluginConfig<PlayerMa
             _access.Left(steamId.ToString());
             _applied.Remove(steamId);
             _mutedByUs.Remove(steamId);
-            _kicked.Remove(steamId);
+            _kicks.Left(steamId);
         });
 
         RegisterListener<Listeners.OnMapEnd>(() =>
@@ -131,6 +131,7 @@ public partial class PlayerManagementPlugin : BasePlugin, IPluginConfig<PlayerMa
 
         AddCommandListener("say", OnChat, HookMode.Pre);
         AddCommandListener("say_team", OnChat, HookMode.Pre);
+        AddCommandListener("jointeam", OnJoinTeam, HookMode.Pre);
 
         InstallConnectGate();
         LoadSteamRelay(hotReload);
@@ -331,68 +332,31 @@ public partial class PlayerManagementPlugin : BasePlugin, IPluginConfig<PlayerMa
         }
 
         _mutedByUs.RemoveWhere(steamId => !present.Contains(steamId));
-        _kicked.RemoveWhere(steamId => !present.Contains(steamId));
+        _kicks.KeepOnly(present);
 
         foreach (CCSPlayerController player in humans)
         {
             ulong steamId = SteamIdOf(player);
-
-            // Before the awaiting skip: a refused player must not play while
-            // the sanctions answer is still out. CounterStrikeSharp disconnects
-            // with a reason code only, so the reason is shown once the player
-            // is in game and the kick follows a few seconds later.
-            if (_access.IsDenied(steamId.ToString()))
-            {
-                if (player.Connected == PlayerConnectedState.Connected && _kicked.Add(steamId))
-                {
-                    Logger.LogInformation(
-                        "kicking {name} ({steamId}): not on the server's access list",
-                        player.PlayerName,
-                        steamId
-                    );
-
-                    string reason = _access.KickReason(
-                        Localizer.ForPlayer(player, "access.denied")
-                    );
-                    player.ChangeTeam(CsTeam.Spectator);
-                    player.PrintToChat(reason);
-                    player.PrintToCenter(reason);
-
-                    AddTimer(
-                        RefusedKickDelaySeconds,
-                        () =>
-                        {
-                            if (
-                                player.IsValid
-                                && SteamIdOf(player) == steamId
-                                && _access.IsDenied(steamId.ToString())
-                            )
-                            {
-                                player.Disconnect(
-                                    NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED
-                                );
-                            }
-                        }
-                    );
-                }
-
-                continue;
-            }
-
-            if (_book.IsAwaiting(steamId.ToString()))
-            {
-                continue;
-            }
-
-            SanctionState state = _book.StateFor(steamId.ToString(), now);
+            bool awaiting = _book.IsAwaiting(steamId.ToString());
+            SanctionState state = awaiting
+                ? SanctionState.None
+                : _book.StateFor(steamId.ToString(), now);
             SanctionState previous = _applied.GetValueOrDefault(steamId, SanctionState.None);
             eSanctionChange changes = SanctionState.Changes(previous, state);
 
-            _applied[steamId] = state;
+            // A refused player is dealt with before the awaiting skip: they
+            // must not play while the sanctions answer is still out.
+            eEnforceStep step = KickLedger.Step(
+                awaiting,
+                changes,
+                _access.IsDenied(steamId.ToString())
+            );
 
-            if (changes.HasFlag(eSanctionChange.Banned))
+            if (step == eEnforceStep.KickBanned)
             {
-                if (_kicked.Add(steamId))
+                _applied[steamId] = state;
+
+                if (_kicks.Kick(steamId))
                 {
                     _rejoin.Kicked(steamId);
 
@@ -407,6 +371,21 @@ public partial class PlayerManagementPlugin : BasePlugin, IPluginConfig<PlayerMa
 
                 continue;
             }
+
+            if (step == eEnforceStep.Refuse)
+            {
+                RefuseAccess(player, steamId, now);
+                continue;
+            }
+
+            _kicks.NotRefused(steamId);
+
+            if (step == eEnforceStep.Await)
+            {
+                continue;
+            }
+
+            _applied[steamId] = state;
 
             // Re-asserted rather than set once: the engine resets voice flags
             // across a reconnect and a map change.
@@ -1039,7 +1018,66 @@ public partial class PlayerManagementPlugin : BasePlugin, IPluginConfig<PlayerMa
         );
     }
 
-    private const float RefusedKickDelaySeconds = 4f;
+    private static readonly TimeSpan RefusedKickWait = TimeSpan.FromSeconds(4);
+
+    // CounterStrikeSharp disconnects with a reason code only, so a refused
+    // player is held muted in spectators long enough to read why, then kicked.
+    private void RefuseAccess(CCSPlayerController player, ulong steamId, DateTimeOffset now)
+    {
+        if (player.Connected != PlayerConnectedState.Connected)
+        {
+            return;
+        }
+
+        eAccessRefusal refusal = _kicks.Refused(steamId, now, RefusedKickWait);
+
+        if (refusal == eAccessRefusal.Done)
+        {
+            return;
+        }
+
+        if (refusal == eAccessRefusal.Kick)
+        {
+            player.Disconnect(NetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED);
+            return;
+        }
+
+        if (!player.VoiceFlags.HasFlag(VoiceFlags.Muted))
+        {
+            player.VoiceFlags |= VoiceFlags.Muted;
+            _mutedByUs.Add(steamId);
+        }
+
+        if (player.Team != CsTeam.Spectator)
+        {
+            player.ChangeTeam(CsTeam.Spectator);
+        }
+
+        if (refusal == eAccessRefusal.Warn)
+        {
+            Logger.LogInformation(
+                "kicking {name} ({steamId}): not on the server's access list",
+                player.PlayerName,
+                steamId
+            );
+
+            string reason = _access.KickReason(Localizer.ForPlayer(player, "access.denied"));
+            player.PrintToChat(reason);
+            player.PrintToCenter(reason);
+        }
+    }
+
+    private HookResult OnJoinTeam(CCSPlayerController? player, CommandInfo info)
+    {
+        if (player == null || !IsHuman(player))
+        {
+            return HookResult.Continue;
+        }
+
+        return _access.IsDenied(SteamIdOf(player).ToString())
+            ? HookResult.Stop
+            : HookResult.Continue;
+    }
 
     private static List<CCSPlayerController> Humans()
     {

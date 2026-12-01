@@ -127,7 +127,14 @@ public partial class PlayerManagementPlugin
 
             eServerAccess access = _access.Decide(steamId.ToString());
 
-            if (steamId != 0)
+            // Without a password there is no clean refusal at the door (an
+            // empty ticket loops), so a refused player is let in and kicked
+            // with the reason by Enforce.
+            bool refuse =
+                access == eServerAccess.Denied
+                && ConnectRefusal.ByPassword(ConVar.Find("sv_password")?.StringValue);
+
+            if (steamId != 0 && !refuse)
             {
                 // Its own guard: a failure here must not skip the password swap.
                 try
@@ -163,13 +170,7 @@ public partial class PlayerManagementPlugin
                 password != nint.Zero
             );
 
-            // Without a password there is no clean refusal at the door (an
-            // empty ticket loops), so a refused player is let in and kicked
-            // with the reason by Enforce.
-            if (
-                access == eServerAccess.Denied
-                && ConnectRefusal.ByPassword(ConVar.Find("sv_password")?.StringValue)
-            )
+            if (refuse)
             {
                 hook.SetParam(5, RefusedPasswordBuffer);
             }

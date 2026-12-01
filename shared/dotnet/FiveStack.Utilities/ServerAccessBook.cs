@@ -23,6 +23,7 @@ public class ServerAccessBook
     private string? _version;
     private HashSet<string> _allowed = new();
     private readonly HashSet<string> _denied = new();
+    private readonly Dictionary<string, int> _visits = new();
     private string? _message;
     private string? _error;
 
@@ -106,6 +107,8 @@ public class ServerAccessBook
 
         lock (_lock)
         {
+            _visits[steamId] = _visits.GetValueOrDefault(steamId) + 1;
+
             if (denied)
             {
                 _denied.Add(steamId);
@@ -119,6 +122,8 @@ public class ServerAccessBook
 
     // A denial is only good for the visit it was given on: a player removed
     // and later re-added must not be kicked on the way back in by a stale one.
+    // A session that leaves after a newer one connected, as after a crash and
+    // a quick reconnect, must not clear the newer one's.
     public void Left(string steamId)
     {
         lock (_lock)

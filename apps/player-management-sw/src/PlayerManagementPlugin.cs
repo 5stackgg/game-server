@@ -53,9 +53,9 @@ public partial class PlayerManagementPlugin : BasePlugin
     // and never one an admin plugin on the same server set.
     private readonly Dictionary<ulong, SanctionState> _applied = new();
     private readonly HashSet<ulong> _mutedByUs = new();
-    private readonly HashSet<ulong> _kicked = new();
+    private readonly KickLedger _kicks = new();
 
-    // Kept after they leave, unlike _kicked, so a rejoin is refused at connect.
+    // Kept after they leave, unlike _kicks, so a rejoin is refused at connect.
     private readonly BannedRejoinGate _rejoin = new();
 
     private readonly HealthBook _health = new();
@@ -148,7 +148,7 @@ public partial class PlayerManagementPlugin : BasePlugin
             _access.Left(steamId.ToString());
             _applied.Remove(steamId);
             _mutedByUs.Remove(steamId);
-            _kicked.Remove(steamId);
+            _kicks.Left(steamId);
         };
         Core.Event.OnClientDisconnected += _disconnectHandler;
 
@@ -424,47 +424,31 @@ public partial class PlayerManagementPlugin : BasePlugin
         }
 
         _mutedByUs.RemoveWhere(steamId => !present.Contains(steamId));
-        _kicked.RemoveWhere(steamId => !present.Contains(steamId));
+        _kicks.KeepOnly(present);
 
         foreach (IPlayer player in humans)
         {
             ulong steamId = SteamIdOf(player);
-
-            // Before the awaiting skip: a refused player must not play while
-            // the sanctions answer is still out.
-            if (_access.IsDenied(steamId.ToString()))
-            {
-                if (_kicked.Add(steamId))
-                {
-                    _logger.LogInformation(
-                        "kicking {name} ({steamId}): not on the server's access list",
-                        player.Name,
-                        steamId
-                    );
-
-                    player.Kick(
-                        _access.KickReason(LocalizerFor(player)["access.denied"]),
-                        ENetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED
-                    );
-                }
-
-                continue;
-            }
-
-            if (_book.IsAwaiting(steamId.ToString()))
-            {
-                continue;
-            }
-
-            SanctionState state = _book.StateFor(steamId.ToString(), now);
+            bool awaiting = _book.IsAwaiting(steamId.ToString());
+            SanctionState state = awaiting
+                ? SanctionState.None
+                : _book.StateFor(steamId.ToString(), now);
             SanctionState previous = _applied.GetValueOrDefault(steamId, SanctionState.None);
             eSanctionChange changes = SanctionState.Changes(previous, state);
 
-            _applied[steamId] = state;
+            // A refused player is dealt with before the awaiting skip: they
+            // must not play while the sanctions answer is still out.
+            eEnforceStep step = KickLedger.Step(
+                awaiting,
+                changes,
+                _access.IsDenied(steamId.ToString())
+            );
 
-            if (changes.HasFlag(eSanctionChange.Banned))
+            if (step == eEnforceStep.KickBanned)
             {
-                if (_kicked.Add(steamId))
+                _applied[steamId] = state;
+
+                if (_kicks.Kick(steamId))
                 {
                     _rejoin.Kicked(steamId);
 
@@ -482,6 +466,32 @@ public partial class PlayerManagementPlugin : BasePlugin
 
                 continue;
             }
+
+            if (step == eEnforceStep.Refuse)
+            {
+                if (_kicks.Kick(steamId))
+                {
+                    _logger.LogInformation(
+                        "kicking {name} ({steamId}): not on the server's access list",
+                        player.Name,
+                        steamId
+                    );
+
+                    player.Kick(
+                        _access.KickReason(LocalizerFor(player)["access.denied"]),
+                        ENetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED
+                    );
+                }
+
+                continue;
+            }
+
+            if (step == eEnforceStep.Await)
+            {
+                continue;
+            }
+
+            _applied[steamId] = state;
 
             // Re-asserted rather than set once: the engine resets voice flags
             // across a reconnect and a map change.

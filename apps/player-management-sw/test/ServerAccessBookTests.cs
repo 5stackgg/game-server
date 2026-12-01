@@ -143,6 +143,24 @@ public class ServerAccessBookTests
         Assert.False(book.IsDenied("1"));
     }
 
+    // A crash and a quick reconnect: the old session's disconnect lands after
+    // the new connect was refused, and must not let the new one stay.
+    [Fact]
+    public void AnOlderSessionLeavingKeepsANewerConnectsDenial()
+    {
+        ServerAccessBook book = new();
+
+        book.Connecting("1", false, false);
+        book.Connecting("1", true, false);
+        book.Left("1");
+
+        Assert.True(book.IsDenied("1"));
+
+        book.Left("1");
+
+        Assert.False(book.IsDenied("1"));
+    }
+
     [Fact]
     public void AKickReasonCarriesThePanelsMessageWithoutChatFormatting()
     {
