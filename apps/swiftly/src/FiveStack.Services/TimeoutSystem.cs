@@ -578,10 +578,10 @@ public class TimeoutSystem
             WaitForBothTeams();
         }
 
-        _breakHeld = kept == ePauseReason.Hold;
+        _breakHeld = kept == ePauseReason.Admin && _matchService.GetCurrentMatch()?.IsFreezePeriod() == true;
 
         return _matchService.GetCurrentMatch()?.IsFreezePeriod() == true
-            && ArmBreak(true, kept: kept);
+            && kept == ePauseReason.Hold && ArmBreak(true, kept: kept);
     }
 
     // The timers a pause ran on went with the plugin that started them.
@@ -755,7 +755,7 @@ public class TimeoutSystem
     {
         _breakPause = false;
         _breakHeld = true;
-        match.HandPauseTo(ePauseReason.Hold);
+        match.HandPauseTo(ePauseReason.Admin);
     }
 
     // Every round from the restored one on is played again, and so is its break.
