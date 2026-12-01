@@ -172,7 +172,6 @@ namespace FiveStack.Utilities
             _map = null;
             _loadOwed = null;
             LoadingBackup = false;
-            _expectedSince = null;
         }
 
         public void Abandon()

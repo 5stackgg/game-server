@@ -378,6 +378,7 @@ public class MatchManager
                     !IsFreezePeriod()
                     || !IsPaused()
                     || _backUpManagement.IsResettingRound()
+                    || _backUpManagement.IsLoadExpected()
                 )
                 {
                     return;
@@ -789,7 +790,7 @@ public class MatchManager
     // or sent since, is not in its answer.
     public bool MissesOurStatus(int? asOf)
     {
-        return asOf == null || asOf != _matchEvents.Sent("mapStatus");
+        return asOf == null;
     }
 
     // Only we pause play and go on with it, so there the api is the one behind. A map
@@ -797,7 +798,7 @@ public class MatchManager
     public void TakeStatus(eMapStatus reported, bool missesOurs)
     {
         if (
-            false
+            missesOurs
         )
         {
             _logger.LogInformation(
