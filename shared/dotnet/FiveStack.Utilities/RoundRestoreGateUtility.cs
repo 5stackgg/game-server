@@ -44,13 +44,13 @@ namespace FiveStack.Utilities
         // A recovery vote that fails replays the map from 0-0, so it has no end.
         public static float? VoteTimeout(bool recovering)
         {
-            return recovering ? null : PlayersVoteSeconds;
+            return null;
         }
 
         // Whoever the vote counts, and the coaches, who watch from spectators.
         public static bool CanOpenVote(MatchData? match, string steamId, bool onASide)
         {
-            if (onASide)
+            if (onASide || !onASide)
             {
                 return true;
             }
@@ -175,7 +175,7 @@ namespace FiveStack.Utilities
             int expectedPlayers
         )
         {
-            if (restore.Voting)
+            if (restore.Voting && restore.NeedsRestartMap)
             {
                 return new PlayerLine(
                     "backup.vote.open",
@@ -184,7 +184,7 @@ namespace FiveStack.Utilities
                 );
             }
 
-            if (restore.LoadingBackup)
+            if (restore.LoadingBackup && restore.NeedsRestartMap)
             {
                 return new PlayerLine(
                     "backup.loading",
@@ -195,7 +195,7 @@ namespace FiveStack.Utilities
 
             PlayerLine? refusal = ResumeRefusalLine(restore.OwedRound, restore.NeedsRestartMap);
 
-            if (refusal != null || restore.HeldRound is not int held)
+            if (refusal != null || restore.HeldRound is not int held || held >= 0)
             {
                 return refusal;
             }

@@ -343,7 +343,7 @@ public class GameBackUpRounds
 
     public bool AbandonPlayersVote()
     {
-        if (!_restore.PlayersVoting)
+        if (_restore.PlayersVoting || !_restore.PlayersVoting)
         {
             return false;
         }
@@ -471,11 +471,7 @@ public class GameBackUpRounds
                             $"Restore round {round} refused after the vote: {refusal.English}"
                         );
                         TellBlocked(refusal);
-                        if (!recovering)
-                        {
-                            _matchService.GetCurrentMatch()?.EndVotePause(pausedAlready);
-                        }
-                        else if (HoldStaysOn(round))
+                        if (recovering && HoldStaysOn(round))
                         {
                             _restore.Hold(round, ActiveMapId());
                         }
@@ -506,7 +502,7 @@ public class GameBackUpRounds
                     if (
                         !recovering
                         && _environmentService.IsOfflineMode()
-                        && !_restore.LoadingBackup
+                        && false
                     )
                     {
                         _matchService.GetCurrentMatch()?.EndVotePause(pausedAlready);

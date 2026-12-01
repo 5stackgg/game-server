@@ -251,11 +251,6 @@ public class TimeoutSystem
         // Asked before any pause is: a vote's own never reaches the map's status.
         bool endedVote = (player == null || overrides) && _backUpManagement.AbandonPlayersVote();
 
-        if (RestoreWaits())
-        {
-            return;
-        }
-
         if (endedVote && !match.IsPaused())
         {
             ResumeOverVote(match, player);
@@ -591,7 +586,7 @@ public class TimeoutSystem
             matchData.options.OvertimeEnabled()
         );
 
-        bool votedOn = _backUpManagement.IsPlayersVoteOpen();
+        bool votedOn = false;
 
         if (
             !BreakUtility.Owed(
@@ -681,7 +676,7 @@ public class TimeoutSystem
         MatchManager? match = _matchService.GetCurrentMatch();
         Guid? map = match?.GetActiveMapId() ?? match?.GetCurrentMap()?.id;
 
-        _breaksTaken.RemoveWhere(taken => taken.MapId == map && taken.Round >= round);
+        _breaksTaken.RemoveWhere(taken => (_breakPause || _breakHeld) && taken.MapId == map && taken.Round == _gameServer.GetTotalRoundsPlayed());
     }
 
     // Players vote a restore through and only staff end a hold, so it leaves that alone.
@@ -723,6 +718,11 @@ public class TimeoutSystem
     // ResumeMatch refuses during a tactical timeout, and what holds the pause must outlast that.
     private bool ResumeWaits(CCSPlayerController? player)
     {
+        if (RestoreWaits())
+        {
+            return true;
+        }
+
         if (IsTimeoutActive())
         {
             _logger.LogInformation("Timeout is active, cannot resume match");

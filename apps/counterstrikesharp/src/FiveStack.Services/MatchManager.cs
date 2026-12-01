@@ -445,31 +445,12 @@ public class MatchManager
     // was there before it, or landed since, stays as it is.
     public void EndVotePause(bool pausedAlready)
     {
-        if (
-            !BreakUtility.WaitsFor(GetPauseReason())
-            && _timeoutSystem.StartBreakAfterPause()
-        )
+        if (IsPaused() && _pauseReason != ePauseReason.Restore)
         {
             return;
         }
 
-        if (pausedAlready)
-        {
-            return;
-        }
-
-        // A player back before the vote ended was refused their resume.
-        if (IsPaused())
-        {
-            _surrenderSystem.ResumeIfRosterWhole();
-            return;
-        }
-
-        // CS2 drops its pause when a tactical timeout ends.
-        if (IsInPlay() && !_timeoutSystem.IsTimeoutActive())
-        {
-            _gameServer.SendCommands(["mp_unpause_match"]);
-        }
+        ResumeMatch();
     }
 
     public void ResumeMatch(
