@@ -348,7 +348,7 @@ public class GameBackUpRounds
             return;
         }
 
-        GiveBackVotePause(null);
+        GiveBackVotePause(passed);
     }
 
     // A hold turns backups off itself and offers its vote straight away, so
@@ -364,7 +364,7 @@ public class GameBackUpRounds
         }
 
         SetBackupWriting(!IsHoldingForRestore());
-        GiveBackVotePause(null);
+        GiveBackVotePause(passed);
     }
 
     // A vote that passed and restored nothing gives back what one that failed does.
@@ -395,6 +395,7 @@ public class GameBackUpRounds
         }
 
         _logger.LogWarning("The restore the players voted for never came, giving the pause back");
+        _matchEvents.WithdrawRestoreRequests();
         GiveBackVotePause(_restore.TakePassedVote());
     }
 
@@ -681,7 +682,7 @@ public class GameBackUpRounds
 
         // A round still held by a vote that passed is not one anybody paused.
         bool pausedAlready =
-            match.IsPaused() || match.IsHeldForResume();
+            match.IsPaused() || (match.IsHeldForResume() && _restore.PassedVote != false);
 
         _gameServer.SendCommands(["mp_pause_match"]);
 
@@ -1049,6 +1050,7 @@ public class GameBackUpRounds
                 _gameServer.SendCommands(
                     [$"mp_backup_restore_load_file {backupRoundFileName}"]
                 );
+                _restore.TakePassedVote();
                 _matchService.GetCurrentMatch()?.timeoutSystem.GiveBackBreaks(round);
                 _matchService.GetCurrentMatch()?.timeoutSystem.EndBreakFor(ePauseReason.Restore);
                 _matchService.GetCurrentMatch()?.PauseMatch(ePauseReason.Restore);

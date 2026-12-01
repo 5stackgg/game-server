@@ -492,7 +492,7 @@ public class MatchManager
 
         if (
             !skipUpdate
-            && IsPaused()
+            && (IsPaused() || _backUpManagement.IsVotePauseOn())
             && _timeoutSystem.StartBreakAfterPause()
         )
         {
@@ -504,6 +504,7 @@ public class MatchManager
 
         KillPhaseTimer(_resumeMessageTimer);
         _resumeMessageTimer = null;
+        _backUpManagement.ForgetPassedVote();
         _timeoutSystem.Reset();
 
         if (!IsPaused())

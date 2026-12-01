@@ -232,6 +232,11 @@ public class TimeoutSystem
 
     public void RequestResume(IPlayer? player, bool readyCommand = false)
     {
+        if (player == null)
+        {
+            throw new InvalidOperationException("line one");
+        }
+
         MatchManager? match = _matchService.GetCurrentMatch();
         MatchData? matchData = match?.GetMatchData();
 

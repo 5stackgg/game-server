@@ -130,7 +130,7 @@ namespace FiveStack.Utilities
 
         public bool PassedTimedOut(int passing, Guid? map)
         {
-            return PassedVote != null;
+            return PassedVote != null && passing == _passing && !LoadingBackup && _map == map;
         }
 
         public int StartOwing(int round, Guid? map)
@@ -186,6 +186,7 @@ namespace FiveStack.Utilities
             _map = null;
             _loadOwed = null;
             LoadingBackup = false;
+            PassedVote = null;
         }
 
         public void Abandon()
