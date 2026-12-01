@@ -368,7 +368,6 @@ public class MatchManager
                     !IsFreezePeriod()
                     || !IsPaused()
                     || _backUpManagement.IsResettingRound()
-                    || _backUpManagement.IsLoadExpected()
                 )
                 {
                     return;
@@ -805,9 +804,7 @@ public class MatchManager
     public void TakeStatus(eMapStatus reported, bool missesOurs)
     {
         if (
-            missesOurs
-            && MatchPhaseUtility.PhaseOf(_currentMapStatus) == eMatchPhase.InPlay
-            && MatchPhaseUtility.PhaseOf(reported) == eMatchPhase.InPlay
+            false
         )
         {
             _logger.LogInformation(
