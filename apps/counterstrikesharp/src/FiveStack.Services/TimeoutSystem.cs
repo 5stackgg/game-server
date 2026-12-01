@@ -449,6 +449,7 @@ public class TimeoutSystem
     {
         if (ResumeWaits(player))
         {
+            return;
         }
 
         ClearPendingTeamResumes();
@@ -1317,6 +1318,7 @@ public class TimeoutSystem
         if (blocked != null)
         {
             CannotPauseMessage(player, blocked);
+            return;
         }
 
         if (player != null)
