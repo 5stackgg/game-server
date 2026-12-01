@@ -158,5 +158,6 @@
   "break.center_both": "Paus: båda lagen skriver {0}r när de är redo",
   "break.center_one": "Paus: väntar på {0}, skriv {1}r",
   "break.both_ready": "Båda lagen är redo, spelet fortsätter.",
-  "break.held": "En admin håller matchen pausad. Bara en admin kan återuppta den."
+  "break.held": "En admin håller matchen pausad. Bara en admin kan återuppta den.",
+  "break.queued": "Pausen börjar när timeouten är slut. Skriv {0}r då."
 }

@@ -159,5 +159,6 @@
   "break.center_both": "Ara: iki takım da hazır olduğunda {0}r yazsın",
   "break.center_one": "Ara: {0} bekleniyor, {1}r yazın",
   "break.both_ready": "İki takım da hazır, oyun devam ediyor.",
-  "break.held": "Bir yönetici maçı bekletiyor. Yalnızca bir yönetici devam ettirebilir."
+  "break.held": "Bir yönetici maçı bekletiyor. Yalnızca bir yönetici devam ettirebilir.",
+  "break.queued": "Ara, mola bitince başlar. O zaman {0}r yazın."
 }

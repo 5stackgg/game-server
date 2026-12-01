@@ -160,5 +160,6 @@
   "break.center_both": "Pause: Beide Teams tippen {0}r, wenn sie bereit sind",
   "break.center_one": "Pause: Warten auf {0}, tippe {1}r",
   "break.both_ready": "Beide Teams sind bereit, es geht weiter.",
-  "break.held": "Ein Admin hält das Match pausiert. Nur ein Admin kann fortsetzen."
+  "break.held": "Ein Admin hält das Match pausiert. Nur ein Admin kann fortsetzen.",
+  "break.queued": "Die Pause beginnt, wenn die Auszeit endet. Tippe dann {0}r."
 }

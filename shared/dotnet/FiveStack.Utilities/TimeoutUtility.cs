@@ -87,12 +87,12 @@ namespace FiveStack.Utilities
         // ends, which would start the round mid-break.
         public static string? TacticalTimeoutBlocked(bool timeoutActive, bool onBreak)
         {
-            if (onBreak)
+            if (timeoutActive)
             {
-                return "timeout.already_paused";
+                return "timeout.already_active";
             }
 
-            return timeoutActive ? "timeout.already_active" : null;
+            return onBreak ? "timeout.already_paused" : null;
         }
 
         public static string ResumeRefusal(eTimeoutSettings setting)

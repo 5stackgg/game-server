@@ -158,5 +158,6 @@
   "break.center_both": "休息：两队准备好后输入 {0}r",
   "break.center_one": "休息：等待 {0} 输入 {1}r",
   "break.both_ready": "两队均已就绪，比赛继续。",
-  "break.held": "管理员正在暂停比赛。只有管理员可以恢复。"
+  "break.held": "管理员正在暂停比赛。只有管理员可以恢复。",
+  "break.queued": "战术暂停结束后开始休息。届时请输入 {0}r。"
 }

@@ -74,7 +74,7 @@ public static class BreakUtility
         return staff && !readyCommand ? eBreakReady.Force : eBreakReady.Refused;
     }
 
-    // A lineup player's own staff role does not end the other team's break.
+    // A lineup player's own staff role ends neither the other team's break nor a hold.
     public static bool OverridesResume(
         bool onBreak,
         bool held,
@@ -90,14 +90,20 @@ public static class BreakUtility
                 == eBreakReady.Force;
         }
 
+        if (held)
+        {
+            return !readyCommand && TimeoutUtility.IsStaff(connectedRole, null);
+        }
+
         return TimeoutUtility.IsStaff(connectedRole, lineupRole);
     }
 
+    // Behind a tactical timeout the break is armed before it can pause, and is readied only once it has.
     public static eReadyCommand ReadyCommand(bool onBreak, bool held, bool paused)
     {
         if (!paused)
         {
-            return eReadyCommand.Warmup;
+            return onBreak ? eReadyCommand.Queued : eReadyCommand.Warmup;
         }
 
         if (onBreak)
