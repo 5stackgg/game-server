@@ -96,17 +96,22 @@ public class OvertimeMoneyTests
         return source[from..source.IndexOf("\n    }\n", from, StringComparison.Ordinal)];
     }
 
-    // A cfg exec puts the mode's cap back, so it is lifted again only if the plugin lifted it.
+    // A cfg exec puts the mode's cap back, a reloaded plugin included, so the cap is
+    // decided again once the cfgs have run.
     [Fact]
-    public void A_Cfg_Exec_In_Overtime_Lifts_Only_A_Cap_The_Plugin_Lifted()
+    public void A_Cfg_Exec_In_Overtime_Decides_The_Cap_Again_Once_It_Has_Run()
     {
         string exec = Body(
             Code("FiveStack.Services", "MatchManager.cs"),
             "public string[] MatchConfigExecCommands()"
         );
+        string reapply = Body(Code("FiveStack.Commands", "Match.cs"), "(OvertimeMoney.ReapplyCommand");
 
-        Assert.Contains("_regulationMaxMoney != null && InOvertime(_gameServer.GetTotalRoundsPlayed())", exec);
-        Assert.Contains("[.. commands, OvertimeMoney.Command]", exec);
+        Assert.Contains("InOvertime(_gameServer.GetTotalRoundsPlayed())", exec);
+        Assert.Contains("[.. commands, OvertimeMoney.ReapplyCommand]", exec);
+        Assert.DoesNotContain("_regulationMaxMoney", exec);
+        Assert.Contains("ApplyOvertimeMoney(_gameServer.GetTotalRoundsPlayed())", reapply);
+        Assert.Matches("SERVER_ONLY|IsSentByPlayer", reapply);
     }
 
     [Fact]
@@ -117,6 +122,6 @@ public class OvertimeMoneyTests
 
         Assert.True(applied >= 0, "a restore leaves the cap as it was");
         Assert.True(applied < restore.IndexOf("mp_backup_restore_load_file", StringComparison.Ordinal));
-        Assert.DoesNotContain("OvertimeMoney.Command", restore);
+        Assert.DoesNotContain("OvertimeMoney.", restore);
     }
 }
