@@ -192,6 +192,41 @@ public class BreakWiringTests
         );
     }
 
+    // A held break waits on staff, so nothing tells the teams to type .resume or .r.
+    [Fact]
+    public void A_Held_Break_Says_An_Admin_Holds_It()
+    {
+        string ready = Method(Code("FiveStack.Commands", "Ready.cs"), "public void OnReady(");
+        string hint = Timeouts("BreakHint()\n");
+
+        Before(ready, "timeoutSystem.IsHeld()", "ToggleWarmupReady(");
+        Assert.Contains("timeoutSystem.TellHeld(player);", ready);
+        Before(hint, "if (_breakHeld)", "if (!_breakPause");
+        Assert.Contains("\"break.held\"", hint);
+        Assert.Contains("\"break.held\"", Timeouts("public void TellHeld("));
+    }
+
+    [Fact]
+    public void Going_Back_To_Warmup_Gives_Every_Break_Back()
+    {
+        string status = Manager("public void UpdateMapStatus(");
+
+        Before(status, "case eMapStatus.Warmup:", "_timeoutSystem.ForgetBreaks();");
+        Before(status, "_timeoutSystem.ForgetBreaks();", "case eMapStatus.Knife:");
+        Assert.Contains("_breaksTaken.Clear();", Timeouts("public void ForgetBreaks("));
+    }
+
+    // A player still gone when both teams are ready gets the alert any roster pause gets.
+    [Fact]
+    public void A_Break_Handed_To_The_Roster_Tells_The_Api()
+    {
+        Before(Timeouts("private bool HandBreakToRoster("), "HoldForRoster(players)", "match.RepublishPause();");
+        Assert.Contains(
+            "_matchEvents.PublishMapStatus(eMapStatus.Paused, null, false, _pauseReason);",
+            Manager("public void RepublishPause(")
+        );
+    }
+
     // The api skips its pause alert for a break, so the status has to say why.
     [Fact]
     public void The_Paused_Status_Says_Why()
@@ -245,7 +280,9 @@ public class BreakWiringTests
     {
         string resume = Timeouts("public void RequestResume(");
 
-        Before(resume, "if (overrides)", "if (_breakHeld || !CanPause(player))");
+        Before(resume, "if (overrides)", "if (_breakHeld)");
+        Before(resume, "if (_breakHeld)", "TellHeld(player);");
+        Before(resume, "TellHeld(player);", "if (!CanPause(player))");
         Assert.Contains("_breakHeld = false;", Timeouts("public void ClearPendingTeamResumes()"));
     }
 

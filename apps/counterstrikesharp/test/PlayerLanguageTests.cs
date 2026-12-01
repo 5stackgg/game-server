@@ -784,7 +784,7 @@ public class PlayerLanguageTests
         Assert.Contains("{0}r", lines["break.center_both"]);
         Assert.Contains("{1}r", lines["break.center_one"]);
 
-        foreach (string key in new[] { "break.team_ready", "break.team_already_ready", "break.not_in_lineup", "break.both_ready" })
+        foreach (string key in new[] { "break.team_ready", "break.team_already_ready", "break.not_in_lineup", "break.both_ready", "break.held" })
         {
             Assert.True(lines.ContainsKey(key), $"{language} has no {key}");
         }

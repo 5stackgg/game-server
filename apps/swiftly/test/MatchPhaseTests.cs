@@ -753,8 +753,8 @@ public class MatchPhaseTests
         Assert.False(server.Timeout.IsBreak());
         Assert.True(server.Timeout.ShouldRequireTeamResume());
         Assert.Equal(Reason("Admin"), server.Match.GetPauseReason());
-        Assert.Null(server.Timeout.BreakHint());
-        Assert.True((bool)Get(server.Timeout, "_breakHeld")!);
+        Assert.NotNull(server.Timeout.BreakHint());
+        Assert.True((bool)Call(server.Timeout, "IsHeld")!);
     }
 
     [Fact]
@@ -767,6 +767,20 @@ public class MatchPhaseTests
 
         Assert.False((bool)Get(server.Timeout, "_breakHeld")!);
         Assert.False(server.Timeout.ShouldRequireTeamResume());
+    }
+
+    [Fact]
+    public void A_Map_Played_Again_From_Warmup_Owes_Every_Break()
+    {
+        Server server = OnBreak();
+        (Guid, int) key = (Guid.NewGuid(), 12);
+        BreaksTaken(server).Add(key);
+        Set(server.Timeout, "_breakKey", key);
+
+        Call(server.Timeout, "ForgetBreaks");
+
+        Assert.Empty(BreaksTaken(server));
+        Assert.Null(Get(server.Timeout, "_breakKey"));
     }
 
     [Fact]
