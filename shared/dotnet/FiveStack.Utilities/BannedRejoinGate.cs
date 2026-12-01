@@ -17,6 +17,15 @@ public sealed class BannedRejoinGate
         }
     }
 
+    // Whether a player let in anyway is one the door would have refused.
+    public bool Holds(ulong steamId, SanctionState cached)
+    {
+        lock (_lock)
+        {
+            return steamId != 0 && cached.IsBanned && _kickedForBan.Contains(steamId);
+        }
+    }
+
     public bool Refuse(ulong steamId, SanctionBook book, DateTimeOffset now)
     {
         if (steamId == 0)

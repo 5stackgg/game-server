@@ -94,46 +94,7 @@ public partial class PlayerManagementPlugin
                     isLowViolence
                 ) =>
                 {
-                    (eServerAccess access, nint swapped) = OnConnectClient(
-                        name,
-                        authTicket,
-                        authTicketLength
-                    );
-
-                    if (
-                        access == eServerAccess.Denied
-                        && ConnectRefusal.ByPassword(
-                            Core.ConVar.Find<string>("sv_password")?.Value
-                        )
-                    )
-                    {
-                        return next()(
-                            server,
-                            name,
-                            address,
-                            netInfo,
-                            connectMsg,
-                            RefusedPasswordBuffer,
-                            authTicket,
-                            authTicketLength,
-                            isLowViolence
-                        );
-                    }
-
-                    if (access == eServerAccess.Denied)
-                    {
-                        return next()(
-                            server,
-                            name,
-                            address,
-                            netInfo,
-                            connectMsg,
-                            password,
-                            nint.Zero,
-                            0,
-                            isLowViolence
-                        );
-                    }
+                    nint swapped = OnConnectClient(name, authTicket, authTicketLength);
 
                     return next()(
                         server,
@@ -186,22 +147,43 @@ public partial class PlayerManagementPlugin
         }
     }
 
-    // Anything thrown here would unwind through the engine, so a failure
-    // leaves the connect exactly as the client sent it.
-    private (eServerAccess Access, nint Password) OnConnectClient(
-        nint name,
-        nint authTicket,
-        int authTicketLength
-    )
+    // The password to connect with in place of the client's, or nint.Zero to
+    // keep it. Anything thrown here would unwind through the engine, so a
+    // failure leaves the connect exactly as the client sent it.
+    private nint OnConnectClient(nint name, nint authTicket, int authTicketLength)
     {
         try
         {
             ulong steamId = ServerAccessBook.TicketSteamId(authTicket, authTicketLength);
             eServerAccess access = _access.Decide(steamId.ToString());
 
+            // Without a password there is no clean refusal at the door (an
+            // empty ticket loops, and OnClientConnected can't carry a reason),
+            // so a refused player is let in and kicked with the reason by Enforce.
+            bool refuse =
+                access == eServerAccess.Denied
+                && ConnectRefusal.ByPassword(Core.ConVar.Find<string>("sv_password")?.Value);
+
+            if (steamId != 0 && !refuse)
+            {
+                // Its own guard: a failure here must not skip the password swap.
+                try
+                {
+                    _access.Connecting(
+                        steamId.ToString(),
+                        access == eServerAccess.Denied,
+                        Humans().Any(player => SteamIdOf(player) == steamId)
+                    );
+                }
+                catch (Exception error)
+                {
+                    _logger.LogError(error, "access bookkeeping failed for {steamId}", steamId);
+                }
+            }
+
             if (access is eServerAccess.Unknown or eServerAccess.Open)
             {
-                return (access, nint.Zero);
+                return nint.Zero;
             }
 
             nint password = access == eServerAccess.Allowed ? ServerPassword() : nint.Zero;
@@ -215,13 +197,13 @@ public partial class PlayerManagementPlugin
                 password != nint.Zero
             );
 
-            return (access, password);
+            return refuse ? RefusedPasswordBuffer : password;
         }
         catch (Exception error)
         {
             _logger.LogError(error, "access check failed; leaving the connect to the engine");
 
-            return (eServerAccess.Unknown, nint.Zero);
+            return nint.Zero;
         }
     }
 

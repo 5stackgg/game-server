@@ -12,6 +12,7 @@ public enum eServerAccess
     // On the access list: swap in the server's own sv_password.
     Allowed,
 
-    // Not on the access list: blank the auth ticket so the connect fails.
+    // Not on the access list: refused at the door on a password server, and
+    // elsewhere let in and kicked with the reason.
     Denied,
 }

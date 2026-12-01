@@ -108,12 +108,75 @@ public class ServerAccessBookTests
     }
 
     [Fact]
+    public void TheConnectGatesVerdictMarksAndClearsADenial()
+    {
+        ServerAccessBook book = new();
+
+        book.Connecting("1", true, false);
+        Assert.True(book.IsDenied("1"));
+
+        book.Connecting("1", false, false);
+        Assert.False(book.IsDenied("1"));
+    }
+
+    [Fact]
+    public void AConnectUnderTheIdOfAPlayerAlreadyHereChangesNothing()
+    {
+        ServerAccessBook book = new();
+
+        book.Connecting("1", true, true);
+        Assert.False(book.IsDenied("1"));
+
+        book.Answered(["2"], ["2"], null);
+        book.Connecting("2", false, true);
+        Assert.True(book.IsDenied("2"));
+    }
+
+    [Fact]
     public void LeavingForgetsADenial()
     {
         ServerAccessBook book = new();
         book.Answered(["1"], ["1"], null);
 
-        book.Left("1");
+        book.Left("1", false);
+
+        Assert.False(book.IsDenied("1"));
+    }
+
+    // A crashed session still counts as connected when its player comes back,
+    // so the gate records nothing for the new one, and the old one times out
+    // with the new one in.
+    [Fact]
+    public void ASessionLeavingWhileANewerOneWithItsIdIsInKeepsTheDenial()
+    {
+        ServerAccessBook book = new();
+
+        book.Connecting("1", false, false);
+        book.Answered(["1"], ["1"], null);
+        book.Connecting("1", false, true);
+        book.Left("1", true);
+
+        Assert.True(book.IsDenied("1"));
+
+        book.Left("1", false);
+
+        Assert.False(book.IsDenied("1"));
+    }
+
+    // A session already on its way out no longer counts as connected, so the
+    // new connect is recorded, and the old one's disconnect can land after it.
+    [Fact]
+    public void ASessionOnItsWayOutLeavingAfterANewerConnectKeepsThatOnesDenial()
+    {
+        ServerAccessBook book = new();
+
+        book.Connecting("1", false, false);
+        book.Connecting("1", true, false);
+        book.Left("1", false);
+
+        Assert.True(book.IsDenied("1"));
+
+        book.Left("1", false);
 
         Assert.False(book.IsDenied("1"));
     }
