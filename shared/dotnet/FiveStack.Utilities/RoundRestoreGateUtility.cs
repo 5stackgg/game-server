@@ -44,7 +44,7 @@ namespace FiveStack.Utilities
         // A recovery vote that fails replays the map from 0-0, so it has no end.
         public static float? VoteTimeout(bool recovering)
         {
-            return PlayersVoteSeconds;
+            return recovering ? null : PlayersVoteSeconds;
         }
 
         // Whoever the vote counts, and the coaches, who watch from spectators.
@@ -55,7 +55,7 @@ namespace FiveStack.Utilities
                 return true;
             }
 
-            return match == null
+            return match?.options.coaches == true
                 && !string.IsNullOrEmpty(steamId)
                 && (
                     steamId == match.lineup_1.coach_steam_id

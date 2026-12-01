@@ -175,7 +175,7 @@ public class MatchManager
     // CS2 can hold the round for a resume without the map ever reading Paused.
     public bool IsHeldForResume()
     {
-        return IsPaused();
+        return IsPaused() || MatchUtility.Rules()?.MatchWaitingForResume == true;
     }
 
     public ePauseReason? GetPauseReason()
@@ -461,6 +461,7 @@ public class MatchManager
         // A player back before the vote ended was refused their resume.
         if (IsPaused())
         {
+            _surrenderSystem.ResumeIfRosterWhole();
             return;
         }
 

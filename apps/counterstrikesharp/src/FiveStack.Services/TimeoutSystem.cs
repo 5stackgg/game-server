@@ -249,7 +249,6 @@ public class TimeoutSystem
             );
 
         // Asked before any pause is: a vote's own never reaches the map's status.
-        overrides = player != null && TimeoutUtility.IsStaff(ConnectedRole(player, matchData), LineupRole(player, matchData));
         bool endedVote = (player == null || overrides) && _backUpManagement.AbandonPlayersVote();
 
         if (RestoreWaits())
@@ -478,7 +477,7 @@ public class TimeoutSystem
     // The vote was all that paused play, so the map has no pause of its own to end.
     private void ResumeOverVote(MatchManager match, CCSPlayerController? player)
     {
-        if (ResumeWaits(player))
+        if (StartBreakAfterPause() || ResumeWaits(player))
         {
             return;
         }
@@ -682,7 +681,7 @@ public class TimeoutSystem
         MatchManager? match = _matchService.GetCurrentMatch();
         Guid? map = match?.GetActiveMapId() ?? match?.GetCurrentMap()?.id;
 
-        _breaksTaken.RemoveWhere(taken => taken.Round >= round);
+        _breaksTaken.RemoveWhere(taken => taken.MapId == map && taken.Round >= round);
     }
 
     // Players vote a restore through and only staff end a hold, so it leaves that alone.
