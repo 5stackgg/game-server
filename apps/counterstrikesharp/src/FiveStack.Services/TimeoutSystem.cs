@@ -329,13 +329,7 @@ public class TimeoutSystem
                     return;
                 }
 
-                if (_breakHeld)
-                {
-                    CannotPauseMessage(player, "timeout.not_allowed.resume");
-                    return;
-                }
-
-                if (!CanPause(player))
+                if (_breakHeld || !CanPause(player))
                 {
                     CannotPauseMessage(player, "timeout.not_allowed.resume");
                     return;

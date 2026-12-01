@@ -245,8 +245,7 @@ public class BreakWiringTests
     {
         string resume = Timeouts("public void RequestResume(");
 
-        Before(resume, "if (overrides)", "if (_breakHeld)");
-        Before(resume, "if (_breakHeld)", "if (!CanPause(player))");
+        Before(resume, "if (overrides)", "if (_breakHeld || !CanPause(player))");
         Assert.Contains("_breakHeld = false;", Timeouts("public void ClearPendingTeamResumes()"));
     }
 
