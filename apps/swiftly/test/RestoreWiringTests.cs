@@ -358,7 +358,7 @@ public class RestoreWiringTests
         string timedOut = Method(Backups(), "private void PassedVoteTimedOut(int passing)");
 
         Assert.Contains("_restore.VotePassed(pausedAlready, ActiveMapId())", waits);
-        Assert.Contains("TimerUtility.AddTimer(RoundRestoreState.PassedSeconds,", waits);
+        Assert.Contains("?.PhaseTimer(RoundRestoreState.PassedSeconds,", waits);
         Assert.Contains("_restore.PassedTimedOut(passing, ActiveMapId())", timedOut);
         Assert.Contains("_matchEvents.WithdrawRestoreRequests();", timedOut);
         Assert.Contains("GiveBackVotePause(_restore.TakePassedVote());", timedOut);

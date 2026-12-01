@@ -297,7 +297,9 @@ public class GameBackUpRounds
     {
         int passing = _restore.VotePassed(pausedAlready, ActiveMapId());
 
-        TimerUtility.AddTimer(RoundRestoreState.PassedSeconds, () => PassedVoteTimedOut(passing));
+        _matchService
+            .GetCurrentMatch()
+            ?.PhaseTimer(RoundRestoreState.PassedSeconds, () => PassedVoteTimedOut(passing));
     }
 
     private void PassedVoteTimedOut(int passing)
