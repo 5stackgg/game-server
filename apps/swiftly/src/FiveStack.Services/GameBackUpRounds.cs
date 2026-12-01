@@ -362,8 +362,7 @@ public class GameBackUpRounds
     public bool HoldsTheMatch()
     {
         return IsHoldingForRestore()
-            || IsPlayersVoteOpen()
-            || _matchService.GetCurrentMatch()?.GetPauseReason() == ePauseReason.Restore;
+            || IsPlayersVoteOpen();
     }
 
     private Guid? ActiveMapId()
@@ -896,7 +895,7 @@ public class GameBackUpRounds
         {
             _logger.LogWarning($"Restore round {round} ignored offline: {refusal.English}");
             TellBlocked(refusal);
-            return false;
+            return true;
         }
 
         RestoreRound(round);
