@@ -646,12 +646,12 @@ public class MatchManager
                     break;
                 }
 
-                if (kept == null || kept == ePauseReason.Break)
-                {
-                    kept = ePauseReason.Admin;
-                }
-
-                PauseMatch(_pauseReason ?? kept.Value, null, true);
+                PauseMatch(
+                    _pauseReason
+                        ?? (kept is null or ePauseReason.Break ? ePauseReason.Admin : kept.Value),
+                    null,
+                    true
+                );
                 break;
             case eMapStatus.Live:
                 if (
@@ -692,13 +692,17 @@ public class MatchManager
             PublishConnectedPlayers(status);
         }
 
-        _matchEvents.PublishMapStatus(status, winningLineupId, replay, _pauseReason);
+        // A break that could not be brought back is an admin pause here, and that
+        // guess must not be what the next reload comes back to.
+        ePauseReason? sent = _pauseReason == null ? null : kept ?? _pauseReason;
+
+        _matchEvents.PublishMapStatus(status, winningLineupId, replay, sent);
         eMapStatus previousStatus = _currentMapStatus;
         _currentMapStatus = status;
 
         if (_environmentService.IsOfflineMode() && currentMap != null)
         {
-            OfflineMatchState.Record(currentMap, status, winningLineupId, _pauseReason);
+            OfflineMatchState.Record(currentMap, status, winningLineupId, sent);
             _matchService.SaveOfflineProgress();
         }
 

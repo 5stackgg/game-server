@@ -246,9 +246,31 @@ public class BreakWiringTests
     public void The_Paused_Status_Says_Why()
     {
         Assert.Contains(
-            "_matchEvents.PublishMapStatus(status, winningLineupId, replay, _pauseReason);",
+            "_matchEvents.PublishMapStatus(status, winningLineupId, replay, sent);",
             Manager("public void UpdateMapStatus(")
         );
+        Assert.Contains(
+            "ePauseReason? sent = _pauseReason == null ? null : kept ?? _pauseReason;",
+            Manager("public void UpdateMapStatus(")
+        );
+    }
+
+    // Whatever else the pause was, a break that could be owed at that round follows it.
+    [Fact]
+    public void A_Break_Owed_When_A_Plugin_Reloads_Follows_The_Pause_It_Comes_Back_To()
+    {
+        string back = Timeouts("public bool ComeBackTo(");
+        string arm = Timeouts("private bool ArmBreak(");
+
+        Assert.Matches(
+            @"_breakHeld = kept == ePauseReason\.Hold;\s*return _matchService\.GetCurrentMatch\(\)\?\.IsFreezePeriod\(\) == true\s*&& ArmBreak\(true, kept: kept\);",
+            back
+        );
+        Assert.Matches(
+            @"if \(kept == ePauseReason\.Hold\)\s*\{\s*_breaksTaken\.Add\(key\);\s*return false;\s*\}\s*if \(\s*kept != null\s*\|\|",
+            arm
+        );
+        Before(arm, "BreakUtility.Owed(", "kept != null");
     }
 
     [Fact]
@@ -425,10 +447,10 @@ public class BreakWiringTests
         Before(
             status,
             "if (_pauseReason == null && _timeoutSystem.ComeBackTo(kept))",
-            "PauseMatch(_pauseReason ?? kept.Value, null, true);"
+            "?? (kept is null or ePauseReason.Break ? ePauseReason.Admin : kept.Value)"
         );
         Assert.Matches(
-            @"case null:\s*case ePauseReason\.Break:\s*return RearmBreak\(\);",
+            @"if \(kept == null \|\| kept == ePauseReason\.Break\)\s*\{\s*return RearmBreak\(\);\s*\}",
             Timeouts("public bool ComeBackTo(")
         );
         Assert.Contains("IsFreezePeriod()", rearm);

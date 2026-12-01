@@ -127,6 +127,7 @@ public class OfflineMatchStateTests : IDisposable
     [Theory]
     [InlineData(ePauseReason.Break)]
     [InlineData(ePauseReason.Admin)]
+    [InlineData(ePauseReason.Hold)]
     [InlineData(ePauseReason.Tech)]
     [InlineData(ePauseReason.Roster)]
     [InlineData(ePauseReason.Camera)]

@@ -98,12 +98,14 @@ public class ReloadPauseTests : IDisposable
         Assert.False(_server.Timeouts.ShouldRequireTeamResume());
     }
 
-    [Fact]
-    public void A_Hold_Comes_Back_As_A_Hold()
+    [Theory]
+    [InlineData(Halftime)]
+    [InlineData(5)]
+    public void A_Hold_Comes_Back_As_A_Hold(int roundsPlayed)
     {
-        Reload("Admin", Halftime);
+        Reload("Hold", roundsPlayed);
 
-        AssertPaused(ePauseReason.Admin);
+        AssertPaused(ePauseReason.Hold);
         Assert.True(_server.Timeouts.IsHeld());
         Assert.False(_server.Timeouts.IsBreak());
         Assert.DoesNotContain(
@@ -115,23 +117,28 @@ public class ReloadPauseTests : IDisposable
     [Fact]
     public void Players_Never_End_A_Hold_That_Came_Back()
     {
-        Reload("Admin", Halftime);
+        Reload("Hold", Halftime);
 
         Resume(FakeServer.Player1);
         Resume(FakeServer.Player3);
 
-        AssertPaused(ePauseReason.Admin);
+        AssertPaused(ePauseReason.Hold);
         Assert.True(_server.Timeouts.IsHeld());
         Assert.Contains("break.held", _server.Told(_server.Player(FakeServer.Player3)));
     }
 
-    [Fact]
-    public void Staff_End_A_Hold_That_Came_Back_And_No_Break_Follows()
+    // The hold is the break, so it is not owed another.
+    [Theory]
+    [InlineData(Admin)]
+    [InlineData(null)]
+    public void Staff_End_A_Hold_That_Came_Back_And_No_Break_Follows(string? staff)
     {
-        Reload("Admin", Halftime);
+        Reload("Hold", Halftime);
         _server.Staff(Admin, Team.Spectator);
 
-        Resume(Admin);
+        Resume(staff);
+        AssertPlaying();
+
         _server.Timeouts.StartBreak();
 
         AssertPlaying();
@@ -139,33 +146,38 @@ public class ReloadPauseTests : IDisposable
         Assert.False(_server.Timeouts.IsBreak());
     }
 
-    [Fact]
-    public void An_Admin_Pause_Outside_A_Break_Is_No_Hold()
+    // Players end an admin pause, so it never comes back as a hold only staff end.
+    [Theory]
+    [InlineData(5)]
+    [InlineData(Halftime)]
+    public void An_Admin_Pause_Comes_Back_As_One_Players_End(int roundsPlayed)
     {
-        Reload("Admin");
+        Reload("Admin", roundsPlayed);
 
         AssertPaused(ePauseReason.Admin);
         Assert.False(_server.Timeouts.IsHeld());
+        Assert.False(_server.Timeouts.IsBreak());
+        Assert.False(_server.Timeouts.ShouldRequireTeamResume());
 
         Resume(FakeServer.Player1);
 
-        AssertPlaying();
+        if (roundsPlayed == Halftime)
+        {
+            AssertBreak();
+        }
+        else
+        {
+            AssertPlaying();
+        }
     }
 
-    [Fact]
-    public void An_Admin_Pause_With_Breaks_Off_Is_No_Hold()
+    private void AssertBreak()
     {
-        Reload(
-            "Admin",
-            Halftime,
-            () => _server.Data.options.halftime_pausematch = false
-        );
-
-        AssertPaused(ePauseReason.Admin);
-        Assert.False(_server.Timeouts.IsHeld());
+        AssertPaused(ePauseReason.Break);
+        Assert.True(_server.Timeouts.IsBreak());
+        Assert.Equal(2, _server.Pending.Count);
     }
 
-    // In a break round's freeze time too, where a pause with no reason is the break.
     [Theory]
     [InlineData(5)]
     [InlineData(Halftime)]
@@ -183,7 +195,144 @@ public class ReloadPauseTests : IDisposable
 
         Resume(FakeServer.Player3);
 
+        if (roundsPlayed == Halftime)
+        {
+            AssertBreak();
+        }
+        else
+        {
+            AssertPlaying();
+        }
+    }
+
+    // With no reason to go by a reload here was the break, whatever it really was.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("Break")]
+    [InlineData("Admin")]
+    [InlineData("Tech")]
+    [InlineData("Roster")]
+    [InlineData("Camera")]
+    [InlineData("Restore")]
+    public void A_Reload_In_A_Break_Round_Never_Loses_The_Break(string? kept)
+    {
+        Reload(
+            kept,
+            Halftime,
+            () =>
+            {
+                CameraDown();
+                _server.Data.options.camera_required = kept == "Camera";
+                if (kept == "Roster")
+                {
+                    _server.Leave(FakeServer.Player4);
+                }
+            }
+        );
+
+        if (!_server.Timeouts.IsBreak())
+        {
+            AssertPaused(Enum.Parse<ePauseReason>(kept!));
+            Resume(null);
+        }
+
+        AssertBreak();
+
+        Resume(null);
+        _server.Timeouts.StartBreak();
+
+        Assert.False(_server.Timeouts.IsBreak());
         AssertPlaying();
+    }
+
+    [Theory]
+    [InlineData("Admin")]
+    [InlineData("Tech")]
+    [InlineData("Restore")]
+    public void With_Breaks_Off_No_Break_Follows(string kept)
+    {
+        Reload(kept, Halftime, () => _server.Data.options.halftime_pausematch = false);
+
+        AssertPaused(Enum.Parse<ePauseReason>(kept));
+
+        Resume(null);
+
+        AssertPlaying();
+    }
+
+    [Fact]
+    public void Before_Overtime_The_Break_Follows_Only_A_Tied_Score()
+    {
+        Reload("Tech", 24);
+        Resume(null);
+
+        AssertBreak();
+    }
+
+    // Called after halftime was over, in the same freeze time. What was taken went
+    // with the old plugin, so the break is given again, as it was with no reason.
+    [Fact]
+    public void A_Tech_Pause_Called_After_Halftime_Gives_A_Second_One()
+    {
+        _server = new FakeServer { RoundsPlayed = Halftime };
+        _server.Timeouts.StartBreak();
+        Resume(null);
+        _server.Timeouts.RequestPause(_server.Player(FakeServer.Player1));
+        _server.Tick();
+
+        ReloadFromWhatWasSent(Halftime);
+        AssertPaused(ePauseReason.Tech);
+
+        Resume(null);
+
+        AssertBreak();
+    }
+
+    // Read as no break at all, and an admin pause to the players. It is still the
+    // break to the next reload.
+    [Theory]
+    [InlineData("Break", ePauseReason.Admin)]
+    [InlineData("Hold", ePauseReason.Hold)]
+    [InlineData("Admin", ePauseReason.Admin)]
+    [InlineData("Tech", ePauseReason.Tech)]
+    [InlineData("Restore", ePauseReason.Restore)]
+    public void Rules_That_Cannot_Be_Read_Yet_Change_No_Kept_Reason(
+        string kept,
+        ePauseReason reason
+    )
+    {
+        Reload(
+            kept,
+            Halftime,
+            () =>
+            {
+                _server.Map.rounds = [];
+                _server.RulesReadable = false;
+            }
+        );
+
+        AssertPaused(reason);
+        Assert.Equal(kept == "Hold", _server.Timeouts.IsHeld());
+        Assert.Equal(new[] { $"Paused {kept}" }, Sent().ToArray());
+    }
+
+    [Fact]
+    public void Rules_That_Cannot_Be_Read_Yet_Change_No_Reason_Kept_Offline()
+    {
+        Reload(
+            "Break",
+            Halftime,
+            () =>
+            {
+                _server.Offline();
+                _server.Map.rounds = [];
+                _server.RulesReadable = false;
+            }
+        );
+
+        Assert.Equal("Paused", _server.Map.status);
+        Assert.Equal("Break", _server.Map.pause_reason);
     }
 
     [Fact]
@@ -231,12 +380,18 @@ public class ReloadPauseTests : IDisposable
     }
 
     [Fact]
-    public void A_Roster_Pause_In_A_Break_Round_Is_No_Break()
+    public void A_Roster_Pause_In_A_Break_Round_Comes_Before_The_Break()
     {
         Reload("Roster", Halftime, () => _server.Leave(FakeServer.Player4));
 
         AssertPaused(ePauseReason.Roster);
         Assert.False(_server.Timeouts.IsBreak());
+
+        _server.Join(FakeServer.Player4, Team.T);
+        _server.Surrender.ResumeIfRosterWhole();
+        _server.Tick();
+
+        AssertBreak();
     }
 
     private void CameraDown()
@@ -286,12 +441,16 @@ public class ReloadPauseTests : IDisposable
     }
 
     [Fact]
-    public void A_Camera_Pause_In_A_Break_Round_Is_No_Break()
+    public void A_Camera_Pause_In_A_Break_Round_Comes_Before_The_Break()
     {
         Reload("Camera", Halftime, CameraDown);
 
         AssertPaused(ePauseReason.Camera);
         Assert.False(_server.Timeouts.IsBreak());
+
+        Resume(null);
+
+        AssertBreak();
     }
 
     [Theory]
@@ -307,7 +466,14 @@ public class ReloadPauseTests : IDisposable
 
         Resume(FakeServer.Player1);
 
-        AssertPlaying();
+        if (roundsPlayed == Halftime)
+        {
+            AssertBreak();
+        }
+        else
+        {
+            AssertPlaying();
+        }
     }
 
     // An api that keeps no reasons, a pause that came with none, and a reason only
@@ -386,6 +552,7 @@ public class ReloadPauseTests : IDisposable
 
     [Theory]
     [InlineData("Break", Halftime)]
+    [InlineData("Hold", Halftime)]
     [InlineData("Admin", Halftime)]
     [InlineData("Admin", 5)]
     [InlineData("Tech", 5)]
@@ -448,7 +615,7 @@ public class ReloadPauseTests : IDisposable
 
         _server.Timeouts.RequestPause(null);
 
-        Assert.Equal(new[] { "Paused Break", "Paused Admin" }, Sent().ToArray());
+        Assert.Equal(new[] { "Paused Break", "Paused Hold" }, Sent().ToArray());
     }
 
     // Whatever was sent last, as the api would hand it back.
@@ -527,6 +694,6 @@ public class ReloadPauseTests : IDisposable
 
         _server.Timeouts.RequestPause(null);
 
-        Assert.Equal("Admin", _server.Map.pause_reason);
+        Assert.Equal("Hold", _server.Map.pause_reason);
     }
 }

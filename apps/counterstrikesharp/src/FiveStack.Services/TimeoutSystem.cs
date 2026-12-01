@@ -565,24 +565,25 @@ public class TimeoutSystem
         return _matchService.GetCurrentMatch()?.IsFreezePeriod() == true && ArmBreak(true);
     }
 
-    // Only why a map was paused is kept, so what that waits on is set up again.
-    // False leaves the pause itself to the caller.
+    // Only why a map was paused is kept, so what that waits on is set up again. A
+    // break that could still be owed here follows the pause. False leaves the pause
+    // itself to the caller.
     public bool ComeBackTo(ePauseReason? kept)
     {
-        switch (kept)
+        if (kept == null || kept == ePauseReason.Break)
         {
-            case null:
-            case ePauseReason.Break:
-                return RearmBreak();
-            case ePauseReason.Admin:
-                RearmHold();
-                return false;
-            case ePauseReason.Tech:
-                WaitForBothTeams();
-                return false;
-            default:
-                return false;
+            return RearmBreak();
         }
+
+        if (kept == ePauseReason.Tech || kept == ePauseReason.Hold)
+        {
+            WaitForBothTeams();
+        }
+
+        _breakHeld = kept == ePauseReason.Hold;
+
+        return _matchService.GetCurrentMatch()?.IsFreezePeriod() == true
+            && ArmBreak(true, kept: kept);
     }
 
     // The timers a pause ran on went with the plugin that started them.
@@ -595,15 +596,6 @@ public class TimeoutSystem
         else if (reason == ePauseReason.Camera)
         {
             _cameraSystem.PauseIfOwed();
-        }
-    }
-
-    // Staff hold a break, so an admin pause in a break round's freeze time is that hold.
-    private void RearmHold()
-    {
-        if (_matchService.GetCurrentMatch()?.IsFreezePeriod() == true)
-        {
-            ArmBreak(true, held: true);
         }
     }
 
@@ -653,7 +645,7 @@ public class TimeoutSystem
     private bool ArmBreak(
         bool reloaded,
         (Guid MapId, int Round)? owedAfterPause = null,
-        bool held = false
+        ePauseReason? kept = null
     )
     {
         MatchManager? match = _matchService.GetCurrentMatch();
@@ -700,10 +692,19 @@ public class TimeoutSystem
             return false;
         }
 
+        if (kept == ePauseReason.Hold)
+        {
+            _breaksTaken.Add(key);
+            return false;
+        }
+
         if (
-            owedAfterPause == null
-            && !reloaded
-            && (votedOn || BreakUtility.WaitsFor(match.GetPauseReason()))
+            kept != null
+            || (
+                owedAfterPause == null
+                && !reloaded
+                && (votedOn || BreakUtility.WaitsFor(match.GetPauseReason()))
+            )
         )
         {
             _breakAfterPause = key;
@@ -721,13 +722,6 @@ public class TimeoutSystem
         _teamsPendingResume.Add(CsTeam.CounterTerrorist);
         _teamsPendingResume.Add(CsTeam.Terrorist);
         _requiresTeamResumeForCurrentPause = true;
-
-        if (held)
-        {
-            _breakHeld = true;
-            return true;
-        }
-
         _breakPause = true;
 
         int overtime = breakNumber!.Value;
@@ -764,7 +758,7 @@ public class TimeoutSystem
     {
         _breakPause = false;
         _breakHeld = true;
-        match.HandPauseTo(ePauseReason.Admin);
+        match.HandPauseTo(ePauseReason.Hold);
     }
 
     // Every round from the restored one on is played again, and so is its break.

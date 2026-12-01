@@ -115,7 +115,7 @@ public class OfflineWiringTests
         string after = update[At(update, "_currentMapStatus = status;")..];
 
         Assert.Matches(
-            @"if \(_environmentService\.IsOfflineMode\(\) && currentMap != null\)\s*\{\s*OfflineMatchState\.Record\(currentMap, status, winningLineupId, _pauseReason\);\s*_matchService\.SaveOfflineProgress\(\);\s*\}",
+            @"if \(_environmentService\.IsOfflineMode\(\) && currentMap != null\)\s*\{\s*OfflineMatchState\.Record\(currentMap, status, winningLineupId, sent\);\s*_matchService\.SaveOfflineProgress\(\);\s*\}",
             after
         );
     }

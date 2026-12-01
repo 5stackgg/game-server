@@ -68,7 +68,7 @@ public class PauseReasonWiringTests
     public void A_Pause_Set_From_The_Status_Alone_Is_An_Admin_Pause()
     {
         Assert.Matches(
-            @"if \(kept == null \|\| kept == ePauseReason\.Break\)\s*\{\s*kept = ePauseReason\.Admin;\s*\}\s*PauseMatch\(_pauseReason \?\? kept\.Value, null, true\);",
+            @"PauseMatch\(\s*_pauseReason\s*\?\? \(kept is null or ePauseReason\.Break \? ePauseReason\.Admin : kept\.Value\),\s*null,\s*true\s*\);",
             Method(Code("FiveStack.Services", "MatchManager.cs"), "public void UpdateMapStatus(")
         );
     }

@@ -86,7 +86,6 @@ public class RestoreParityTests
     [InlineData("MatchManager.cs", "private void HoldPauseFor(ePauseReason reason)")]
     [InlineData("TimeoutSystem.cs", "public bool ComeBackTo(ePauseReason? kept)")]
     [InlineData("TimeoutSystem.cs", "public void CameBackTo(ePauseReason? reason)")]
-    [InlineData("TimeoutSystem.cs", "private void RearmHold()")]
     [InlineData("TimeoutSystem.cs", "public bool RearmBreak()")]
     public void BothPluginsPauseTheSame(string file, string signature)
     {
