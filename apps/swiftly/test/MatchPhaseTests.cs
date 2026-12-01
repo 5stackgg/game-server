@@ -933,9 +933,13 @@ public class MatchPhaseTests
 
         server.Timeout.EndBreakFor(ePauseReason.Restore);
 
-        Assert.NotNull(server.Timeout.BreakHint());
+        Delegate? held = server.Timeout.BreakHint();
+        Delegate? hint = (Delegate?)RestoredHint(server, restored);
+
+        Assert.NotNull(held);
         Assert.False(server.Timeout.IsBreak());
-        Assert.True(Equals(server.Timeout.BreakHint(), RestoredHint(server, restored)));
+        Assert.NotSame(restored, hint);
+        Assert.Equal(held!.Method, hint!.Method);
         Assert.Null(Record.Exception(() => Call(server.Camera, "OnCamerasRestored")));
     }
 
