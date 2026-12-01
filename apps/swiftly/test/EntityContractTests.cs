@@ -1,5 +1,7 @@
 using System.Text.Json;
 using FiveStack.Entities;
+using FiveStack.Enums;
+using FiveStack.Utilities;
 using Xunit;
 
 public class EntityContractTests
@@ -143,6 +145,21 @@ public class EntityContractTests
         // decide every player is uncompliant.
         Assert.True(placeholder.camera_ok);
         Assert.Null(placeholder.avatar_url);
+    }
+
+    // Absent from the payload of an api that keeps no reasons.
+    [Theory]
+    [InlineData("", false, null)]
+    [InlineData(", \"pause_reason\": null", true, null)]
+    [InlineData(", \"pause_reason\": \"Break\"", true, ePauseReason.Break)]
+    public void MatchMaps_PauseReason(string sent, bool keeps, ePauseReason? reason)
+    {
+        MatchMap map = JsonSerializer.Deserialize<MatchMap>(
+            $"{{ \"status\": \"Paused\"{sent} }}"
+        )!;
+
+        Assert.Equal(keeps, map.KeepsPauseReason());
+        Assert.Equal(reason, PauseReasonUtility.Kept(map.pause_reason));
     }
 
     [Fact]

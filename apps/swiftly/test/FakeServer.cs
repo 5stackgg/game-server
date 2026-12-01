@@ -60,6 +60,8 @@ public sealed class FakeServer : IDisposable
     public readonly TimeoutSystem Timeouts;
     public readonly GameBackUpRounds Backups;
     public readonly EnvironmentService Environment;
+    public readonly SurrenderSystem Surrender;
+    public readonly CameraSystem Cameras;
 
     private readonly CCSGameRules _rules = Fake.Of<CCSGameRules>();
     private readonly string _gameDirectory = Directory
@@ -111,7 +113,7 @@ public sealed class FakeServer : IDisposable
         IServiceProvider services = new Votes(() =>
             new VoteSystem(NullLogger<VoteSystem>.Instance, matchService, gameServer, captains)
         );
-        CameraSystem cameras = new CameraSystem(
+        Cameras = new CameraSystem(
             NullLogger<CameraSystem>.Instance,
             gameServer,
             matchService,
@@ -138,7 +140,7 @@ public sealed class FakeServer : IDisposable
             services,
             coaches,
             captains,
-            cameras
+            Cameras
         );
         ReadySystem ready = new ReadySystem(
             NullLogger<ReadySystem>.Instance,
@@ -148,7 +150,7 @@ public sealed class FakeServer : IDisposable
             null!,
             null!
         );
-        SurrenderSystem surrender = new SurrenderSystem(
+        Surrender = new SurrenderSystem(
             NullLogger<ReadySystem>.Instance,
             events,
             matchService,
@@ -183,7 +185,7 @@ public sealed class FakeServer : IDisposable
             captains,
             Environment,
             Timeouts,
-            surrender,
+            Surrender,
             matchService,
             null!,
             null!,

@@ -67,9 +67,48 @@ public class PauseReasonWiringTests
     [Fact]
     public void A_Pause_Set_From_The_Status_Alone_Is_An_Admin_Pause()
     {
-        Assert.Contains(
-            "PauseMatch(_pauseReason ?? ePauseReason.Admin, null, true);",
+        Assert.Matches(
+            @"if \(kept == null \|\| kept == ePauseReason\.Break\)\s*\{\s*kept = ePauseReason\.Admin;\s*\}\s*PauseMatch\(_pauseReason \?\? kept\.Value, null, true\);",
             Method(Code("FiveStack.Services", "MatchManager.cs"), "public void UpdateMapStatus(")
+        );
+    }
+
+    // A plugin that knows the map has its own reason, and what the api keeps can
+    // be behind it.
+    [Fact]
+    public void Only_A_Plugin_That_Just_Loaded_Asks_Why_The_Map_Was_Paused()
+    {
+        string update = Method(Code("FiveStack.Services", "MatchManager.cs"), "public void UpdateMapStatus(");
+
+        Assert.Matches(
+            @"ePauseReason\? kept =\s*_currentMapStatus == eMapStatus\.Unknown\s*\? PauseReasonUtility\.Kept\(currentMap\?\.pause_reason\)\s*: null;",
+            update
+        );
+        Before(update, "_currentMapStatus = status;", "_timeoutSystem.CameBackTo(_pauseReason);");
+        Assert.Contains("if (previousStatus == eMapStatus.Unknown && IsPaused())", update);
+    }
+
+    [Fact]
+    public void A_Pause_That_Changes_Hands_Is_Kept()
+    {
+        string manager = Code("FiveStack.Services", "MatchManager.cs");
+
+        Assert.Matches(
+            @"HoldPauseFor\(reason\);\s*if \(_pauseReason != held\)\s*\{\s*PauseTakenOver\(\);\s*\}",
+            Method(manager, "public void PauseMatch(")
+        );
+        Assert.Matches(
+            @"if \(_environmentService\.IsOfflineMode\(\) \|\| GetCurrentMap\(\)\?\.KeepsPauseReason\(\) == true\)\s*\{\s*RepublishPause\(takenOver: true\);",
+            Method(manager, "public void PauseTakenOver()")
+        );
+        Assert.Contains(
+            "OfflineMatchState.Record(currentMap, eMapStatus.Paused, null, _pauseReason);",
+            Method(manager, "public void RepublishPause(")
+        );
+        Before(
+            Method(Code("FiveStack.Services", "TimeoutSystem.cs"), "private bool ArmBreak("),
+            "match.HandPauseTo(ePauseReason.Break);",
+            "match.PauseTakenOver();"
         );
     }
 

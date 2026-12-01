@@ -1052,6 +1052,30 @@ public class MatchPhaseTests
     }
 
     [Fact]
+    public void A_Tech_Pause_That_Comes_Back_Waits_On_Both_Teams()
+    {
+        Server server = On(eMapStatus.Unknown);
+
+        Assert.False(server.Timeout.ComeBackTo(ePauseReason.Tech));
+        Assert.True(server.Timeout.ShouldRequireTeamResume());
+    }
+
+    [Theory]
+    [InlineData("Roster")]
+    [InlineData("Camera")]
+    [InlineData("Restore")]
+    public void Any_Other_Pause_That_Comes_Back_Waits_On_No_Team(string reason)
+    {
+        Server server = On(eMapStatus.Unknown);
+
+        Assert.False(
+            server.Timeout.ComeBackTo(Enum.Parse<ePauseReason>(reason))
+        );
+        Assert.False(server.Timeout.ShouldRequireTeamResume());
+        Assert.False(server.Timeout.IsBreak());
+    }
+
+    [Fact]
     public void Ending_A_Break_Leaves_Any_Other_Pause_Alone()
     {
         Server server = PausedFor("Tech");

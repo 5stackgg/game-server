@@ -132,7 +132,8 @@ public class MatchEvents
         eMapStatus status,
         Guid? winningLineupId,
         bool replay = false,
-        ePauseReason? pauseReason = null
+        ePauseReason? pauseReason = null,
+        bool takenOver = false
     )
     {
         // Always log the state change, even offline (where we don't send it).
@@ -156,7 +157,8 @@ public class MatchEvents
                 _mapStatusClock.Next(DateTime.UtcNow),
                 _matchService.GetCurrentMatch()?.GetActiveMapId(),
                 replay,
-                pauseReason
+                pauseReason,
+                takenOver
             )
         );
     }

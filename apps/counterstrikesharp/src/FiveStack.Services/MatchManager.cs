@@ -335,7 +335,13 @@ public class MatchManager
 
         if (IsPaused())
         {
+            ePauseReason? held = _pauseReason;
             HoldPauseFor(reason);
+
+            if (_pauseReason != held)
+            {
+                PauseTakenOver();
+            }
 
             if (_pauseReason == ePauseReason.Roster)
             {
@@ -415,11 +421,31 @@ public class MatchManager
     }
 
     // The api learns why a map paused only from its status, so a new reason is sent again.
-    public void RepublishPause()
+    public void RepublishPause(bool takenOver = false)
     {
-        if (IsPaused())
+        if (!IsPaused())
         {
-            _matchEvents.PublishMapStatus(eMapStatus.Paused, null, false, _pauseReason);
+            return;
+        }
+
+        _matchEvents.PublishMapStatus(eMapStatus.Paused, null, false, _pauseReason, takenOver);
+
+        MatchMap? currentMap = GetCurrentMap();
+
+        if (_environmentService.IsOfflineMode() && currentMap != null)
+        {
+            OfflineMatchState.Record(currentMap, eMapStatus.Paused, null, _pauseReason);
+            _matchService.SaveOfflineProgress();
+        }
+    }
+
+    // A reload comes back to the reason kept last. An api that keeps none would
+    // only alert again.
+    public void PauseTakenOver()
+    {
+        if (_environmentService.IsOfflineMode() || GetCurrentMap()?.KeepsPauseReason() == true)
+        {
+            RepublishPause(takenOver: true);
         }
     }
 
@@ -563,6 +589,12 @@ public class MatchManager
 
         var currentMap = GetCurrentMap();
 
+        // Only a plugin that knows nothing of the pause, or it would undo a newer one.
+        ePauseReason? kept =
+            _currentMapStatus == eMapStatus.Unknown
+                ? PauseReasonUtility.Kept(currentMap?.pause_reason)
+                : null;
+
         switch (status)
         {
             case eMapStatus.Scheduled:
@@ -609,12 +641,17 @@ public class MatchManager
                     _gameServer.SendCommands(["mp_warmup_end"]);
                 }
 
-                if (_pauseReason == null && _timeoutSystem.RearmBreak())
+                if (_pauseReason == null && _timeoutSystem.ComeBackTo(kept))
                 {
                     break;
                 }
 
-                PauseMatch(_pauseReason ?? ePauseReason.Admin, null, true);
+                if (kept == null || kept == ePauseReason.Break)
+                {
+                    kept = ePauseReason.Admin;
+                }
+
+                PauseMatch(_pauseReason ?? kept.Value, null, true);
                 break;
             case eMapStatus.Live:
                 if (
@@ -661,11 +698,16 @@ public class MatchManager
 
         if (_environmentService.IsOfflineMode() && currentMap != null)
         {
-            OfflineMatchState.Record(currentMap, status, winningLineupId);
+            OfflineMatchState.Record(currentMap, status, winningLineupId, _pauseReason);
             _matchService.SaveOfflineProgress();
         }
 
         _surrenderSystem.MapStatusChanged(previousStatus, status, currentMap?.order ?? 0);
+
+        if (previousStatus == eMapStatus.Unknown && IsPaused())
+        {
+            _timeoutSystem.CameBackTo(_pauseReason);
+        }
     }
 
     public void AnnounceOfflineMatchOver()

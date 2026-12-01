@@ -75,6 +75,47 @@ public class MatchEventPayloadsTests
         );
     }
 
+    // An api that predates the mark would alert on it, so it is only sent to one
+    // that keeps reasons.
+    [Fact]
+    public void APauseThatTookOverAnotherSaysSo()
+    {
+        Assert.True(
+            Sent(
+                    MatchEventPayloads.MapStatus(
+                        eMapStatus.Paused,
+                        null,
+                        At,
+                        Map,
+                        pauseReason: ePauseReason.Tech,
+                        takenOver: true
+                    )
+                )
+                .GetProperty("pause_taken_over")
+                .GetBoolean()
+        );
+    }
+
+    [Theory]
+    [InlineData(eMapStatus.Paused, false)]
+    [InlineData(eMapStatus.Live, true)]
+    public void NothingElseTookAPauseOver(eMapStatus status, bool takenOver)
+    {
+        Assert.DoesNotContain(
+            "pause_taken_over",
+            MatchEventPayloads
+                .MapStatus(
+                    status,
+                    null,
+                    At,
+                    Map,
+                    pauseReason: ePauseReason.Tech,
+                    takenOver: takenOver
+                )
+                .Keys
+        );
+    }
+
     [Fact]
     public void AStatusWithNoActiveMapNamesNone()
     {

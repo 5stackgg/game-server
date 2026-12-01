@@ -124,6 +124,63 @@ public class OfflineMatchStateTests : IDisposable
         Assert.Equal(Lineup2, map.winning_lineup_id);
     }
 
+    [Theory]
+    [InlineData(ePauseReason.Break)]
+    [InlineData(ePauseReason.Admin)]
+    [InlineData(ePauseReason.Tech)]
+    [InlineData(ePauseReason.Roster)]
+    [InlineData(ePauseReason.Camera)]
+    [InlineData(ePauseReason.Restore)]
+    public void ARestartComesBackToWhyTheMapWasPaused(ePauseReason reason)
+    {
+        MatchData played = BestOf(1);
+        OfflineMatchState.Record(MapOf(played, Map1), eMapStatus.Paused, null, reason);
+
+        MatchData loaded = BestOf(1);
+
+        Assert.True(OfflineMatchState.Restore(loaded, OfflineMatchState.Capture(played)));
+        Assert.Equal("Paused", MapOf(loaded, Map1).status);
+        Assert.Equal(reason, PauseReasonUtility.Kept(MapOf(loaded, Map1).pause_reason));
+    }
+
+    [Theory]
+    [InlineData(eMapStatus.Live)]
+    [InlineData(eMapStatus.Overtime)]
+    [InlineData(eMapStatus.WaitingForTV)]
+    public void AMapThatPlaysOnForgetsWhyItWasPaused(eMapStatus status)
+    {
+        MatchMap map = MapOf(BestOf(1), Map1);
+        OfflineMatchState.Record(map, eMapStatus.Paused, null, ePauseReason.Tech);
+
+        OfflineMatchState.Record(map, status, null, ePauseReason.Tech);
+
+        Assert.Null(map.pause_reason);
+    }
+
+    [Fact]
+    public void AProgressFileFromBeforeReasonsWereKeptHasNone()
+    {
+        MatchData match = BestOf(1);
+        OfflineMatchProgress progress = OfflineMatchState.Capture(match);
+        progress.maps[0].status = "Paused";
+        progress.maps[0].pause_reason = null;
+
+        Assert.True(OfflineMatchState.Restore(match, progress));
+        Assert.Null(PauseReasonUtility.Kept(MapOf(match, Map1).pause_reason));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("Halftime")]
+    [InlineData("break")]
+    [InlineData("4")]
+    [InlineData("99")]
+    public void AReasonThisPluginDoesNotKnowIsNone(string? reason)
+    {
+        Assert.Null(PauseReasonUtility.Kept(reason));
+    }
+
     [Fact]
     public void ALevelScoreWinsNobodyTheMap()
     {

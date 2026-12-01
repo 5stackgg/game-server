@@ -236,7 +236,7 @@ public class BreakWiringTests
     {
         Before(Timeouts("private bool HandBreakToRoster("), "HoldForRoster(players)", "match.RepublishPause();");
         Assert.Contains(
-            "_matchEvents.PublishMapStatus(eMapStatus.Paused, null, false, _pauseReason);",
+            "_matchEvents.PublishMapStatus(eMapStatus.Paused, null, false, _pauseReason, takenOver);",
             Manager("public void RepublishPause(")
         );
     }
@@ -411,7 +411,15 @@ public class BreakWiringTests
         string status = Manager("public void UpdateMapStatus(");
         string rearm = Timeouts("public bool RearmBreak()");
 
-        Before(status, "_timeoutSystem.RearmBreak()", "PauseMatch(_pauseReason ?? ePauseReason.Admin, null, true);");
+        Before(
+            status,
+            "if (_pauseReason == null && _timeoutSystem.ComeBackTo(kept))",
+            "PauseMatch(_pauseReason ?? kept.Value, null, true);"
+        );
+        Assert.Matches(
+            @"case null:\s*case ePauseReason\.Break:\s*return RearmBreak\(\);",
+            Timeouts("public bool ComeBackTo(")
+        );
         Assert.Contains("IsFreezePeriod()", rearm);
         Assert.Contains("skipUpdate: reloaded", Timeouts("private bool ArmBreak("));
     }
