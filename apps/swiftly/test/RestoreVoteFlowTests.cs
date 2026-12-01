@@ -245,9 +245,9 @@ public class RestoreVoteFlowTests : IDisposable
         Assert.True(_server.Timeouts.ShouldRequireTeamResume());
     }
 
-    // Held by the engine alone, as after a restore the api never answered.
+    // Held from the console, which the map's status never hears of.
     [Fact]
-    public void A_Round_The_Engine_Already_Held_Stays_Held()
+    public void A_Round_Paused_From_The_Console_Stays_Paused()
     {
         _server.EnginePaused = true;
         OpenVote();
@@ -365,7 +365,7 @@ public class RestoreVoteFlowTests : IDisposable
     }
 
     [Fact]
-    public void The_Console_And_The_Web_Resume_Over_A_Vote()
+    public void The_Console_Resumes_Over_A_Vote()
     {
         OpenVote();
 
@@ -401,6 +401,7 @@ public class RestoreVoteFlowTests : IDisposable
         Assert.Null(_server.Timeouts.resumeVote);
     }
 
+    // From the web too, which only offers a resume of a map that reads Paused.
     [Theory]
     [InlineData(ePauseReason.Tech)]
     [InlineData(ePauseReason.Restore)]
@@ -479,7 +480,84 @@ public class RestoreVoteFlowTests : IDisposable
         Assert.True(_server.Restore.PlayersVoting);
         Assert.True(_server.EnginePaused);
         Assert.Null(_server.Timeouts.resumeVote);
-        Assert.Contains(" backup.vote.open", _server.Told(player));
+        Assert.Contains("backup.vote.open", _server.Told(player));
+        AssertNobodyElseWasTold("backup.vote.open", steamId);
+    }
+
+    private void AssertNobodyElseWasTold(string line, string steamId)
+    {
+        foreach (
+            string other in new[]
+            {
+                FakeServer.Player1,
+                FakeServer.Player2,
+                FakeServer.Player3,
+                FakeServer.Player4,
+            }.Where(other => other != steamId)
+        )
+        {
+            Assert.DoesNotContain(
+                _server.Told(_server.Player(other)),
+                told => told.Contains(line)
+            );
+        }
+    }
+
+    // A spectator's .resume put the line on every player's screen.
+    [Fact]
+    public void A_Spectator_Puts_No_Line_On_The_Players_Screens()
+    {
+        IPlayer spectator = _server.Join(Spectator, Team.Spectator);
+        OpenVote();
+
+        Resume(spectator);
+
+        Assert.Contains("backup.vote.open", _server.Told(spectator));
+        AssertNobodyElseWasTold("backup.vote.open", Spectator);
+
+        _server.Elapse(VoteSeconds);
+        _server.Restore.StartLoad();
+        Resume(spectator);
+
+        Assert.Contains("backup.loading", _server.Told(spectator));
+        AssertNobodyElseWasTold("backup.loading", Spectator);
+
+        _server.Restore.End();
+        _server.Restore.Hold(4, _server.Map.id);
+        Resume(spectator);
+
+        Assert.Contains("backup.waiting_for_vote", _server.Told(spectator));
+        AssertNobodyElseWasTold("backup.waiting_for_vote", Spectator);
+    }
+
+    // Who may ask comes first.
+    [Fact]
+    public void A_Player_Who_May_Not_Resume_Is_Told_That_And_Not_Of_The_Vote()
+    {
+        IPlayer player = _server.Player(FakeServer.Player3);
+        _server.Data.options.tech_timeout_setting = "Coach";
+        _server.PausedFor(ePauseReason.Tech);
+        _server.TeamsOweAResume();
+        OpenVote();
+
+        Resume(player);
+
+        List<string> told = _server.Told(player);
+        Assert.Contains("timeout.not_allowed.resume.coach", told);
+        Assert.DoesNotContain("backup.vote.open", told);
+        Assert.Equal(2, _server.Pending.Count);
+    }
+
+    // Nobody typed it, so there is nobody to tell alone.
+    [Fact]
+    public void A_Resume_From_The_Console_Or_The_Web_Is_Refused_To_Everyone()
+    {
+        OpenRecoveryVote();
+
+        Resume(null);
+
+        Assert.Contains(" backup.vote.open", _server.Told(_server.Player(FakeServer.Player1)));
+        Assert.Contains(" backup.vote.open", _server.Told(_server.Player(FakeServer.Player3)));
     }
 
     [Fact]
@@ -518,15 +596,11 @@ public class RestoreVoteFlowTests : IDisposable
 
         Resume(player);
 
-        AssertLoading(player);
+        Assert.True(_server.Restore.LoadingBackup);
+        Assert.Contains("backup.loading", _server.Told(player));
 
         Resume(null);
 
-        AssertLoading(player);
-    }
-
-    private void AssertLoading(IPlayer player)
-    {
         Assert.True(_server.Restore.LoadingBackup);
         Assert.Contains(" backup.loading", _server.Told(player));
     }
@@ -576,7 +650,363 @@ public class RestoreVoteFlowTests : IDisposable
 
         Assert.True(_server.Restore.Voting);
         Assert.NotNull(_server.Backups.restoreRoundVote);
-        Assert.Contains(" backup.vote.open", _server.Told(staff));
+        Assert.Contains("backup.vote.open", _server.Told(staff));
+    }
+
+    private const float PassedSeconds = 60;
+
+    private void PassVote()
+    {
+        Answer(FakeServer.Player3, true);
+
+        Assert.Null(_server.Backups.restoreRoundVote);
+        Assert.False(_server.Restore.Voting, "the vote did not pass");
+    }
+
+    // The api refused it, or could not reach the server: neither says anything.
+    [Fact]
+    public void A_Passed_Vote_Whose_Restore_Never_Comes_Plays_On()
+    {
+        OpenVote();
+        PassVote();
+        _server.Unacknowledged("restoreRound");
+        _server.Unacknowledged("mapStatus");
+
+        Assert.True(_server.EnginePaused);
+
+        _server.Elapse(PassedSeconds);
+
+        AssertPlaysOn();
+        Assert.False(_server.Events.IsPending("restoreRound"), "it can still be restored mid-round");
+        Assert.True(_server.Events.IsPending("mapStatus"));
+    }
+
+    [Theory]
+    [InlineData(ePauseReason.Tech)]
+    [InlineData(ePauseReason.Restore)]
+    [InlineData(ePauseReason.Admin)]
+    public void A_Passed_Vote_Whose_Restore_Never_Comes_Leaves_A_Pause_That_Was_There(
+        ePauseReason reason
+    )
+    {
+        _server.PausedFor(reason);
+        OpenVote();
+        PassVote();
+
+        _server.Elapse(PassedSeconds);
+
+        AssertStillPaused(reason);
+    }
+
+    // A vote read the last one's pause as the match's own, and kept it for good.
+    [Fact]
+    public void A_Second_Vote_Over_A_Passed_Ones_Pause_Gives_It_Back()
+    {
+        OpenVote();
+        PassVote();
+        OpenVote();
+
+        _server.Elapse(VoteSeconds);
+
+        AssertPlaysOn();
+    }
+
+    [Fact]
+    public void A_Second_Vote_Outlasts_The_First_Ones_Wait()
+    {
+        OpenVote();
+        PassVote();
+        OpenVote();
+
+        _server.Elapse(PassedSeconds);
+
+        Assert.True(_server.Restore.PlayersVoting);
+        Assert.True(_server.EnginePaused);
+    }
+
+    // Each passes: the first one's timer is not the second's.
+    [Fact]
+    public void A_Second_Passed_Vote_Waits_Its_Own_Time()
+    {
+        OpenVote();
+        PassVote();
+        OpenVote();
+        PassVote();
+        _server.ElapseFirst(PassedSeconds);
+
+        Assert.True(_server.EnginePaused);
+        Assert.Equal(false, _server.Restore.PassedVote);
+
+        _server.ElapseFirst(PassedSeconds);
+
+        AssertPlaysOn();
+    }
+
+    [Fact]
+    public void A_Player_Gone_When_The_Restore_Comes_Is_Waited_On()
+    {
+        OpenVote();
+        PassVote();
+        _server.Match.PauseMatch(ePauseReason.Roster);
+        _server.Leave(FakeServer.Player4);
+
+        _server.Backups.RestoreRound(3);
+        _server.Tick();
+
+        AssertStillPaused(ePauseReason.Roster);
+        Assert.Null(_server.Restore.PassedVote);
+    }
+
+    // Mid-round a player who leaves pauses nothing, so nothing else would end it.
+    [Fact]
+    public void A_Restore_Refused_For_A_Player_Gone_Gives_The_Pause_Back()
+    {
+        OpenVote();
+        PassVote();
+        _server.Leave(FakeServer.Player4);
+
+        _server.Backups.RestoreRound(3);
+        _server.Tick();
+
+        AssertPlaysOn();
+    }
+
+    [Fact]
+    public void A_Restore_Refused_For_Its_Backup_Gives_The_Pause_Back()
+    {
+        OpenVote();
+        PassVote();
+        _server.Map.rounds = [];
+
+        _server.Backups.RestoreRound(3);
+        _server.Tick();
+
+        AssertPlaysOn();
+    }
+
+    private void Loaded(int round)
+    {
+        _server.Backups.RestoreRound(round);
+
+        Assert.True(
+            SpinWait.SpinUntil(
+                () =>
+                {
+                    _server.Tick();
+                    return _server.Commands.Any(command =>
+                        command.StartsWith("mp_backup_restore_load_file")
+                    );
+                },
+                TimeSpan.FromSeconds(10)
+            ),
+            "the round never loaded"
+        );
+    }
+
+    [Fact]
+    public void A_Backup_That_Cannot_Be_Written_Gives_The_Pause_Back()
+    {
+        OpenVote();
+        PassVote();
+        Directory.Delete(Path.Join(_server.GameDirectory, "csgo"), true);
+
+        _server.Backups.RestoreRound(3);
+
+        Assert.True(
+            SpinWait.SpinUntil(
+                () =>
+                {
+                    _server.Tick();
+                    return !_server.Restore.LoadingBackup;
+                },
+                TimeSpan.FromSeconds(10)
+            )
+        );
+        AssertPlaysOn();
+    }
+
+    [Fact]
+    public void A_Restore_That_Came_Is_Never_Given_Back()
+    {
+        OpenVote();
+        PassVote();
+        Loaded(3);
+
+        _server.Elapse(PassedSeconds);
+
+        Assert.True(_server.EnginePaused);
+        Assert.Equal(ePauseReason.Restore, _server.Match.GetPauseReason());
+
+        _server.Elapse(5);
+
+        AssertStillPaused(ePauseReason.Restore);
+    }
+
+    [Fact]
+    public void A_Restore_Still_Being_Loaded_Is_Never_Given_Back()
+    {
+        OpenVote();
+        PassVote();
+        _server.Restore.StartLoad();
+
+        _server.Elapse(PassedSeconds);
+
+        Assert.True(_server.EnginePaused);
+        Assert.True(_server.Restore.LoadingBackup);
+    }
+
+    [Fact]
+    public void A_Restore_That_Comes_After_The_Wait_Still_Loads()
+    {
+        OpenVote();
+        PassVote();
+        _server.Elapse(PassedSeconds);
+
+        Loaded(3);
+        _server.Elapse(5);
+
+        AssertStillPaused(ePauseReason.Restore);
+    }
+
+    [Theory]
+    [InlineData(eMapStatus.Finished)]
+    [InlineData(eMapStatus.WaitingForTV)]
+    [InlineData(eMapStatus.Warmup)]
+    public void A_Map_That_Moved_On_Is_Left_Alone(eMapStatus status)
+    {
+        OpenVote();
+        PassVote();
+        FakeServer.Set(_server.Match, "_currentMapStatus", status);
+
+        _server.Elapse(PassedSeconds);
+
+        Assert.DoesNotContain("mp_unpause_match", _server.Commands);
+    }
+
+    [Fact]
+    public void Another_Map_Is_Left_Alone()
+    {
+        OpenVote();
+        PassVote();
+        FakeServer.Set(_server.Match, "_activeMapId", (Guid?)Guid.NewGuid());
+
+        _server.Elapse(PassedSeconds);
+
+        Assert.DoesNotContain("mp_unpause_match", _server.Commands);
+    }
+
+    // Resumed by hand and paused again: that pause is not the vote's.
+    [Fact]
+    public void A_Pause_Since_A_Resume_By_Hand_Is_Left_Alone()
+    {
+        OpenVote();
+        PassVote();
+
+        Resume(_server.Player(FakeServer.Player1));
+        AssertPlaysOn();
+
+        _server.EnginePaused = true;
+        _server.Elapse(PassedSeconds);
+
+        Assert.True(_server.EnginePaused);
+    }
+
+    [Fact]
+    public void A_Break_Owed_To_A_Passed_Vote_Starts_When_Its_Restore_Never_Comes()
+    {
+        OpenVote();
+        _server.RoundsPlayed = 12;
+        _server.Timeouts.StartBreak();
+        PassVote();
+
+        Assert.False(_server.Timeouts.IsBreak());
+
+        _server.Elapse(PassedSeconds);
+
+        Assert.True(_server.Timeouts.IsBreak());
+        AssertStillPaused(ePauseReason.Break);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(FakeServer.Player1)]
+    public void A_Break_Owed_To_A_Passed_Vote_Starts_When_It_Is_Resumed(string? steamId)
+    {
+        OpenVote();
+        _server.RoundsPlayed = 12;
+        _server.Timeouts.StartBreak();
+        PassVote();
+
+        Resume(steamId == null ? null : _server.Player(steamId));
+
+        Assert.True(_server.Timeouts.IsBreak());
+        AssertStillPaused(ePauseReason.Break);
+    }
+
+    // The vote was over by the time the round started, so the break armed itself.
+    [Fact]
+    public void A_Break_That_Started_After_The_Vote_Is_Left_Alone()
+    {
+        OpenVote();
+        PassVote();
+        _server.RoundsPlayed = 12;
+        _server.Timeouts.StartBreak();
+        _server.Tick();
+
+        _server.Elapse(PassedSeconds);
+
+        Assert.True(_server.Timeouts.IsBreak());
+        AssertStillPaused(ePauseReason.Break);
+    }
+
+    // Round 13 starts with the vote still open and a player gone.
+    [Fact]
+    public void A_Player_Missing_At_A_Break_A_Vote_Holds_Off_Is_Charged_Once_It_Is_Over()
+    {
+        OpenVote();
+        _server.RoundsPlayed = 12;
+        _server.Leave(FakeServer.Player4);
+        _server.Timeouts.StartBreak();
+
+        Assert.True(_server.Timeouts.HoldForRoster(_server.Connected));
+        _server.Match.PauseMatch(ePauseReason.Roster);
+        Assert.Equal(0, _server.TimeoutsUsed(_server.Data.lineup_2_id));
+
+        _server.Elapse(VoteSeconds);
+
+        Assert.True(_server.Timeouts.IsBreak());
+        Assert.Equal(0, _server.TimeoutsUsed(_server.Data.lineup_2_id));
+
+        _server.Timeouts.AnswerReady(_server.Player(FakeServer.Player1));
+        _server.Timeouts.AnswerReady(_server.Player(FakeServer.Player3));
+        _server.Tick();
+
+        AssertStillPaused(ePauseReason.Roster);
+        Assert.Equal(1, _server.TimeoutsUsed(_server.Data.lineup_2_id));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Restart_Map_Takes_A_Votes_Pause_Off(bool passed)
+    {
+        OpenVote();
+
+        if (passed)
+        {
+            PassVote();
+        }
+
+        Assert.True(_server.Backups.HoldsTheMatch());
+
+        _server.Backups.AbandonRestore();
+        _server.Match.ResumeMatch(null, true);
+        _server.Tick();
+
+        Assert.False(_server.Backups.HoldsTheMatch());
+        Assert.False(_server.EnginePaused);
+
+        _server.Elapse(PassedSeconds);
     }
 
     [Fact]
@@ -710,20 +1140,39 @@ public class RestoreVoteFlowTests : IDisposable
         TakeBreak(12);
         _server.RoundsPlayed = 20;
 
-        _server.Backups.RestoreRound(4);
-
-        SpinWait.SpinUntil(
-            () =>
-            {
-                _server.Tick();
-                return _server.Commands.Any(command =>
-                    command.StartsWith("mp_backup_restore_load_file")
-                );
-            },
-            TimeSpan.FromSeconds(10)
-        );
+        Loaded(4);
 
         Assert.Empty(_server.BreaksTaken);
         Assert.Equal(ePauseReason.Restore, _server.Match.GetPauseReason());
+    }
+
+    // .reset 13, from later in the half. The key is freed, but CS2 starts the round
+    // while the backup still loads, and that start is skipped: the match goes on
+    // from round 13 with no second halftime, as it did before.
+    [Fact]
+    public void A_Restore_To_The_Round_After_The_Break_Frees_It_And_Starts_No_Second_One()
+    {
+        TakeBreak(12);
+        _server.RoundsPlayed = 15;
+
+        Loaded(12);
+
+        Assert.Empty(_server.BreaksTaken);
+
+        _server.RoundsPlayed = 12;
+
+        Assert.True(_server.Backups.HoldsRoundResults(), "the round start is not skipped");
+
+        _server.Timeouts.StartBreak();
+        _server.Elapse(5);
+
+        Assert.False(_server.Timeouts.IsBreak());
+        AssertStillPaused(ePauseReason.Restore);
+
+        Resume(null);
+
+        AssertPlaysOn();
+        Assert.False(_server.Timeouts.IsBreak());
+        Assert.Empty(_server.BreaksTaken);
     }
 }

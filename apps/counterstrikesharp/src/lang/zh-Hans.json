@@ -92,7 +92,7 @@
   "backup.restart_map_needed": " 没有可恢复的回合，需要管理员使用“重新开始地图”。",
   "backup.backup_gone": " 无法恢复到第 {0} 回合开始，它的备份已丢失。",
   "backup.still_restoring": " 仍在恢复到第 {0} 回合开始，比赛暂时无法继续。",
-  "backup.vote.not_allowed": " {0}只有本场比赛的选手和教练可以发起恢复投票。",
+  "backup.vote.not_allowed": " {0}只有 T 方或 CT 方的选手，或本场比赛允许的教练，才能发起恢复投票。",
   "backup.vote.open": " 恢复投票正在进行，结束前比赛无法继续。",
   "backup.loading": " 正在恢复回合，比赛暂时无法继续。",
   "backup.blocked": " 回合恢复被阻止：{0}。",

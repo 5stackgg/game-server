@@ -340,16 +340,23 @@ public class GameBackUpRounds
 
     private void ReturnOwedToHold()
     {
+        bool? passed = _restore.TakePassedVote();
+
         if (_restore.FailedLoad() is int round)
         {
             ReturnToHold(round);
+            return;
         }
+
+        GiveBackVotePause(passed);
     }
 
     // A hold turns backups off itself and offers its vote straight away, so
     // nothing here may read the hold after that.
     private void FailLoad()
     {
+        bool? passed = _restore.TakePassedVote();
+
         if (_restore.FailedLoad() is int round)
         {
             ReturnToHold(round);
@@ -357,6 +364,52 @@ public class GameBackUpRounds
         }
 
         SetBackupWriting(!IsHoldingForRestore());
+        GiveBackVotePause(passed);
+    }
+
+    // A vote that passed and restored nothing gives back what one that failed does.
+    private void GiveBackVotePause(bool? passed)
+    {
+        if (passed is bool pausedAlready)
+        {
+            _matchService.GetCurrentMatch()?.EndVotePause(pausedAlready);
+        }
+    }
+
+    // Nothing says that the api refused a restore or could not reach the server, so
+    // the pause of the vote that asked for it only waits so long.
+    private void AwaitLoad(bool pausedAlready)
+    {
+        int passing = _restore.VotePassed(pausedAlready, ActiveMapId());
+
+        TimerUtility.AddTimer(RoundRestoreState.PassedSeconds, () => PassedVoteTimedOut(passing));
+    }
+
+    private void PassedVoteTimedOut(int passing)
+    {
+        if (!_restore.PassedTimedOut(passing, ActiveMapId()))
+        {
+            return;
+        }
+
+        _logger.LogWarning("The restore the players voted for never came, giving the pause back");
+        _matchEvents.WithdrawRestoreRequests();
+        GiveBackVotePause(_restore.TakePassedVote());
+    }
+
+    public bool IsVotePauseOn()
+    {
+        return _restore.PassedVote != null;
+    }
+
+    public void ForgetPassedVote()
+    {
+        _restore.TakePassedVote();
+    }
+
+    public bool HoldsTheMatch()
+    {
+        return IsHoldingForRestore() || IsPlayersVoteOpen() || IsVotePauseOn();
     }
 
     private Guid? ActiveMapId()
@@ -405,7 +458,7 @@ public class GameBackUpRounds
         }
     }
 
-    public void TellWhyResumeWaits()
+    public void TellWhyResumeWaits(IPlayer? player = null)
     {
         (int connectedPlayers, int expectedPlayers) = RosterCount();
         PlayerLine? refusal = RoundRestoreGateUtility.ResumeRefusalLine(
@@ -414,11 +467,20 @@ public class GameBackUpRounds
             expectedPlayers
         );
 
-        if (refusal != null)
+        if (refusal == null)
         {
-            _logger.LogInformation($"Resume refused:{refusal.English}");
-            TellEveryone(refusal);
+            return;
         }
+
+        _logger.LogInformation($"Resume refused:{refusal.English}");
+
+        if (player == null)
+        {
+            TellEveryone(refusal);
+            return;
+        }
+
+        _gameServer.Message(MessageType.Chat, GameServer.Render(_gameServer.LocalizerFor(player), refusal), player);
     }
 
     public bool IsPlayersVoteOpen()
@@ -616,7 +678,9 @@ public class GameBackUpRounds
             return;
         }
 
-        bool pausedAlready = match.IsHeldForResume();
+        // A round still held by a vote that passed is not one anybody paused.
+        bool pausedAlready =
+            match.IsPaused() || (match.IsHeldForResume() && _restore.PassedVote != false);
 
         _gameServer.SendCommands(["mp_pause_match"]);
 
@@ -678,16 +742,17 @@ public class GameBackUpRounds
                         SetBackupWriting(true);
                     }
 
+                    if (!recovering)
+                    {
+                        AwaitLoad(pausedAlready);
+                    }
+
                     SendRestoreRoundToBackend(round);
 
                     // Offline it is loading or refused by now.
-                    if (
-                        !recovering
-                        && _environmentService.IsOfflineMode()
-                        && !_restore.LoadingBackup
-                    )
+                    if (_environmentService.IsOfflineMode() && !_restore.LoadingBackup)
                     {
-                        _matchService.GetCurrentMatch()?.EndVotePause(pausedAlready);
+                        GiveBackVotePause(_restore.TakePassedVote());
                     }
                 },
                 () =>
@@ -983,6 +1048,7 @@ public class GameBackUpRounds
                 _gameServer.SendCommands(
                     [$"mp_backup_restore_load_file {backupRoundFileName}"]
                 );
+                _restore.TakePassedVote();
                 _matchService.GetCurrentMatch()?.timeoutSystem.GiveBackBreaks(round);
                 _matchService.GetCurrentMatch()?.timeoutSystem.EndBreakFor(ePauseReason.Restore);
                 _matchService.GetCurrentMatch()?.PauseMatch(ePauseReason.Restore);

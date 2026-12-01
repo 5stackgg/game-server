@@ -60,6 +60,7 @@ public sealed class FakeServer : IDisposable
     public readonly TimeoutSystem Timeouts;
     public readonly GameBackUpRounds Backups;
     public readonly EnvironmentService Environment;
+    public readonly MatchEvents Events;
 
     private readonly CCSGameRules _rules = Fake.Of<CCSGameRules>();
     private readonly string _gameDirectory = Directory
@@ -93,6 +94,7 @@ public sealed class FakeServer : IDisposable
         );
 
         MatchEvents events = Bare<MatchEvents>();
+        Events = events;
         Set(events, "_logger", NullLogger<MatchEvents>.Instance);
         Set(events, "_environmentService", Environment);
         Set(events, "_matchService", matchService);
@@ -100,6 +102,14 @@ public sealed class FakeServer : IDisposable
         Set(events, "_restore", Restore);
         Set(events, "_publishQueue", _published);
         Set(events, "_sent", new ConcurrentDictionary<string, int>());
+        Set(
+            events,
+            "_pendingMessages",
+            new ConcurrentDictionary<
+                Guid,
+                (MatchEvents.EventData<Dictionary<string, object>> Event, DateTime Timestamp)
+            >()
+        );
 
         CoachSystem coaches = new CoachSystem(NullLogger<CoachSystem>.Instance, matchService);
         CaptainSystem captains = new CaptainSystem(
@@ -316,6 +326,35 @@ public sealed class FakeServer : IDisposable
         _players.RemoveAll(player => player.SteamID.ToString() == steamId);
     }
 
+    public List<(string SteamId, string Name)> Connected =>
+        _players.Select(player => (player.SteamID.ToString(), player.Name)).ToList();
+
+    public int TimeoutsUsed(Guid lineup)
+    {
+        return ((ReconnectTimeouts)Get(Timeouts, "_reconnectTimeouts")!).Used(lineup);
+    }
+
+    // An event the api has not acknowledged, which is sent again until it has.
+    public void Unacknowledged(string name)
+    {
+        var pending =
+            (ConcurrentDictionary<
+                Guid,
+                (MatchEvents.EventData<Dictionary<string, object>> Event, DateTime Timestamp)
+            >)
+                Get(Events, "_pendingMessages")!;
+
+        pending[Guid.NewGuid()] = (
+            new MatchEvents.EventData<Dictionary<string, object>>
+            {
+                data = new Dictionary<string, object> { { "event", name } },
+            },
+            DateTime.UtcNow
+        );
+    }
+
+    public string GameDirectory => _gameDirectory;
+
     // What a player was sent since they were last asked about.
     public List<string> Told(IPlayer player)
     {
@@ -350,6 +389,15 @@ public sealed class FakeServer : IDisposable
             delay.Run();
         }
 
+        Tick();
+    }
+
+    public void ElapseFirst(float seconds)
+    {
+        Delay delay = _delays.First(delay => delay.Seconds == seconds);
+
+        _delays.Remove(delay);
+        delay.Run();
         Tick();
     }
 

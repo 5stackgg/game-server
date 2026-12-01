@@ -51,7 +51,6 @@ public class RestoreParityTests
     [InlineData("private void FailLoad()")]
     [InlineData("private void OweLoad(int round)")]
     [InlineData("private void OwedLoadTimedOut(int owing)")]
-    [InlineData("public void TellWhyResumeWaits()")]
     [InlineData("public void AbandonRestore()")]
     [InlineData("private Guid? ActiveMapId()")]
     [InlineData("public void ForgetOtherMaps(Guid? map)")]
@@ -61,6 +60,12 @@ public class RestoreParityTests
     [InlineData("private void RestoreRoundOffline(int round)")]
     [InlineData("public bool IsPlayersVoteOpen()")]
     [InlineData("public bool AbandonPlayersVote()")]
+    [InlineData("private void GiveBackVotePause(bool? passed)")]
+    [InlineData("private void AwaitLoad(bool pausedAlready)")]
+    [InlineData("private void PassedVoteTimedOut(int passing)")]
+    [InlineData("public bool IsVotePauseOn()")]
+    [InlineData("public void ForgetPassedVote()")]
+    [InlineData("public bool HoldsTheMatch()")]
     public void BothPluginsActTheSame(string signature)
     {
         Assert.Equal(Method("swiftly", signature), Method("counterstrikesharp", signature));
@@ -75,7 +80,6 @@ public class RestoreParityTests
     [InlineData("TimeoutSystem.cs", "public void EndBreakFor(ePauseReason reason)")]
     [InlineData("TimeoutSystem.cs", "public void StartBreak()")]
     [InlineData("TimeoutSystem.cs", "public bool StartBreakAfterPause()")]
-    [InlineData("TimeoutSystem.cs", "private bool RestoreWaits()")]
     public void BothPluginsPauseTheSame(string file, string signature)
     {
         Assert.Equal(
@@ -111,6 +115,7 @@ public class RestoreParityTests
             (@"\.Controller\.(Team|PlayerName)\b", ".$1"),
             (@"player\.Name\b", "player.PlayerName"),
             (@"_gameServer\.LocalizerFor\(player\)\[([^\]]*)\]", "_gameServer.Localize(player, $1)"),
+            (@"GameServer\.Render\(_gameServer\.LocalizerFor\(player\), refusal\)", "_gameServer.Localize(player, refusal)"),
             (@"viewer => _gameServer\.Localize\(viewer, ([^()]*)\)", "localizer => localizer[$1]"),
             (@"viewer => _gameServer\.Localize\( viewer, ([^()]*) \)", "localizer => localizer[$1]"),
         ];
@@ -125,6 +130,7 @@ public class RestoreParityTests
 
     [Theory]
     [InlineData("private static bool CanOpenVote(")]
+    [InlineData("public void TellWhyResumeWaits(")]
     [InlineData("public void RequestRestoreBackupRound(")]
     public void BothPluginsOpenAndEndAVoteTheSame(string signature)
     {
@@ -139,11 +145,13 @@ public class RestoreParityTests
         );
     }
 
-    [Fact]
-    public void BothPluginsResumeOverAVoteTheSame()
+    [Theory]
+    [InlineData("private void ResumeOverVote(")]
+    [InlineData("private bool RestoreWaits(")]
+    [InlineData("private bool ResumeWaits(")]
+    [InlineData("private void Resume(")]
+    public void BothPluginsResumeOverAVoteTheSame(string signature)
     {
-        string signature = "private void ResumeOverVote(";
-
         Assert.Equal(
             Neutral("swiftly", signature, "TimeoutSystem.cs"),
             Neutral("counterstrikesharp", signature, "TimeoutSystem.cs")

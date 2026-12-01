@@ -113,7 +113,7 @@ public class ReplayWiringTests
         string state = Method(Code("FiveStack.Commands", "Match.cs"), "public void SetMatchState(");
 
         int held = state.IndexOf(
-            "bool held = _gameBackupRounds.IsHoldingForRestore();",
+            "bool held = _gameBackupRounds.HoldsTheMatch();",
             StringComparison.Ordinal
         );
         int abandon = state.IndexOf("_gameBackupRounds.AbandonRestore();", StringComparison.Ordinal);
@@ -125,6 +125,10 @@ public class ReplayWiringTests
         Assert.True(abandon < resume, state);
         Assert.True(resume < update, state);
         Assert.Contains("if (held)", state[abandon..resume]);
+        Assert.Contains(
+            "return IsHoldingForRestore() || IsPlayersVoteOpen() || IsVotePauseOn();",
+            Method(Backups(), "public bool HoldsTheMatch()")
+        );
         Assert.DoesNotContain("IsResettingRound", state);
     }
 }
