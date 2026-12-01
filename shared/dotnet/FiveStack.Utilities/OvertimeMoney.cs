@@ -17,7 +17,7 @@ public static class OvertimeMoney
     {
         if (inOvertime)
         {
-            return current == MaxMoney ? null : MaxMoney;
+            return current > 0 && current < MaxMoney ? MaxMoney : null;
         }
 
         return replaced != null && current == MaxMoney ? replaced : null;

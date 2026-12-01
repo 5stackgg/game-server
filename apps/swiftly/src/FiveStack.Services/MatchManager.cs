@@ -1255,7 +1255,7 @@ public class MatchManager
             (key) => _logger.LogWarning($"Refusing config layer: {key}")
         );
 
-        return InOvertime(_gameServer.GetTotalRoundsPlayed())
+        return _regulationMaxMoney != null && InOvertime(_gameServer.GetTotalRoundsPlayed())
             ? [.. commands, OvertimeMoney.Command]
             : commands;
     }
@@ -1330,29 +1330,25 @@ public class MatchManager
             return;
         }
 
-        if (InOvertime(roundsPlayed))
-        {
-            if (current == OvertimeMoney.MaxMoney)
-            {
-                return;
-            }
+        bool inOvertime = InOvertime(roundsPlayed);
+        int? next = OvertimeMoney.NextCap(inOvertime, current, _regulationMaxMoney);
 
+        if (!inOvertime)
+        {
+            _regulationMaxMoney = null;
+        }
+        else if (next != null)
+        {
             _regulationMaxMoney = current;
-            _logger.LogInformation(
-                $"Overtime: mp_maxmoney {current} -> {OvertimeMoney.MaxMoney} (roundsPlayed={roundsPlayed})"
-            );
-            SetConVar("mp_maxmoney", OvertimeMoney.MaxMoney);
+        }
+
+        if (next == null)
+        {
             return;
         }
 
-        if (_regulationMaxMoney is int regulation)
-        {
-            _regulationMaxMoney = null;
-            if (current == OvertimeMoney.MaxMoney)
-            {
-                SetConVar("mp_maxmoney", regulation);
-            }
-        }
+        _logger.LogInformation($"mp_maxmoney {current} -> {next} (roundsPlayed={roundsPlayed})");
+        SetConVar("mp_maxmoney", next.Value);
     }
 
     private void ApplyWorkshopBlockedCvars()

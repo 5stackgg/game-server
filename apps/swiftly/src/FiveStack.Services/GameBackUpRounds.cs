@@ -917,12 +917,9 @@ public class GameBackUpRounds
                 );
 
                 // The restored cash is capped by mp_maxmoney as it loads.
-                string[] overtimeMoney =
-                    _matchService.GetCurrentMatch()?.InOvertime(round) == true
-                        ? [OvertimeMoney.Command]
-                        : [];
+                _matchService.GetCurrentMatch()?.ApplyOvertimeMoney(round);
                 _gameServer.SendCommands(
-                    [.. overtimeMoney, $"mp_backup_restore_load_file {backupRoundFileName}"]
+                    [$"mp_backup_restore_load_file {backupRoundFileName}"]
                 );
                 _matchService.GetCurrentMatch()?.PauseMatch(ePauseReason.Restore);
             });
