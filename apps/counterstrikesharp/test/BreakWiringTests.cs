@@ -236,7 +236,7 @@ public class BreakWiringTests
     {
         Before(Timeouts("private bool HandBreakToRoster("), "HoldForRoster(players)", "match.RepublishPause();");
         Assert.Contains(
-            "_matchEvents.PublishMapStatus(eMapStatus.Paused, null, false, _pauseReason);",
+            "_matchEvents.PublishMapStatus(eMapStatus.Paused, null, false, _pauseReason, takenOver);",
             Manager("public void RepublishPause(")
         );
     }
@@ -246,9 +246,31 @@ public class BreakWiringTests
     public void The_Paused_Status_Says_Why()
     {
         Assert.Contains(
-            "_matchEvents.PublishMapStatus(status, winningLineupId, replay, _pauseReason);",
+            "_matchEvents.PublishMapStatus(status, winningLineupId, replay, sent);",
             Manager("public void UpdateMapStatus(")
         );
+        Assert.Contains(
+            "ePauseReason? sent = _pauseReason == null ? null : kept ?? _pauseReason;",
+            Manager("public void UpdateMapStatus(")
+        );
+    }
+
+    // Whatever else the pause was, a break that could be owed at that round follows it.
+    [Fact]
+    public void A_Break_Owed_When_A_Plugin_Reloads_Follows_The_Pause_It_Comes_Back_To()
+    {
+        string back = Timeouts("public bool ComeBackTo(");
+        string arm = Timeouts("private bool ArmBreak(");
+
+        Assert.Matches(
+            @"_breakHeld = kept == ePauseReason\.Hold;\s*return _matchService\.GetCurrentMatch\(\)\?\.IsFreezePeriod\(\) == true\s*&& ArmBreak\(true, kept: kept\);",
+            back
+        );
+        Assert.Matches(
+            @"if \(\s*\(kept != null && kept != ePauseReason\.Hold\)\s*\|\|[^{}]*\{\s*_breakAfterPause = key;\s*return false;\s*\}\s*_breaksTaken\.Add\(key\);\s*if \(kept == ePauseReason\.Hold\)\s*\{\s*return false;\s*\}",
+            arm
+        );
+        Before(arm, "BreakUtility.Owed(", "kept != null");
     }
 
     [Fact]
@@ -419,7 +441,15 @@ public class BreakWiringTests
         string status = Manager("public void UpdateMapStatus(");
         string rearm = Timeouts("public bool RearmBreak()");
 
-        Before(status, "_timeoutSystem.RearmBreak()", "PauseMatch(_pauseReason ?? ePauseReason.Admin, null, true);");
+        Before(
+            status,
+            "if (_pauseReason == null && _timeoutSystem.ComeBackTo(kept))",
+            "?? (kept is null or ePauseReason.Break ? ePauseReason.Admin : kept.Value)"
+        );
+        Assert.Matches(
+            @"if \(kept == null \|\| kept == ePauseReason\.Break\)\s*\{\s*return RearmBreak\(\);\s*\}",
+            Timeouts("public bool ComeBackTo(")
+        );
         Assert.Contains("IsFreezePeriod()", rearm);
         Assert.Contains("skipUpdate: reloaded", Timeouts("private bool ArmBreak("));
     }

@@ -160,6 +160,7 @@ public class BreakUtilityTests
     [Theory]
     [InlineData(ePauseReason.Tech)]
     [InlineData(ePauseReason.Admin)]
+    [InlineData(ePauseReason.Hold)]
     public void A_Tech_Or_Admin_Pause_Running_At_The_Break_Is_Kept(ePauseReason running)
     {
         Assert.True(BreakUtility.WaitsFor(running));

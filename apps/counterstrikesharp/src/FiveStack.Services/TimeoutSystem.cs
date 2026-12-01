@@ -565,6 +565,72 @@ public class TimeoutSystem
         return _matchService.GetCurrentMatch()?.IsFreezePeriod() == true && ArmBreak(true);
     }
 
+    // Only why a map was paused is kept, so what that waits on is set up again. A
+    // break that could still be owed here follows the pause. False leaves the pause
+    // itself to the caller.
+    public bool ComeBackTo(ePauseReason? kept)
+    {
+        if (kept == null || kept == ePauseReason.Break)
+        {
+            return RearmBreak();
+        }
+
+        if (kept == ePauseReason.Tech || kept == ePauseReason.Hold)
+        {
+            WaitForBothTeams();
+        }
+
+        _breakHeld = kept == ePauseReason.Hold;
+
+        return _matchService.GetCurrentMatch()?.IsFreezePeriod() == true
+            && ArmBreak(true, kept: kept);
+    }
+
+    // The timers a pause ran on went with the plugin that started them.
+    public void CameBackTo(ePauseReason? reason)
+    {
+        if (reason == ePauseReason.Roster)
+        {
+            WaitForRosterAgain();
+        }
+        else if (reason == ePauseReason.Camera)
+        {
+            _cameraSystem.PauseIfOwed();
+        }
+    }
+
+    private void WaitForBothTeams()
+    {
+        _teamsPendingResume.Clear();
+        _teamsPendingResume.Add(CsTeam.CounterTerrorist);
+        _teamsPendingResume.Add(CsTeam.Terrorist);
+        _requiresTeamResumeForCurrentPause = true;
+    }
+
+    private void WaitForRosterAgain()
+    {
+        MatchManager? match = _matchService.GetCurrentMatch();
+        MatchData? matchData = match?.GetMatchData();
+
+        if (match == null || matchData == null || !RosterOwnsPause())
+        {
+            return;
+        }
+
+        List<(string SteamId, string Name)> connected = MatchUtility
+            .Players()
+            .Select(player => (player.SteamID.ToString(), player.PlayerName))
+            .ToList();
+
+        if (!ReconnectPauseUtility.ShouldPause(matchData, connected, match.GetExpectedPlayerCount()))
+        {
+            match.ResumeMatch();
+            return;
+        }
+
+        SettleRosterPause(match, matchData, connected);
+    }
+
     // Instead of resuming, the pause or vote that held the break off becomes the break.
     public bool StartBreakAfterPause()
     {
@@ -576,7 +642,11 @@ public class TimeoutSystem
             && ArmBreak(false, owed);
     }
 
-    private bool ArmBreak(bool reloaded, (Guid MapId, int Round)? owedAfterPause = null)
+    private bool ArmBreak(
+        bool reloaded,
+        (Guid MapId, int Round)? owedAfterPause = null,
+        ePauseReason? kept = null
+    )
     {
         MatchManager? match = _matchService.GetCurrentMatch();
         MatchData? matchData = match?.GetMatchData();
@@ -623,9 +693,12 @@ public class TimeoutSystem
         }
 
         if (
-            owedAfterPause == null
-            && !reloaded
-            && (votedOn || BreakUtility.WaitsFor(match.GetPauseReason()))
+            (kept != null && kept != ePauseReason.Hold)
+            || (
+                owedAfterPause == null
+                && !reloaded
+                && (votedOn || BreakUtility.WaitsFor(match.GetPauseReason()))
+            )
         )
         {
             _breakAfterPause = key;
@@ -633,6 +706,11 @@ public class TimeoutSystem
         }
 
         _breaksTaken.Add(key);
+
+        if (kept == ePauseReason.Hold)
+        {
+            return false;
+        }
 
         pauseVote?.Abandon();
         pauseVote = null;
@@ -661,6 +739,7 @@ public class TimeoutSystem
         if (owedAfterPause != null && match.IsPaused())
         {
             match.HandPauseTo(ePauseReason.Break);
+            match.PauseTakenOver();
             return true;
         }
 
@@ -678,7 +757,7 @@ public class TimeoutSystem
     {
         _breakPause = false;
         _breakHeld = true;
-        match.HandPauseTo(ePauseReason.Admin);
+        match.HandPauseTo(ePauseReason.Hold);
     }
 
     // Every round from the restored one on is played again, and so is its break.
@@ -1359,10 +1438,7 @@ public class TimeoutSystem
         resumeVote?.Abandon();
         resumeVote = null;
 
-        _teamsPendingResume.Clear();
-        _teamsPendingResume.Add(CsTeam.CounterTerrorist);
-        _teamsPendingResume.Add(CsTeam.Terrorist);
-        _requiresTeamResumeForCurrentPause = true;
+        WaitForBothTeams();
         match.PauseMatch(ePauseReason.Tech, pauseMessage);
     }
 

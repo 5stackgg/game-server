@@ -35,7 +35,8 @@ namespace FiveStack.Utilities
             DateTime time,
             Guid? mapId,
             bool replay = false,
-            ePauseReason? pauseReason = null
+            ePauseReason? pauseReason = null,
+            bool takenOver = false
         )
         {
             var data = new Dictionary<string, object>
@@ -58,6 +59,11 @@ namespace FiveStack.Utilities
             if (pauseReason != null && status == eMapStatus.Paused)
             {
                 data["pause_reason"] = pauseReason.Value.ToString();
+            }
+
+            if (takenOver && status == eMapStatus.Paused)
+            {
+                data["pause_taken_over"] = true;
             }
 
             return data;

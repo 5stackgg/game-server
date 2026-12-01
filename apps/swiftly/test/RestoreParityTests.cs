@@ -79,6 +79,13 @@ public class RestoreParityTests
     [InlineData("TimeoutSystem.cs", "public void EndBreakFor(ePauseReason reason)")]
     [InlineData("TimeoutSystem.cs", "public void StartBreak()")]
     [InlineData("TimeoutSystem.cs", "public bool StartBreakAfterPause()")]
+    [InlineData("MatchManager.cs", "public void HandPauseTo(ePauseReason reason)")]
+    [InlineData("MatchManager.cs", "public void RepublishPause(bool takenOver = false)")]
+    [InlineData("MatchManager.cs", "public void PauseTakenOver()")]
+    [InlineData("MatchManager.cs", "private void HoldPauseFor(ePauseReason reason)")]
+    [InlineData("TimeoutSystem.cs", "public bool ComeBackTo(ePauseReason? kept)")]
+    [InlineData("TimeoutSystem.cs", "public void CameBackTo(ePauseReason? reason)")]
+    [InlineData("TimeoutSystem.cs", "public bool RearmBreak()")]
     public void BothPluginsPauseTheSame(string file, string signature)
     {
         Assert.Equal(
@@ -146,10 +153,12 @@ public class RestoreParityTests
 
     [Theory]
     [InlineData("private void ResumeOverVote(")]
+    [InlineData("private void WaitForRosterAgain(")]
+    [InlineData("private void WaitForBothTeams(")]
     [InlineData("private bool RestoreWaits(")]
     [InlineData("private bool ResumeWaits(")]
     [InlineData("private void Resume(")]
-    public void BothPluginsResumeOverAVoteTheSame(string signature)
+    public void BothPluginsResumeTheSame(string signature)
     {
         Assert.Equal(
             Neutral("swiftly", signature, "TimeoutSystem.cs"),

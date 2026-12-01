@@ -60,7 +60,9 @@ public static class BreakUtility
     // A technical or admin pause already running keeps going, and the break starts when it is resumed.
     public static bool WaitsFor(ePauseReason? running)
     {
-        return running == ePauseReason.Tech || running == ePauseReason.Admin;
+        return running == ePauseReason.Tech
+            || running == ePauseReason.Admin
+            || running == ePauseReason.Hold;
     }
 
     // Staff force the break only with .resume, so a spectating admin's .r readies nobody.

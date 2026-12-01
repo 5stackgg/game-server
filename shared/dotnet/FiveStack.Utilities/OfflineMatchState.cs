@@ -16,6 +16,7 @@ public class OfflineMapProgress
 {
     public Guid id { get; set; }
     public string status { get; set; } = eMapStatus.Unknown.ToString();
+    public string? pause_reason { get; set; }
     public Guid? winning_lineup_id { get; set; }
     public string lineup_1_side { get; set; } = "";
     public string lineup_2_side { get; set; } = "";
@@ -103,7 +104,12 @@ public static class OfflineMatchState
     // What the api records for a map status. A surrender stands: it ends the
     // match, and the statuses after it only wind the map down. A map that is
     // over never goes back into play, or its result would stop counting.
-    public static void Record(MatchMap map, eMapStatus status, Guid? winningLineupId)
+    public static void Record(
+        MatchMap map,
+        eMapStatus status,
+        Guid? winningLineupId,
+        ePauseReason? pauseReason = null
+    )
     {
         eMapStatus recorded = StatusOf(map);
 
@@ -113,6 +119,7 @@ public static class OfflineMatchState
         }
 
         map.status = status.ToString();
+        map.pause_reason = status == eMapStatus.Paused ? pauseReason?.ToString() : null;
 
         if (winningLineupId != null && IsOver(status))
         {
@@ -295,6 +302,7 @@ public static class OfflineMatchState
                 {
                     id = map.id,
                     status = map.status,
+                    pause_reason = map.pause_reason,
                     winning_lineup_id = map.winning_lineup_id,
                     lineup_1_side = map.lineup_1_side,
                     lineup_2_side = map.lineup_2_side,
@@ -332,6 +340,7 @@ public static class OfflineMatchState
             }
 
             map.status = saved.status;
+            map.pause_reason = saved.pause_reason;
             map.winning_lineup_id = saved.winning_lineup_id;
 
             if (!HasGoneLive(StatusOf(map)))

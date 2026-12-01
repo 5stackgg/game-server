@@ -63,10 +63,12 @@ public sealed class FakeServer : IDisposable
     public readonly GameBackUpRounds Backups;
     public readonly EnvironmentService Environment;
     public readonly SurrenderSystem Surrender;
+    public readonly CameraSystem Cameras;
     public readonly MatchEvents Events;
 
     private readonly MatchService _matchService = Bare<MatchService>();
     private readonly CCSGameRules _rules = Fake.Of<CCSGameRules>();
+    private OneEntity _entities = null!;
     private readonly string _gameDirectory = Directory
         .CreateTempSubdirectory("fivestack-fake-server")
         .FullName;
@@ -125,7 +127,7 @@ public sealed class FakeServer : IDisposable
         IServiceProvider services = new Votes(() =>
             new VoteSystem(NullLogger<VoteSystem>.Instance, matchService, gameServer, captains)
         );
-        CameraSystem cameras = new CameraSystem(
+        Cameras = new CameraSystem(
             NullLogger<CameraSystem>.Instance,
             gameServer,
             matchService,
@@ -152,7 +154,7 @@ public sealed class FakeServer : IDisposable
             services,
             coaches,
             captains,
-            cameras
+            Cameras
         );
         ReadySystem ready = new ReadySystem(
             NullLogger<ReadySystem>.Instance,
@@ -160,7 +162,7 @@ public sealed class FakeServer : IDisposable
             matchService,
             coaches,
             captains,
-            cameras
+            Cameras
         );
         Surrender = new SurrenderSystem(
             NullLogger<ReadySystem>.Instance,
@@ -261,6 +263,16 @@ public sealed class FakeServer : IDisposable
     {
         get => Rules.Ref<bool>("MatchWaitingForResume");
         set => Rules.SetRef("MatchWaitingForResume", value);
+    }
+
+    // Right after a load the game rules can't always be found yet.
+    public bool RulesReadable
+    {
+        set
+        {
+            _entities.Readable = value;
+            MatchUtility.InvalidateCache();
+        }
     }
 
     public bool Frozen
@@ -486,7 +498,7 @@ public sealed class FakeServer : IDisposable
         OnABreak();
         Set(Timeouts, "_breakPause", false);
         Set(Timeouts, "_breakHeld", true);
-        Set(Match, "_pauseReason", (ePauseReason?)ePauseReason.Admin);
+        Set(Match, "_pauseReason", (ePauseReason?)ePauseReason.Hold);
     }
 
     public HashSet<Team> Pending =>
@@ -553,8 +565,8 @@ public sealed class FakeServer : IDisposable
     private ISwiftlyCore Core()
     {
         ILocalizer localizer = Fake.Of<ILocalizer>(fake => fake.On = (_, args) => args[0]);
-        CCSGameRulesProxy proxy = Fake.Of<CCSGameRulesProxy>(fake =>
-            fake.Values["GameRules"] = _rules
+        _entities = new OneEntity(
+            Fake.Of<CCSGameRulesProxy>(fake => fake.Values["GameRules"] = _rules)
         );
 
         return Fake.Of<ISwiftlyCore>(core =>
@@ -563,7 +575,7 @@ public sealed class FakeServer : IDisposable
             core.Values["PluginPath"] = AppContext.BaseDirectory;
             core.Values["GameDirectory"] = _gameDirectory;
             core.Values["ConVar"] = new NoConVars();
-            core.Values["EntitySystem"] = new OneEntity(proxy);
+            core.Values["EntitySystem"] = _entities;
             core.Values["Translation"] = Fake.Of<ITranslationService>(fake =>
                 fake.On = (_, _) => localizer
             );
@@ -681,8 +693,10 @@ public sealed class FakeServer : IDisposable
 
     private sealed class OneEntity(CEntityInstance entity) : IEntitySystemService
     {
+        public bool Readable = true;
+
         public IEnumerable<T> GetAllEntitiesByDesignerName<T>(string designerName)
-            where T : class, ISchemaClass<T> => entity is T found ? [found] : [];
+            where T : class, ISchemaClass<T> => Readable && entity is T found ? [found] : [];
 
         public IEnumerable<T> GetAllEntitiesByClass<T>()
             where T : class, ISchemaClass<T> => entity is T found ? [found] : [];

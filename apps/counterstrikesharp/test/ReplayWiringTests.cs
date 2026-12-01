@@ -66,7 +66,7 @@ public class ReplayWiringTests
             @"bool replay =\s+_currentMapStatus == eMapStatus\.Unknown\s+&& _backUpManagement\.CheckForBackupRestore\(status\);",
             update
         );
-        Assert.Contains("_matchEvents.PublishMapStatus(status, winningLineupId, replay, _pauseReason);", update);
+        Assert.Contains("_matchEvents.PublishMapStatus(status, winningLineupId, replay, sent);", update);
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public class ReplayWiringTests
         );
 
         Assert.Contains("bool replay = false", publish);
-        Assert.Matches(@"MatchEventPayloads\.MapStatus\([^;]*replay,\s*pauseReason\s*\)", publish);
+        Assert.Matches(@"MatchEventPayloads\.MapStatus\([^;]*replay,\s*pauseReason,\s*takenOver\s*\)", publish);
     }
 
     [Fact]

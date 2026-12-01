@@ -15,4 +15,13 @@ public class MatchMap
     public Guid? winning_lineup_id { get; set; } = null;
 
     public BackupRound[] rounds { get; set; } = new BackupRound[0];
+
+    // Why the map is paused, null when nothing says. An api that keeps no reasons
+    // sends no key, which leaves it empty.
+    public string? pause_reason { get; set; } = "";
+
+    public bool KeepsPauseReason()
+    {
+        return pause_reason != "";
+    }
 }

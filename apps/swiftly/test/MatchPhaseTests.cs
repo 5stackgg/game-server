@@ -399,6 +399,7 @@ public class MatchPhaseTests
     [InlineData("Admin")]
     [InlineData("Restore")]
     [InlineData("Break")]
+    [InlineData("Hold")]
     public void A_Whole_Roster_Leaves_A_Pause_It_Did_Not_Make(string reason)
     {
         Assert.False(RosterOwnsPause(PausedFor(reason)));
@@ -458,6 +459,7 @@ public class MatchPhaseTests
     [InlineData("Admin")]
     [InlineData("Restore")]
     [InlineData("Break")]
+    [InlineData("Hold")]
     public void A_Drop_Under_A_Pause_Someone_Else_Made_Costs_No_Timeout(string reason)
     {
         Server server = PausedFor(reason);
@@ -615,6 +617,9 @@ public class MatchPhaseTests
     [InlineData("Tech", "Restore", "Tech")]
     [InlineData("Admin", "Roster", "Admin")]
     [InlineData("Admin", "Restore", "Admin")]
+    [InlineData("Hold", "Restore", "Hold")]
+    [InlineData("Hold", "Camera", "Hold")]
+    [InlineData("Hold", "Tech", "Hold")]
     public void A_Second_Pause_Only_Takes_Over_One_That_Ends_On_Its_Own(
         string held,
         string next,
@@ -764,7 +769,7 @@ public class MatchPhaseTests
 
         Assert.False(server.Timeout.IsBreak());
         Assert.True(server.Timeout.ShouldRequireTeamResume());
-        Assert.Equal(Reason("Admin"), server.Match.GetPauseReason());
+        Assert.Equal(Reason("Hold"), server.Match.GetPauseReason());
         Assert.NotNull(server.Timeout.BreakHint());
         Assert.True((bool)Call(server.Timeout, "IsHeld")!);
     }
@@ -817,7 +822,7 @@ public class MatchPhaseTests
 
         Assert.True(server.Timeout.IsHeld());
         Assert.True(server.Timeout.ShouldRequireTeamResume());
-        Assert.Equal(Reason("Admin"), server.Match.GetPauseReason());
+        Assert.Equal(Reason("Hold"), server.Match.GetPauseReason());
         Assert.True(restore.Voting);
     }
 
@@ -906,7 +911,7 @@ public class MatchPhaseTests
         Assert.Empty(BreaksTaken(server));
         Assert.True(server.Timeout.IsHeld());
         Assert.True(server.Timeout.ShouldRequireTeamResume());
-        Assert.Equal(Reason("Admin"), server.Match.GetPauseReason());
+        Assert.Equal(Reason("Hold"), server.Match.GetPauseReason());
         Assert.Empty(Told(queue));
     }
 
@@ -924,7 +929,7 @@ public class MatchPhaseTests
 
         Assert.True(server.Timeout.IsHeld());
         Assert.Equal(eMapStatus.Paused, server.Match.GetCurrentMapStatus());
-        Assert.Equal(Reason("Admin"), server.Match.GetPauseReason());
+        Assert.Equal(Reason("Hold"), server.Match.GetPauseReason());
     }
 
     [Fact]

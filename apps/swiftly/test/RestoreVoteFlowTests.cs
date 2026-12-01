@@ -241,7 +241,7 @@ public class RestoreVoteFlowTests : IDisposable
 
         _server.Elapse(VoteSeconds);
 
-        AssertStillPaused(ePauseReason.Admin);
+        AssertStillPaused(ePauseReason.Hold);
         Assert.True(_server.Timeouts.IsHeld());
         Assert.True(_server.Timeouts.ShouldRequireTeamResume());
     }
@@ -449,7 +449,7 @@ public class RestoreVoteFlowTests : IDisposable
         _server.Elapse(VoteSeconds);
         Resume(player);
 
-        AssertStillPaused(ePauseReason.Admin);
+        AssertStillPaused(ePauseReason.Hold);
         Assert.True(_server.Timeouts.IsHeld());
     }
 
@@ -849,7 +849,7 @@ public class RestoreVoteFlowTests : IDisposable
 
         RestoreIsRefused();
 
-        AssertWaitsForSomeone(ePauseReason.Admin);
+        AssertWaitsForSomeone(ePauseReason.Hold);
         Assert.True(_server.Timeouts.IsHeld());
     }
 
