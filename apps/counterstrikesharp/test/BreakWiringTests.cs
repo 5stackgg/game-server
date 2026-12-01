@@ -335,7 +335,7 @@ public class BreakWiringTests
         Before(
             Timeouts("public void CallTacTimeout("),
             "if (_breakPause || _breakHeld)",
-            "CanCallTacticalTimeout(player)"
+            "TimeoutUtility.TacticalTimeoutRefusal("
         );
     }
 
