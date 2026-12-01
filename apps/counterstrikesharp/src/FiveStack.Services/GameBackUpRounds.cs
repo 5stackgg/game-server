@@ -322,13 +322,38 @@ public class GameBackUpRounds
 
     public void TellWhyResumeWaits()
     {
-        if (
-            RoundRestoreGateUtility.ResumeRefusalLine(_restore.OwedRound, _restore.NeedsRestartMap)
-            is PlayerLine refusal
-        )
+        (int connectedPlayers, int expectedPlayers) = RosterCount();
+        PlayerLine? refusal = RoundRestoreGateUtility.ResumeRefusalLine(
+            _restore,
+            connectedPlayers,
+            expectedPlayers
+        );
+
+        if (refusal != null)
         {
+            _logger.LogInformation($"Resume refused:{refusal.English}");
             TellEveryone(refusal);
         }
+    }
+
+    public bool IsPlayersVoteOpen()
+    {
+        return _restore.PlayersVoting;
+    }
+
+    public bool AbandonPlayersVote()
+    {
+        if (!_restore.PlayersVoting)
+        {
+            return false;
+        }
+
+        _logger.LogInformation("restore round vote abandoned for a resume");
+        restoreRoundVote?.Abandon();
+        restoreRoundVote = null;
+        _restore.End();
+
+        return true;
     }
 
     // Restart Map starts the map over, so whatever a restore was protecting is
@@ -378,6 +403,18 @@ public class GameBackUpRounds
     )
     {
         _logger.LogInformation($"Restoring Backup Round {round}");
+        MatchManager? match = _matchService.GetCurrentMatch();
+
+        if (player != null && !CanOpenVote(match?.GetMatchData(), player))
+        {
+            _gameServer.Message(
+                HudDestination.Chat,
+                _gameServer.Localize(player, "backup.vote.not_allowed", ChatColors.Red),
+                player
+            );
+            return;
+        }
+
         if (IsResettingRound())
         {
             return;
@@ -388,9 +425,7 @@ public class GameBackUpRounds
             return;
         }
 
-        MatchMap? matchMap = _matchService.GetCurrentMatch()?.GetCurrentMap();
-
-        if (matchMap == null)
+        if (match?.GetCurrentMap() == null)
         {
             return;
         }
@@ -402,6 +437,8 @@ public class GameBackUpRounds
             TellBlocked(refusal);
             return;
         }
+
+        bool pausedAlready = match.IsHeldForResume();
 
         _gameServer.SendCommands(["mp_pause_match"]);
 
@@ -434,7 +471,11 @@ public class GameBackUpRounds
                             $"Restore round {round} refused after the vote: {refusal.English}"
                         );
                         TellBlocked(refusal);
-                        if (recovering && HoldStaysOn(round))
+                        if (!recovering)
+                        {
+                            _matchService.GetCurrentMatch()?.EndVotePause(pausedAlready);
+                        }
+                        else if (HoldStaysOn(round))
                         {
                             _restore.Hold(round, ActiveMapId());
                         }
@@ -460,6 +501,16 @@ public class GameBackUpRounds
                     }
 
                     SendRestoreRoundToBackend(round);
+
+                    // Offline it is loading or refused by now.
+                    if (
+                        !recovering
+                        && _environmentService.IsOfflineMode()
+                        && !_restore.LoadingBackup
+                    )
+                    {
+                        _matchService.GetCurrentMatch()?.EndVotePause(pausedAlready);
+                    }
                 },
                 () =>
                 {
@@ -476,9 +527,10 @@ public class GameBackUpRounds
                         return;
                     }
 
-                    _matchService.GetCurrentMatch()?.ResumeFrom(ePauseReason.Restore);
+                    _matchService.GetCurrentMatch()?.EndVotePause(pausedAlready);
                 },
-                true
+                true,
+                RoundRestoreGateUtility.VoteTimeout(recovering)
             );
 
             if (player != null && restoreRoundVote != null)
@@ -489,6 +541,15 @@ public class GameBackUpRounds
             return;
         }
         SendRestoreRoundToBackend(round);
+    }
+
+    private static bool CanOpenVote(MatchData? match, CCSPlayerController player)
+    {
+        return RoundRestoreGateUtility.CanOpenVote(
+            match,
+            player.SteamID.ToString(),
+            player.Team == CsTeam.Terrorist || player.Team == CsTeam.CounterTerrorist
+        );
     }
 
     public string? GetBackupRoundFile(int round)
@@ -748,6 +809,7 @@ public class GameBackUpRounds
                 );
 
             _gameServer.SendCommands([$"mp_backup_restore_load_file {backupRoundFileName}"]);
+            _matchService.GetCurrentMatch()?.timeoutSystem.GiveBackBreaks(round);
             _matchService.GetCurrentMatch()?.timeoutSystem.EndBreakFor(ePauseReason.Restore);
             _matchService.GetCurrentMatch()?.PauseMatch(ePauseReason.Restore);
         });

@@ -90,6 +90,7 @@ public class PauseReasonWiringTests
         Assert.DoesNotContain("KillDisconnectTimers();", resume);
     }
 
+    // What it was paused for is read before the vote pauses it.
     [Fact]
     public void A_Declined_Restore_Only_Ends_Its_Own_Pause()
     {
@@ -97,9 +98,19 @@ public class PauseReasonWiringTests
             Code("FiveStack.Services", "GameBackUpRounds.cs"),
             "public void RequestRestoreBackupRound("
         );
+        string declined = request[request.IndexOf("\"restore round vote failed\"", StringComparison.Ordinal)..];
+        string end = Method(
+            Code("FiveStack.Services", "MatchManager.cs"),
+            "public void EndVotePause(bool pausedAlready)"
+        );
 
-        Before(request, "\"restore round vote failed\"", "ResumeFrom(ePauseReason.Restore);");
+        Before(request, "bool pausedAlready = match.IsHeldForResume();", "mp_pause_match");
+        Before(declined, "if (recovering", "EndVotePause(pausedAlready);");
         Assert.DoesNotContain("ResumeMatch(", request);
+        Assert.DoesNotContain("ResumeMatch(", end);
+        Assert.DoesNotContain("Reset();", end);
+        Before(end, "if (pausedAlready)", "mp_unpause_match");
+        Before(end, "if (IsPaused())", "mp_unpause_match");
     }
 
     // Only staff and the console get past the camera gate, so play going on with a

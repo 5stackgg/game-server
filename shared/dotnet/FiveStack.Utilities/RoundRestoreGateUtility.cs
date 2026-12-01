@@ -39,6 +39,30 @@ namespace FiveStack.Utilities
             return resetting && (!voteOpen || recovering);
         }
 
+        public const float PlayersVoteSeconds = 30;
+
+        // A recovery vote that fails replays the map from 0-0, so it has no end.
+        public static float? VoteTimeout(bool recovering)
+        {
+            return recovering ? null : PlayersVoteSeconds;
+        }
+
+        // Whoever the vote counts, and the coaches, who watch from spectators.
+        public static bool CanOpenVote(MatchData? match, string steamId, bool onASide)
+        {
+            if (onASide)
+            {
+                return true;
+            }
+
+            return match?.options.coaches == true
+                && !string.IsNullOrEmpty(steamId)
+                && (
+                    steamId == match.lineup_1.coach_steam_id
+                    || steamId == match.lineup_2.coach_steam_id
+                );
+        }
+
         // Only a server behind the backend has anything to protect, and offline
         // nothing would ever answer.
         public static bool OwesLoad(bool recovering, bool offline)
@@ -143,6 +167,44 @@ namespace FiveStack.Utilities
                     [StartOfRound(owedRound.Value)],
                     $" Still restoring the start of round {StartOfRound(owedRound.Value)}, the match can't resume yet."
                 );
+        }
+
+        public static PlayerLine? ResumeRefusalLine(
+            RoundRestoreState restore,
+            int connectedPlayers,
+            int expectedPlayers
+        )
+        {
+            if (restore.Voting)
+            {
+                return new PlayerLine(
+                    "backup.vote.open",
+                    [],
+                    " A restore vote is open, the match can't resume until it ends."
+                );
+            }
+
+            if (restore.LoadingBackup)
+            {
+                return new PlayerLine(
+                    "backup.loading",
+                    [],
+                    " A round is being restored, the match can't resume yet."
+                );
+            }
+
+            PlayerLine? refusal = ResumeRefusalLine(restore.OwedRound, restore.NeedsRestartMap);
+
+            if (refusal != null || restore.HeldRound is not int held)
+            {
+                return refusal;
+            }
+
+            return new PlayerLine(
+                "backup.waiting_for_vote",
+                [connectedPlayers, expectedPlayers, StartOfRound(held)],
+                $" Waiting for all players ({connectedPlayers}/{expectedPlayers}) to vote on restoring the start of round {StartOfRound(held)}."
+            );
         }
 
         public static PlayerLine WaitingToReconnect(int connectedPlayers, int expectedPlayers)

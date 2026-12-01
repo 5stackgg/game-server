@@ -39,6 +39,11 @@ namespace FiveStack.Utilities
 
         public bool LoadingBackup { get; private set; }
 
+        public bool Voting => _voting;
+
+        // A recovery vote protects rounds the backend has, so only its answer ends it.
+        public bool PlayersVoting => _voting && !_recoveryVote;
+
         public bool VotingOrLoading => _voting || LoadingBackup;
 
         public bool InProgress => VotingOrLoading || _owedRound != null;

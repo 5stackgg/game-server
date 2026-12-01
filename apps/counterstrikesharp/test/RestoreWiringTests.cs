@@ -213,7 +213,7 @@ public class RestoreWiringTests
     public void AResumeOnNothingToLoadSaysWhy()
     {
         Assert.Matches(
-            @"ResumeRefusalLine\(\s*_restore\.OwedRound,\s*_restore\.NeedsRestartMap\s*\)",
+            @"ResumeRefusalLine\(\s*_restore,\s*connectedPlayers,\s*expectedPlayers\s*\)",
             Method(Backups(), "public void TellWhyResumeWaits()")
         );
     }
@@ -318,6 +318,77 @@ public class RestoreWiringTests
         int abandoned = state.IndexOf("_gameBackupRounds.AbandonRestore();", StringComparison.Ordinal);
 
         Assert.True(abandoned > refused, "a refused restart can drop a hold");
+    }
+
+    [Fact]
+    public void OnlySomeoneWhoCouldVoteOpensAVote()
+    {
+        string request = Method(Backups(), "public void RequestRestoreBackupRound(");
+        int asked = request.IndexOf(
+            "if (player != null && !CanOpenVote(match?.GetMatchData(), player))",
+            StringComparison.Ordinal
+        );
+        int told = request.IndexOf("\"backup.vote.not_allowed\"", StringComparison.Ordinal);
+        int restoring = request.IndexOf("if (IsResettingRound())", StringComparison.Ordinal);
+        int paused = request.IndexOf("mp_pause_match", StringComparison.Ordinal);
+
+        Assert.True(asked >= 0 && told > asked, "anyone can open a vote");
+        Assert.True(restoring > told && paused > restoring, "the match is paused before it is asked");
+        Assert.Matches(
+            @"RoundRestoreGateUtility\.CanOpenVote\(\s*match,\s*player\.SteamID\.ToString\(\),\s*player\.Team == CsTeam\.Terrorist \|\| player\.Team == CsTeam\.CounterTerrorist\s*\)",
+            Method(Backups(), "private static bool CanOpenVote(")
+        );
+    }
+
+    [Fact]
+    public void AVoteEndsOnTheClockUnlessItIsARecoveryVote()
+    {
+        Assert.Matches(
+            @"true,\s*RoundRestoreGateUtility\.VoteTimeout\(recovering\)\s*\);",
+            Method(Backups(), "public void RequestRestoreBackupRound(")
+        );
+    }
+
+    [Fact]
+    public void AVoteThatPassesWithNothingToRestoreGivesItsPauseBack()
+    {
+        string passed = PassedVote();
+
+        Assert.Matches(@"if \(!recovering\)\s*\{[^{}]*EndVotePause\(pausedAlready\);\s*\}", passed);
+        Assert.Matches(
+            @"SendRestoreRoundToBackend\(round\);\s*if \(\s*!recovering\s*&& _environmentService\.IsOfflineMode\(\)\s*&& !_restore\.LoadingBackup\s*\)\s*\{[^{}]*EndVotePause\(pausedAlready\);",
+            passed
+        );
+    }
+
+    // Before any pause is asked for: the vote's own never reaches the map's status.
+    [Fact]
+    public void OnlyWhoeverResumesOverTheTeamsEndsTheirVote()
+    {
+        string resume = Method(Code("FiveStack.Services", "TimeoutSystem.cs"), "public void RequestResume(");
+        int overrides = resume.IndexOf("BreakUtility.OverridesResume(", StringComparison.Ordinal);
+        int ended = resume.IndexOf(
+            "bool endedVote = (player == null || overrides) && _backUpManagement.AbandonPlayersVote();",
+            StringComparison.Ordinal
+        );
+        int waits = resume.IndexOf("if (RestoreWaits())", StringComparison.Ordinal);
+        int over = resume.IndexOf("if (endedVote && !match.IsPaused())", StringComparison.Ordinal);
+        int paused = resume.IndexOf("TimeoutUtility.HasPauseToResume(", StringComparison.Ordinal);
+
+        Assert.True(overrides >= 0 && ended > overrides, "a vote ends before it is known who asked");
+        Assert.True(waits > ended && over > waits && paused > over, "a resume answers the pause first");
+        Assert.Single(
+            Regex.Matches(Code("FiveStack.Services", "TimeoutSystem.cs"), @"AbandonPlayersVote\(\)")
+        );
+    }
+
+    [Fact]
+    public void ResumingOverAVoteStartsTheBreakItHeldOff()
+    {
+        Assert.Matches(
+            @"if \(StartBreakAfterPause\(\) \|\| ResumeWaits\(player\)\)\s*\{\s*return;\s*\}[\s\S]*""timeout\.admin_resumed""[\s\S]*Resume\(match, resumed, player\);",
+            Method(Code("FiveStack.Services", "TimeoutSystem.cs"), "private void ResumeOverVote(")
+        );
     }
 
     [Fact]

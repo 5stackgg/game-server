@@ -262,6 +262,21 @@ public class BreakWiringTests
         Assert.Contains("_breakAfterPause = null;", Timeouts("public void StartBreak("));
     }
 
+    // The round starts with the players' vote holding it, and the vote may fail.
+    [Fact]
+    public void A_Break_Due_During_A_Players_Vote_Is_Owed_And_Starts_When_It_Ends()
+    {
+        string arm = Timeouts("private bool ArmBreak(");
+        string end = Manager("public void EndVotePause(");
+
+        Assert.Contains("bool votedOn = _backUpManagement.IsPlayersVoteOpen();", arm);
+        Assert.Contains("!votedOn\n                    && (", arm);
+        Assert.Contains("&& (votedOn || BreakUtility.WaitsFor(match.GetPauseReason()))", arm);
+        Assert.Contains("if (owedAfterPause != null && match.IsPaused())", arm);
+        Before(end, "!BreakUtility.WaitsFor(GetPauseReason())", "_timeoutSystem.StartBreakAfterPause()");
+        Before(end, "_timeoutSystem.StartBreakAfterPause()", "if (pausedAlready)");
+    }
+
     // Resuming that pause starts the owed break instead, with the engine still paused.
     [Fact]
     public void Resuming_The_Kept_Pause_Starts_The_Break()
@@ -309,6 +324,8 @@ public class BreakWiringTests
     {
         string ready = Timeouts("private void ReadyForBreak(");
         string waits = Timeouts("private bool ResumeWaits(");
+        string restoring = Timeouts("private bool RestoreWaits(");
+        string resume = Timeouts("public void RequestResume(");
 
         Assert.Matches(
             @"\{\s*if \(ResumeWaits\(player\)\)\s*\{\s*return;\s*\}\s*ClearPendingTeamResumes\(\);\s*match\.ResumeMatch\(message\);",
@@ -316,10 +333,14 @@ public class BreakWiringTests
         );
         Before(ready, "ResumeWaits(player)", "_teamsPendingResume.Remove(side);");
         Assert.Matches(
-            @"if \(_backUpManagement\.IsResettingRound\(\)\)\s*\{[^{}]*return true;\s*\}\s*if \(IsTimeoutActive\(\)\)\s*\{[^{}]*return true;\s*\}\s*return false;",
+            @"\{\s*if \(IsTimeoutActive\(\)\)\s*\{[^{}]*return true;\s*\}\s*return false;",
             waits
         );
         Assert.DoesNotContain("_breakPause", waits);
+        Assert.Contains("_backUpManagement.TellWhyResumeWaits();", restoring);
+        Before(resume, "if (RestoreWaits())", "ReadyForBreak(match, matchData, player);");
+        Before(resume, "if (RestoreWaits())", "_teamsPendingResume.Remove(side);");
+        Before(resume, "if (RestoreWaits())", "Resume(match, resumeMessage, player);");
     }
 
     [Fact]
@@ -347,8 +368,12 @@ public class BreakWiringTests
         );
         string end = Timeouts("public void EndBreakFor(");
 
+        Before(restore, "GiveBackBreaks(round);", "EndBreakFor(ePauseReason.Restore);");
         Before(restore, "EndBreakFor(ePauseReason.Restore);", "PauseMatch(ePauseReason.Restore);");
-        Assert.Contains("_breaksTaken.Remove(", end);
+        Assert.Contains(
+            "_breaksTaken.RemoveWhere(taken => taken.MapId == map && taken.Round >= round);",
+            Timeouts("public void GiveBackBreaks(")
+        );
         Assert.Contains("HandPauseTo(reason);", end);
     }
 

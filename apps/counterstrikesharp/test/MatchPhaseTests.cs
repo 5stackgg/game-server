@@ -622,6 +622,7 @@ public class MatchPhaseTests
 
     [Theory]
     [InlineData("Roster")]
+    [InlineData("Restore")]
     [InlineData("Camera")]
     [InlineData("Tech")]
     [InlineData("Admin")]
@@ -629,9 +630,10 @@ public class MatchPhaseTests
     {
         Server server = PausedFor(reason);
 
-        Call(server.Match, "ResumeFrom", Reason("Restore"));
+        server.Match.EndVotePause(pausedAlready: true);
 
         Assert.Equal(eMapStatus.Paused, server.Match.GetCurrentMapStatus());
+        Assert.Equal(Reason(reason), server.Match.GetPauseReason());
     }
 
     [Theory]
@@ -702,6 +704,14 @@ public class MatchPhaseTests
         Assert.Null(server.Timeout.BreakHint());
     }
 
+    private static Guid MapOf(Server server)
+    {
+        Guid map = server.Match.GetActiveMapId() ?? Guid.NewGuid();
+        Set(server.Match, "_activeMapId", (Guid?)map);
+
+        return map;
+    }
+
     private static HashSet<(Guid, int)> BreaksTaken(Server server)
     {
         return (HashSet<(Guid, int)>)Get(server.Timeout, "_breaksTaken")!;
@@ -711,10 +721,9 @@ public class MatchPhaseTests
     public void A_Restore_In_A_Break_Takes_The_Pause_And_Gives_The_Break_Back()
     {
         Server server = OnBreak();
-        (Guid, int) key = (Guid.NewGuid(), 12);
-        BreaksTaken(server).Add(key);
-        Set(server.Timeout, "_breakKey", key);
+        BreaksTaken(server).Add((MapOf(server), 12));
 
+        server.Timeout.GiveBackBreaks(12);
         server.Timeout.EndBreakFor(ePauseReason.Restore);
 
         Assert.False(server.Timeout.IsBreak());
@@ -729,7 +738,6 @@ public class MatchPhaseTests
         Server server = OnBreak();
         (Guid, int) key = (Guid.NewGuid(), 12);
         BreaksTaken(server).Add(key);
-        Set(server.Timeout, "_breakKey", key);
 
         server.Timeout.EndBreakFor(ePauseReason.Roster);
 
@@ -752,17 +760,19 @@ public class MatchPhaseTests
         Assert.True((bool)Call(server.Timeout, "IsHeld")!);
     }
 
-    // Nothing resumes over a .reset vote, so the engine is never asked.
-    private static Exception? ResumeFromTheWebDuringARestoreVote(Server server)
+    // Saying why takes the engine, so it is only said once nothing is left to change.
+    private static RoundRestoreState ResumeFromTheWebDuringARecoveryVote(Server server)
     {
         RoundRestoreState restore = new RoundRestoreState();
-        restore.StartVote();
+        restore.StartVote(recovering: true);
 
         GameBackUpRounds backUps = Bare<GameBackUpRounds>();
         Set(backUps, "_restore", restore);
         Set(server.Timeout, "_backUpManagement", backUps);
 
-        return Record.Exception(() => server.Timeout.RequestResume(null));
+        Record.Exception(() => server.Timeout.RequestResume(null));
+
+        return restore;
     }
 
     [Fact]
@@ -770,12 +780,12 @@ public class MatchPhaseTests
     {
         Server server = OnBreak();
 
-        Exception? thrown = ResumeFromTheWebDuringARestoreVote(server);
+        RoundRestoreState restore = ResumeFromTheWebDuringARecoveryVote(server);
 
         Assert.True(server.Timeout.IsBreak());
         Assert.True(server.Timeout.ShouldRequireTeamResume());
         Assert.Equal(Reason("Break"), server.Match.GetPauseReason());
-        Assert.Null(thrown);
+        Assert.True(restore.Voting);
     }
 
     [Fact]
@@ -784,12 +794,12 @@ public class MatchPhaseTests
         Server server = OnBreak();
         Call(server.Timeout, "HoldBreak", server.Match);
 
-        Exception? thrown = ResumeFromTheWebDuringARestoreVote(server);
+        RoundRestoreState restore = ResumeFromTheWebDuringARecoveryVote(server);
 
         Assert.True(server.Timeout.IsHeld());
         Assert.True(server.Timeout.ShouldRequireTeamResume());
         Assert.Equal(Reason("Admin"), server.Match.GetPauseReason());
-        Assert.Null(thrown);
+        Assert.True(restore.Voting);
     }
 
     [Fact]
@@ -798,10 +808,10 @@ public class MatchPhaseTests
         Server server = PausedFor("Tech");
         WaitingOn(server.Timeout, CsTeam.CounterTerrorist, CsTeam.Terrorist);
 
-        Exception? thrown = ResumeFromTheWebDuringARestoreVote(server);
+        RoundRestoreState restore = ResumeFromTheWebDuringARecoveryVote(server);
 
         Assert.True(server.Timeout.ShouldRequireTeamResume());
-        Assert.Null(thrown);
+        Assert.True(restore.Voting);
     }
 
     private static Channel<(
@@ -848,9 +858,7 @@ public class MatchPhaseTests
     private static Server OnAHold()
     {
         Server server = OnBreak();
-        (Guid, int) key = (Guid.NewGuid(), 12);
-        BreaksTaken(server).Add(key);
-        Set(server.Timeout, "_breakKey", key);
+        BreaksTaken(server).Add((MapOf(server), 12));
         Call(server.Timeout, "HoldBreak", server.Match);
 
         return server;
@@ -872,6 +880,7 @@ public class MatchPhaseTests
         Server server = OnAHold();
         var queue = Publishes(server);
 
+        server.Timeout.GiveBackBreaks(0);
         server.Timeout.EndBreakFor(ePauseReason.Restore);
         Call(server.Match, "HoldPauseFor", Reason("Restore"));
 
@@ -892,7 +901,7 @@ public class MatchPhaseTests
 
         Assert.True(server.Timeout.IsHeld());
 
-        Call(server.Match, "ResumeFrom", Reason("Restore"));
+        server.Match.EndVotePause(pausedAlready: true);
 
         Assert.True(server.Timeout.IsHeld());
         Assert.Equal(eMapStatus.Paused, server.Match.GetCurrentMapStatus());
@@ -910,11 +919,11 @@ public class MatchPhaseTests
         Set(server.Timeout, "_backUpManagement", backUps);
 
         server.Timeout.EndBreakFor(ePauseReason.Restore);
-        Exception? thrown = Record.Exception(() => server.Timeout.RequestResume(null));
+        Record.Exception(() => server.Timeout.RequestResume(null));
 
         Assert.True(server.Timeout.IsHeld());
         Assert.True(server.Timeout.ShouldRequireTeamResume());
-        Assert.Null(thrown);
+        Assert.True(restore.LoadingBackup);
     }
 
     [Fact]
@@ -1017,12 +1026,28 @@ public class MatchPhaseTests
         Server server = OnBreak();
         (Guid, int) key = (Guid.NewGuid(), 12);
         BreaksTaken(server).Add(key);
-        Set(server.Timeout, "_breakKey", key);
 
         Call(server.Timeout, "ForgetBreaks");
 
         Assert.Empty(BreaksTaken(server));
-        Assert.Null(Get(server.Timeout, "_breakKey"));
+    }
+
+    // A restore from overtime, or round 14, into the first half plays every one of
+    // these again, with no break on when it loads.
+    [Fact]
+    public void A_Restore_Gives_Back_Every_Break_From_Its_Round_On_This_Map_Alone()
+    {
+        Server server = On(eMapStatus.Live);
+        (Guid, int) elsewhere = (Guid.NewGuid(), 24);
+        BreaksTaken(server)
+            .UnionWith([(MapOf(server), 12), (MapOf(server), 24), (MapOf(server), 30), elsewhere]);
+
+        server.Timeout.GiveBackBreaks(24);
+
+        Assert.Equal(
+            new[] { (MapOf(server), 12), elsewhere }.ToHashSet(),
+            BreaksTaken(server)
+        );
     }
 
     [Fact]
