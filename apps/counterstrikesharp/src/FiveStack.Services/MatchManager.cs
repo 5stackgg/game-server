@@ -291,6 +291,22 @@ public class MatchManager
         int retriesLeft = PauseRetryAttempts
     )
     {
+        // A restore takes the map back into play, and the restored round waits for the players.
+        if (
+            reason != ePauseReason.Restore
+            && MatchPhaseUtility.MatchOver(MatchUtility.Rules()?.GamePhase)
+        )
+        {
+            _logger.LogInformation($"The match is over, not pausing it ({reason})");
+
+            if (!IsPaused())
+            {
+                _timeoutSystem.ClearPendingTeamResumes();
+            }
+
+            return;
+        }
+
         // CS2 will not hold mp_pause_match while its own tactical timeout is
         // running -- the command is accepted and silently does nothing, so the
         // match resumes as soon as the timeout ends. Wait it out instead.

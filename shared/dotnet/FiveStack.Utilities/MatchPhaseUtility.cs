@@ -44,6 +44,15 @@ public static class MatchPhaseUtility
             || nextPhase == eMatchPhase.InPlay;
     }
 
+    // CS2's GAMEPHASE_MATCH_ENDED, set on the last round's round_end, a few seconds
+    // before the win panel tells the plugin the map is over.
+    private const int GamePhaseMatchEnded = 5;
+
+    public static bool MatchOver(int? gamePhase)
+    {
+        return gamePhase == GamePhaseMatchEnded;
+    }
+
     // CS2 fires the win panel, which sends the last round and ends the map, about
     // 3s after game over, and the plugin then waits tv_delay and changes the map
     // itself. CS2's own restart has to stay behind all of that, or the map

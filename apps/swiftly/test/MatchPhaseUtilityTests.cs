@@ -103,4 +103,18 @@ public class MatchPhaseUtilityTests
     {
         Assert.Equal(restartDelay, MatchPhaseUtility.MatchRestartDelay(tvDelay, onGameNode));
     }
+
+    // CS2's own phases: 4 is halftime, 5 the end of the match.
+    [Theory]
+    [InlineData(5, true)]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    [InlineData(4, false)]
+    [InlineData(null, false)]
+    public void Only_The_Last_Phase_Means_CS2_Has_Ended_The_Match(int? gamePhase, bool over)
+    {
+        Assert.Equal(over, MatchPhaseUtility.MatchOver(gamePhase));
+    }
 }
