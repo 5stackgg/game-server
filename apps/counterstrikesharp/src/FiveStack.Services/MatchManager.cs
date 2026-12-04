@@ -1018,7 +1018,9 @@ public class MatchManager
                         _environmentService.isOnGameServerNode()
                     )
                 );
-            ConVar.Find("hostname")?.SetValue("5Stack.gg");
+            ConVar
+                .Find("hostname")
+                ?.SetValue(BrandUtility.Hostname(BrandUtility.FromEnvironment()));
 
             eMapStatus reported = MatchUtility.MapStatusStringToEnum(_currentMap.status);
             bool startsIntoTvWait = MatchPhaseUtility.StartsIntoTvWait(

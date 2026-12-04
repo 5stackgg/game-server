@@ -55,6 +55,7 @@ public partial class UtilityPracticePlugin : BasePlugin
     private EventDelegates.OnEntityCreated? _entityCreatedHandler;
     private EventDelegates.OnEntitySpawned? _entitySpawnedHandler;
     private readonly HashSet<ulong> _welcomed = new();
+    private static readonly string Brand = BrandUtility.Name(BrandUtility.FromEnvironment());
 
     // A load waiting for the far side of a changelevel. Deliberately a plain
     // field: the plugin instance survives a map change, which is the only

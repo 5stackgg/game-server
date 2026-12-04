@@ -135,7 +135,14 @@ public partial class FiveStackPlugin
         {
             _gameServer.Message(
                 HudDestination.Chat,
-                _gameServer.Localize(player, "player.join.link_discord"),
+                _gameServer.Localize(
+                    player,
+                    "player.join.link_discord",
+                    BrandUtility.LoginHost(
+                        BrandUtility.FromEnvironment(),
+                        _environmentService.GetApiUrl()
+                    )
+                ),
                 player
             );
         }
