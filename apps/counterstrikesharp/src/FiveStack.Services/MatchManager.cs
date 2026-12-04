@@ -291,9 +291,19 @@ public class MatchManager
         int retriesLeft = PauseRetryAttempts
     )
     {
-        if (MatchPhaseUtility.MatchOver(MatchUtility.Rules()?.GamePhase))
+        // A restore takes the map back into play, and the restored round waits for the players.
+        if (
+            reason != ePauseReason.Restore
+            && MatchPhaseUtility.MatchOver(MatchUtility.Rules()?.GamePhase)
+        )
         {
             _logger.LogInformation($"The match is over, not pausing it ({reason})");
+
+            if (!IsPaused())
+            {
+                _timeoutSystem.ClearPendingTeamResumes();
+            }
+
             return;
         }
 

@@ -34,27 +34,61 @@ public class MatchOverPauseWiringTests
         return source[from..to];
     }
 
-    [Fact]
-    public void A_Match_CS2_Has_Ended_Is_Never_Paused()
+    private static string PauseMatch()
     {
-        string pause = Method(
-            Code("FiveStack.Services", "MatchManager.cs"),
-            "public void PauseMatch("
-        );
+        return Method(Code("FiveStack.Services", "MatchManager.cs"), "public void PauseMatch(");
+    }
 
+    private static Match Guard(string pause)
+    {
         Match guard = Regex.Match(
             pause,
-            @"if \(MatchPhaseUtility\.MatchOver\(MatchUtility\.Rules\(\)\?\.GamePhase\)\)\s*\{\s*(?:_logger\.[^\n]*\n\s*)?return;\s*\}"
+            @"if \(\s*(?:reason != ePauseReason\.Restore\s*&&\s*)?MatchPhaseUtility\.MatchOver\(MatchUtility\.Rules\(\)\?\.GamePhase\)\s*\)\s*\{[\s\S]*?\breturn;\s*\}"
         );
 
         Assert.True(guard.Success, "PauseMatch does not stop for a match CS2 has ended");
+
+        return guard;
+    }
+
+    private static int At(string code, string text)
+    {
+        int at = code.IndexOf(text, StringComparison.Ordinal);
+
+        Assert.True(at >= 0, $"no {text}");
+
+        return at;
+    }
+
+    [Fact]
+    public void A_Match_CS2_Has_Ended_Is_Never_Paused()
+    {
+        string pause = PauseMatch();
+        int guard = Guard(pause).Index;
+
         Assert.True(
-            guard.Index < pause.IndexOf("IsTimeoutActive()", StringComparison.Ordinal),
+            guard < At(pause, "IsTimeoutActive()"),
             "a pause queued behind a timeout is not stopped once the match is over"
         );
         Assert.True(
-            guard.Index < pause.IndexOf("mp_pause_match", StringComparison.Ordinal),
+            guard < At(pause, "mp_pause_match"),
             "the server is paused before the end of the match is checked"
+        );
+    }
+
+    // A restore takes the map back into play, and the restored round waits for the players.
+    [Fact]
+    public void A_Restore_Still_Pauses_Once_The_Match_Is_Over()
+    {
+        Assert.Contains("reason != ePauseReason.Restore", Guard(PauseMatch()).Value);
+    }
+
+    [Fact]
+    public void A_Pause_The_End_Of_The_Match_Stopped_Owes_No_Team_Resume()
+    {
+        Assert.Matches(
+            @"if \(!IsPaused\(\)\)\s*\{\s*_timeoutSystem\.ClearPendingTeamResumes\(\);\s*\}\s*return;\s*\}$",
+            Guard(PauseMatch()).Value
         );
     }
 }
