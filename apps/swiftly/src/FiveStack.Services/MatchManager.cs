@@ -299,6 +299,12 @@ public class MatchManager
         int retriesLeft = PauseRetryAttempts
     )
     {
+        if (MatchPhaseUtility.MatchOver(MatchUtility.Rules()?.GamePhase))
+        {
+            _logger.LogInformation($"The match is over, not pausing it ({reason})");
+            return;
+        }
+
         // CS2 will not hold mp_pause_match while its own tactical timeout is
         // running -- the command is accepted and silently does nothing, so the
         // match resumes as soon as the timeout ends. Wait it out instead.
