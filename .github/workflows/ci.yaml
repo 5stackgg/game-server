@@ -108,6 +108,7 @@ jobs:
       run_tests: true
       # the player management suite covers the shared code both runtimes build
       extra_test_dirs: apps/utility-sw apps/player-management-sw
+      utility_practice_zip: true
     secrets: inherit
 
   # The practice plugin ships in the SwiftlyS2 image, and the layouts it draws

@@ -100,6 +100,13 @@ COPY --from=player-management-build /mod/release ./addons/swiftlys2/plugins/Play
 
 RUN zip -r /player-management-release.zip .
 
+# A rented practice server is built from the release, not this image.
+WORKDIR /utility-practice-zip-content
+
+COPY --from=utility-build /mod/release ./addons/swiftlys2/plugins/UtilityPractice/./
+
+RUN zip -r /utility-practice-release.zip .
+
 FROM sniper
 
 ENV DATA_DIR="/serverdata"
