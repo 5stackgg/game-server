@@ -34,6 +34,11 @@ on:
         required: false
         default: ""
         type: string
+      utility_practice_zip:
+        description: "publish the practice plugin's zip beside the match plugin's; only the SwiftlyS2 image builds it"
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   build:
@@ -99,6 +104,7 @@ jobs:
               core.setOutput('release_name', `Build ${prefix} ${sha}`);
               core.setOutput('zip', `FiveStack-${prefix}-${sha}.zip`);
               core.setOutput('player_management_zip', `PlayerManagement-${prefix}-${sha}.zip`);
+              core.setOutput('utility_practice_zip', `UtilityPractice-${prefix}-${sha}.zip`);
               core.setOutput('draft', 'true');
               core.setOutput('tags', [repoTag('beta'), repoTag(`beta-${sha}`)].join('\n'));
               return;
@@ -126,6 +132,8 @@ jobs:
             // the web links servers outside a node straight to this asset by
             // tag, so its name must stay derivable from the release tag
             core.setOutput('player_management_zip', `PlayerManagement-${prefix}-v${version}.zip`);
+            // the api rents practice servers from this asset, named off the tag
+            core.setOutput('utility_practice_zip', `UtilityPractice-${prefix}-v${version}.zip`);
             core.setOutput('draft', 'false');
             // the package name already namespaces the image, so its version tag stays bare
             core.setOutput('tags', [repoTag('latest'), repoTag(sha), repoTag(`v${version}`)].join('\n'));
@@ -152,10 +160,18 @@ jobs:
           cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/${{ inputs.image }}:buildcache
 
       - name: Extract zip file
+        id: extract
+        env:
+          UTILITY_PRACTICE_ZIP: ${{ inputs.utility_practice_zip }}
+          UTILITY_PRACTICE_ZIP_NAME: ${{ steps.resolve.outputs.utility_practice_zip }}
         run: |
           docker create --name temp mod-builder:latest
           docker cp temp:/mod-release.zip ./${{ steps.resolve.outputs.zip }}
           docker cp temp:/player-management-release.zip ./${{ steps.resolve.outputs.player_management_zip }}
+          if [ "$UTILITY_PRACTICE_ZIP" = "true" ]; then
+            docker cp temp:/utility-practice-release.zip "./$UTILITY_PRACTICE_ZIP_NAME"
+            echo "utility_practice_file=./$UTILITY_PRACTICE_ZIP_NAME" >> "$GITHUB_OUTPUT"
+          fi
           docker rm temp
 
       - name: Build and Push server Docker image
@@ -183,6 +199,7 @@ jobs:
           files: |
             ./${{ steps.resolve.outputs.zip }}
             ./${{ steps.resolve.outputs.player_management_zip }}
+            ${{ steps.extract.outputs.utility_practice_file }}
 
       # never prune the latest channel: game_server_nodes.pin_plugin_version resolves
       # against its v0.0.N image tags
