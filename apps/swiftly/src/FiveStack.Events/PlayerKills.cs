@@ -69,6 +69,7 @@ public partial class FiveStackPlugin
                 { "in_air", @event.AttackerInAir },
                 { "headshot", @event.Headshot },
                 { "round", _gameServer.GetCurrentRound() },
+                { "tick", _core.Engine.GlobalVars.TickCount },
                 { "attacker_steam_id", attacker != null ? attacker.SteamID.ToString() : "" },
                 {
                     "attacker_team",

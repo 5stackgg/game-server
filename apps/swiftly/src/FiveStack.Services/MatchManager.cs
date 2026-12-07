@@ -272,6 +272,7 @@ public class MatchManager
         _phaseTimers.Clear();
 
         _timeoutSystem.Reset();
+        _timeoutSystem.EndTacticalTimeout();
 
         if (readySystem.IsWaitingForReady())
         {
@@ -1985,6 +1986,58 @@ public class MatchManager
         {
             SetConVar("sv_deltaticks_enforce", 0);
         }
+
+        SetupReplayRelay();
+    }
+
+    public void SetReplayRelay(bool enabled)
+    {
+        if (_matchData == null)
+        {
+            return;
+        }
+
+        _matchData.options.replay_relay = enabled;
+        SetupReplayRelay();
+    }
+
+    private void SetupReplayRelay()
+    {
+        if (_matchData == null)
+        {
+            return;
+        }
+
+        ReplayRelay relay = ReplayRelay.For(_matchData, _environmentService.GetRelayUrl());
+        List<string> missing = relay.Missing(name => _core.ConVar.FindAsString(name) != null);
+
+        if (missing.Count > 0)
+        {
+            if (relay.Broadcast)
+            {
+                _logger.LogWarning(ReplayRelay.MissingWarning(missing));
+            }
+
+            return;
+        }
+
+        if (!relay.Broadcast)
+        {
+            _gameServer.SendCommands([relay.BroadcastCommand]);
+            return;
+        }
+
+        _logger.LogInformation($"Replay relay URL: {relay.Url}");
+
+        SetConVar(ReplayRelay.MaxClients, 0);
+        SetConVar(ReplayRelay.Delay, 0);
+        SetConVar(ReplayRelay.BroadcastUrl, relay.Url);
+        SetConVar(ReplayRelay.BroadcastOriginAuth, relay.OriginAuth);
+
+        HibernationUtility.NextTick(() =>
+        {
+            _gameServer.SendCommands([relay.BroadcastCommand]);
+        });
     }
 
     public void Reset()

@@ -25,6 +25,9 @@ public class TimeoutSystem
     private bool _breakHeld;
     private readonly HashSet<(Guid MapId, int Round)> _breaksTaken = new();
     private (Guid MapId, int Round)? _breakAfterPause;
+    private readonly TacticalTimeoutTracker _tacticalTimeout = new();
+    private CancellationTokenSource? _tacticalTimeoutWatch;
+    private (Guid MapId, int Round, int Lineup)? _tacticalTimeoutCall;
     private readonly ISwiftlyCore _core;
     private readonly MatchEvents _matchEvents;
     private readonly GameServer _gameServer;
@@ -1640,6 +1643,116 @@ public class TimeoutSystem
         }
 
         return (ctTimeouts, tTimeouts);
+    }
+
+    public void WatchTacticalTimeout()
+    {
+        MatchManager? match = _matchService.GetCurrentMatch();
+
+        if (match == null)
+        {
+            return;
+        }
+
+        match.KillPhaseTimer(_tacticalTimeoutWatch);
+        _tacticalTimeoutWatch = match.PhaseTimer(
+            TacticalTimeoutTracker.WatchSeconds,
+            CheckTacticalTimeout,
+            true
+        );
+
+        CheckTacticalTimeout();
+    }
+
+    public void EndTacticalTimeout()
+    {
+        if (_tacticalTimeout.End() is TacticalTimeoutChange change)
+        {
+            PublishTacticalTimeout(change);
+        }
+    }
+
+    private void CheckTacticalTimeout()
+    {
+        CCSGameRules? rules = MatchUtility.Rules();
+        bool freezePeriod = rules?.FreezePeriod == true;
+
+        if (
+            _tacticalTimeout.Observe(
+                rules?.TerroristTimeOutActive == true,
+                rules?.CTTimeOutActive == true,
+                freezePeriod
+            )
+            is TacticalTimeoutChange change
+        )
+        {
+            PublishTacticalTimeout(change);
+        }
+
+        if (!_tacticalTimeout.KeepWatching(freezePeriod))
+        {
+            _matchService.GetCurrentMatch()?.KillPhaseTimer(_tacticalTimeoutWatch);
+            _tacticalTimeoutWatch = null;
+        }
+    }
+
+    private void PublishTacticalTimeout(TacticalTimeoutChange change)
+    {
+        if (change.Started)
+        {
+            _tacticalTimeoutCall = TacticalTimeoutCall(change.Terrorist);
+        }
+
+        if (_tacticalTimeoutCall == null)
+        {
+            return;
+        }
+
+        (Guid mapId, int round, int lineup) = _tacticalTimeoutCall.Value;
+
+        if (!change.Started)
+        {
+            _tacticalTimeoutCall = null;
+        }
+
+        _matchEvents.PublishGameEvent(
+            "timeout",
+            change.Started
+                ? MatchEventPayloads.TimeoutStarted(
+                    DateTime.Now,
+                    mapId,
+                    round,
+                    lineup,
+                    TechnicalTimeoutSetting("mp_team_timeout_time", 30)
+                )
+                : MatchEventPayloads.TimeoutEnded(DateTime.Now, mapId, round, lineup)
+        );
+    }
+
+    private (Guid MapId, int Round, int Lineup)? TacticalTimeoutCall(bool terrorist)
+    {
+        MatchManager? match = _matchService.GetCurrentMatch();
+        MatchData? matchData = match?.GetMatchData();
+        MatchMap? currentMap = match?.GetCurrentMap();
+        Guid? mapId = match?.GetActiveMapId() ?? matchData?.current_match_map_id;
+
+        if (matchData == null || currentMap == null || mapId == null)
+        {
+            return null;
+        }
+
+        Team lineup1Side = TeamUtility.GetLineupSide(
+            matchData,
+            currentMap,
+            matchData.lineup_1_id,
+            _gameServer.GetTotalRoundsPlayed()
+        );
+
+        return (
+            mapId.Value,
+            _gameServer.GetCurrentRound(),
+            TacticalTimeoutTracker.Lineup(lineup1Side == Team.T, terrorist)
+        );
     }
 
     public void PublishTimeoutState()

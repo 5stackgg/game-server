@@ -145,4 +145,43 @@ public class MatchEventPayloadsTests
             MatchEventPayloads.RestoreRound(round, Map).Keys.ToArray()
         );
     }
+
+    [Fact]
+    public void ARoundGoingLiveSaysWhenAndOnWhichTick()
+    {
+        JsonElement sent = Sent(MatchEventPayloads.RoundLive(At, Map, 7, 40960));
+
+        Assert.Equal(
+            new[] { "time", "match_map_id", "round", "tick" },
+            sent.EnumerateObject().Select(property => property.Name).ToArray()
+        );
+        Assert.Equal(Map.ToString(), sent.GetProperty("match_map_id").GetString());
+        Assert.Equal(7, sent.GetProperty("round").GetInt32());
+        Assert.Equal(40960, sent.GetProperty("tick").GetInt32());
+    }
+
+    [Fact]
+    public void ATimeoutStartSaysWhoCalledItAndForHowLong()
+    {
+        JsonElement sent = Sent(MatchEventPayloads.TimeoutStarted(At, Map, 9, 2, 31));
+
+        Assert.Equal(
+            new[] { "time", "match_map_id", "round", "lineup", "state", "seconds" },
+            sent.EnumerateObject().Select(property => property.Name).ToArray()
+        );
+        Assert.Equal(9, sent.GetProperty("round").GetInt32());
+        Assert.Equal(2, sent.GetProperty("lineup").GetInt32());
+        Assert.Equal("start", sent.GetProperty("state").GetString());
+        Assert.Equal(31, sent.GetProperty("seconds").GetInt32());
+    }
+
+    [Fact]
+    public void ATimeoutEndHasNoLength()
+    {
+        JsonElement sent = Sent(MatchEventPayloads.TimeoutEnded(At, Map, 9, 1));
+
+        Assert.Equal(1, sent.GetProperty("lineup").GetInt32());
+        Assert.Equal("end", sent.GetProperty("state").GetString());
+        Assert.Equal(JsonValueKind.Null, sent.GetProperty("seconds").ValueKind);
+    }
 }
