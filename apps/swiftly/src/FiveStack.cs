@@ -121,6 +121,8 @@ public partial class FiveStackPlugin : BasePlugin
         _idleMapReload = _serviceProvider.GetRequiredService<IdleMapReload>();
         _cameraSystem = _serviceProvider.GetRequiredService<CameraSystem>();
 
+        LockReplayRelay();
+
         _environmentService.Load();
 
         CommandUtility.Initialize(

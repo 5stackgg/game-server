@@ -1,6 +1,7 @@
 using FiveStack.Utilities;
 using Microsoft.Extensions.Logging;
 using SwiftlyS2.Shared.Commands;
+using SwiftlyS2.Shared.Convars;
 
 namespace FiveStack;
 
@@ -33,7 +34,23 @@ public partial class FiveStackPlugin
             return;
         }
 
-        if (ReplayRelay.Plan(false, name => _core.ConVar.FindAsString(name) != null).Stop)
+        LockReplayRelay();
+    }
+
+    private void LockReplayRelay()
+    {
+        ReplayRelayPlan plan = ReplayRelay.Plan(false, name => _core.ConVar.FindAsString(name) != null);
+
+        IConVar? password = plan.Lock ? _core.ConVar.FindAsString(ReplayRelay.Password) : null;
+
+        if (password != null)
+        {
+            password.ValueAsString = ReplayRelay.NewPassword(
+                _matchService.GetCurrentMatch()?.GetMatchData()?.password
+            );
+        }
+
+        if (plan.Stop)
         {
             _gameServer.SendCommands([ReplayRelay.StopCommand]);
         }

@@ -55,14 +55,39 @@ public class InstantReplayWiringTests
     }
 
     [Fact]
-    public void TheCommandStopsTheRelayWithNoMatch()
+    public void TheCommandLocksAndStopsTheRelayWithNoMatch()
     {
         string handler = Method(
             Code("FiveStack.Commands", "ReplayRelay.cs"),
             "public void OnReplayRelay("
         );
 
-        Before(handler, "if (match != null)", "_gameServer.SendCommands([ReplayRelay.StopCommand]);");
+        Before(handler, "if (match != null)", "LockReplayRelay();");
+    }
+
+    [Fact]
+    public void TheLockIsTheRelayOffPlan()
+    {
+        string lockRelay = Method(
+            Code("FiveStack.Commands", "ReplayRelay.cs"),
+            "private void LockReplayRelay("
+        );
+
+        Before(lockRelay, "ReplayRelay.Plan(false,", "ReplayRelay.Password");
+        Before(lockRelay, "ReplayRelay.Password", "_gameServer.SendCommands([ReplayRelay.StopCommand]);");
+    }
+
+    [Fact]
+    public void InstanceOneIsLockedOnLoadAndEveryMapStart()
+    {
+        string load = Method(Code("FiveStack.cs"), "public override void Load(");
+
+        Before(load, "_gameServer = _serviceProvider.GetRequiredService<GameServer>();", "LockReplayRelay();");
+        Before(load, "LockReplayRelay();", "Core.Event.OnMapLoad += OnMapLoad;");
+        Assert.Matches(
+            @"^public async void OnMapLoad\(IOnMapLoadEvent @event\)\s*\{\s*LockReplayRelay\(\);",
+            Method(Code("FiveStack.Events", "MapChange.cs"), "public async void OnMapLoad(")
+        );
     }
 
     [Fact]

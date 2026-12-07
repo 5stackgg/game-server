@@ -69,6 +69,8 @@ public partial class FiveStackPlugin : BasePlugin
 
     public override void Load(bool hotReload)
     {
+        LockReplayRelay();
+
         RegisterListener<Listeners.OnGameServerSteamAPIActivated>(_steamAPI.OnSteamAPIActivated);
         RegisterListener<Listeners.OnGameServerSteamAPIDeactivated>(
             _steamAPI.OnSteamAPIDeactivated

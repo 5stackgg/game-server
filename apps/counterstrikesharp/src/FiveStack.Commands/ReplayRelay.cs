@@ -30,7 +30,23 @@ public partial class FiveStackPlugin
             return;
         }
 
-        if (ReplayRelay.Plan(false, name => ConVar.Find(name) != null).Stop)
+        LockReplayRelay();
+    }
+
+    private void LockReplayRelay()
+    {
+        ReplayRelayPlan plan = ReplayRelay.Plan(false, name => ConVar.Find(name) != null);
+
+        if (plan.Lock)
+        {
+            ConVar
+                .Find(ReplayRelay.Password)
+                ?.SetValue(
+                    ReplayRelay.NewPassword(_matchService.GetCurrentMatch()?.GetMatchData()?.password)
+                );
+        }
+
+        if (plan.Stop)
         {
             _gameServer.SendCommands([ReplayRelay.StopCommand]);
         }
