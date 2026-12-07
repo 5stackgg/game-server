@@ -1,3 +1,4 @@
+using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Attributes.Registration;
 using FiveStack.Entities;
@@ -61,6 +62,7 @@ public partial class FiveStackPlugin
                 { "in_air", @event.Attackerinair },
                 { "headshot", @event.Headshot },
                 { "round", _gameServer.GetCurrentRound() },
+                { "tick", Server.TickCount },
                 { "attacker_steam_id", attacker != null ? attacker.SteamID.ToString() : "" },
                 {
                     "attacker_team",

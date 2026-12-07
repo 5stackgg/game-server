@@ -10,6 +10,8 @@ public partial class FiveStackPlugin
 
     public async void OnMapLoad(IOnMapLoadEvent @event)
     {
+        LockReplayRelay();
+
         FiveStack.Utilities.MatchUtility.InvalidateCache();
 
         _logger.LogInformation("map changed: precaching models");

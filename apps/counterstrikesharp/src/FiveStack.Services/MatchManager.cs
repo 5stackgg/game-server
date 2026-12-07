@@ -264,6 +264,7 @@ public class MatchManager
         _phaseTimers.Clear();
 
         _timeoutSystem.Reset();
+        _timeoutSystem.EndTacticalTimeout();
 
         if (readySystem.IsWaitingForReady())
         {
@@ -1962,6 +1963,8 @@ public class MatchManager
             return;
         }
 
+        ApplyReplayRelay();
+
         ConVar.Find("tv_delay")?.SetValue(_matchData.options.tv_delay);
         ConVar.Find("tv_record_immediate")?.SetValue(1);
 
@@ -1990,10 +1993,66 @@ public class MatchManager
         }
     }
 
+    public void SetReplayRelay(bool enabled)
+    {
+        if (_matchData != null)
+        {
+            _matchData.options.replay_relay = enabled;
+        }
+
+        ApplyReplayRelay();
+    }
+
+    private void ApplyReplayRelay()
+    {
+        ReplayRelayPlan plan = ReplayRelay.Plan(
+            ReplayRelay.Wanted(_matchData),
+            name => ConVar.Find(name) != null
+        );
+
+        if (plan.Warning != null)
+        {
+            _logger.LogWarning(plan.Warning);
+        }
+
+        if (plan.Lock)
+        {
+            ConVar
+                .Find(ReplayRelay.Password)
+                ?.SetValue(ReplayRelay.NewPassword(_matchData?.password));
+        }
+
+        if (plan.Stop)
+        {
+            _gameServer.SendCommands([ReplayRelay.StopCommand]);
+        }
+
+        if (!plan.Start || _matchData == null)
+        {
+            return;
+        }
+
+        string url = ReplayRelay.Url(_environmentService.GetRelayUrl(), _matchData.id);
+        _logger.LogInformation($"Replay relay URL: {url}");
+
+        ConVar.Find(ReplayRelay.Delay)?.SetValue(0);
+        ConVar.Find(ReplayRelay.BroadcastUrl)?.SetValue(url);
+        ConVar.Find(ReplayRelay.BroadcastOriginAuth)?.SetValue(ReplayRelay.OriginAuth(_matchData));
+
+        HibernationUtility.NextFrame(() =>
+        {
+            if (ReplayRelay.Wanted(_matchData))
+            {
+                _gameServer.SendCommands([ReplayRelay.StartCommand]);
+            }
+        });
+    }
+
     public void Reset()
     {
         _logger.LogInformation("resetting match state");
         EndPhase();
+        SetReplayRelay(false);
         _resumeMessageTimer = null;
         _mapChangeCountdownTimer?.Kill();
         _mapChangeCountdownTimer = null;

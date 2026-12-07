@@ -32,6 +32,7 @@ public class EntityContractTests
             "timeout_setting": "CoachAndPlayers",
             "tech_timeout_setting": "CoachAndPlayers",
             "use_playcast": false,
+            "replay_relay": true,
             "show_elo_ranks": true,
             "cfg_overrides": { "sv_cheats": "0", "Global": "mp_freezetime 3", "Plugin.inventory-simulator": "invsim_ws_enabled 1" },
             "cfg_execs": ["global", "plugin.inventory-simulator", "mode"]
@@ -103,6 +104,7 @@ public class EntityContractTests
         Assert.Equal(7, options.round_restart_delay);
         Assert.True(options.halftime_pausematch);
         Assert.True(options.camera_required);
+        Assert.True(options.replay_relay);
         Assert.Equal("0", options.cfg_overrides["sv_cheats"]);
         Assert.Equal("mp_freezetime 3", options.cfg_overrides["Global"]);
 

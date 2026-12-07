@@ -13,6 +13,8 @@ public partial class FiveStackPlugin
         RegisterListener<Listeners.OnMapStart>(
             async (mapName) =>
             {
+                LockReplayRelay();
+
                 _logger.LogInformation("map changed: precaching models");
 
                 Server.PrecacheModel(ModelPathCtmSas);

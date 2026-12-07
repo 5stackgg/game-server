@@ -121,6 +121,8 @@ public partial class FiveStackPlugin : BasePlugin
         _idleMapReload = _serviceProvider.GetRequiredService<IdleMapReload>();
         _cameraSystem = _serviceProvider.GetRequiredService<CameraSystem>();
 
+        LockReplayRelay();
+
         _environmentService.Load();
 
         CommandUtility.Initialize(
@@ -266,6 +268,7 @@ public partial class FiveStackPlugin : BasePlugin
         {
             ClanTagUtility.Unhook();
 
+            _matchService.GetCurrentMatch()?.timeoutSystem.StopWatchingTacticalTimeout();
             _matchService.GetCurrentMatch()?.Reset();
             _matchService.StayAwake(false);
 
