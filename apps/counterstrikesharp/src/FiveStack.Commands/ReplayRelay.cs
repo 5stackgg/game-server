@@ -2,6 +2,7 @@ using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Attributes.Registration;
 using CounterStrikeSharp.API.Modules.Commands;
 using FiveStack.Utilities;
+using Microsoft.Extensions.Logging;
 
 namespace FiveStack;
 
@@ -11,11 +12,12 @@ public partial class FiveStackPlugin
     [CommandHelper(whoCanExecute: CommandUsage.SERVER_ONLY)]
     public void OnReplayRelay(CCSPlayerController? player, CommandInfo command)
     {
-        bool? enabled = ReplayRelay.Toggle(command.ArgByIndex(1));
+        string arg = command.ArgByIndex(1) ?? "";
+        bool? enabled = ReplayRelay.Toggle(arg);
 
         if (enabled == null)
         {
-            command.ReplyToCommand($"Usage: {ReplayRelay.Command} <0|1>");
+            _logger.LogWarning($"{ReplayRelay.Command} takes 0 or 1, not '{arg}'");
             return;
         }
 

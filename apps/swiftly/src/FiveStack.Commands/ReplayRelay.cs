@@ -1,4 +1,5 @@
 using FiveStack.Utilities;
+using Microsoft.Extensions.Logging;
 using SwiftlyS2.Shared.Commands;
 
 namespace FiveStack;
@@ -15,11 +16,12 @@ public partial class FiveStackPlugin
             return;
         }
 
-        bool? enabled = ReplayRelay.Toggle(context.Args.Length > 0 ? context.Args[0] : null);
+        string arg = context.Args.Length > 0 ? context.Args[0] : "";
+        bool? enabled = ReplayRelay.Toggle(arg);
 
         if (enabled == null)
         {
-            context.Reply($"Usage: {ReplayRelay.Command} <0|1>");
+            _logger.LogWarning($"{ReplayRelay.Command} takes 0 or 1, not '{arg}'");
             return;
         }
 
