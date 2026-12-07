@@ -2,8 +2,6 @@ using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Xunit;
 
-// The relay plan, the payloads and the timeout tracker are tested on their own;
-// acting on them needs the engine, so these read the plugin.
 public class InstantReplayWiringTests
 {
     private static string SourceDir([CallerFilePath] string testFile = "")
@@ -33,65 +31,108 @@ public class InstantReplayWiringTests
         return source[from..to];
     }
 
+    private static void Before(string source, string first, string then)
+    {
+        int at = source.IndexOf(first, StringComparison.Ordinal);
+        int later = source.IndexOf(then, StringComparison.Ordinal);
+
+        Assert.True(at >= 0, $"{first} is gone");
+        Assert.True(later > at, $"{then} does not come after {first}");
+    }
+
+    private static string Relay()
+    {
+        return Method(Code("FiveStack.Services", "MatchManager.cs"), "private void ApplyReplayRelay(");
+    }
+
     [Fact]
     public void OnlyTheServerCanStartTheRelay()
+    {
+        Assert.Matches(
+            @"^public void OnReplayRelay\(ICommandContext context\)\s*\{\s*if \(context\.IsSentByPlayer\)\s*\{\s*return;",
+            Method(Code("FiveStack.Commands", "ReplayRelay.cs"), "public void OnReplayRelay(")
+        );
+    }
+
+    [Fact]
+    public void TheCommandStopsTheRelayWithNoMatch()
     {
         string handler = Method(
             Code("FiveStack.Commands", "ReplayRelay.cs"),
             "public void OnReplayRelay("
         );
 
-        Assert.Matches(
-            @"^public void OnReplayRelay\(ICommandContext context\)\s*\{\s*if \(context\.IsSentByPlayer\)\s*\{\s*return;",
-            handler
+        Before(handler, "if (match != null)", "_gameServer.SendCommands([ReplayRelay.StopCommand]);");
+    }
+
+    [Fact]
+    public void EveryBroadcastSetupLocksInstanceOneFirst()
+    {
+        Before(
+            Method(Code("FiveStack.Services", "MatchManager.cs"), "public void SetupBroadcast("),
+            "ApplyReplayRelay();",
+            "\"tv_delay\""
         );
     }
 
     [Fact]
-    public void EveryBroadcastSetupAppliesTheRelay()
+    public void ThePasswordIsSetBeforeTheRelayCanStart()
+    {
+        Before(Relay(), "ReplayRelay.Password", "ReplayRelay.Delay");
+        Before(Relay(), "ReplayRelay.Password", "ReplayRelay.StartCommand");
+    }
+
+    [Fact]
+    public void TheNextFrameChecksTheRelayIsStillWanted()
+    {
+        Assert.Matches(
+            @"Next(Frame|Tick)\(\(\) =>\s*\{\s*if \(ReplayRelay\.Wanted\(_matchData\)\)\s*\{\s*_gameServer\.SendCommands\(\[ReplayRelay\.StartCommand\]\);",
+            Relay()
+        );
+    }
+
+    [Fact]
+    public void AResetMatchStopsTheRelay()
     {
         Assert.Contains(
-            "SetupReplayRelay();",
-            Method(Code("FiveStack.Services", "MatchManager.cs"), "public void SetupBroadcast(")
+            "SetReplayRelay(false);",
+            Method(Code("FiveStack.Services", "MatchManager.cs"), "public void Reset(")
+        );
+    }
+
+    [Fact]
+    public void AnUnloadStopsTheTimeoutWatchBeforeTheReset()
+    {
+        Before(
+            Method(Code("FiveStack.cs"), "public override void Unload("),
+            "timeoutSystem.StopWatchingTacticalTimeout();",
+            "?.Reset();"
         );
     }
 
     [Fact]
     public void OnlyAnInPlayRoundGoesLive()
     {
-        string freezeEnd = Method(
-            Code("FiveStack.Events", "RoundStart.cs"),
-            "public HookResult OnRoundFreezeEnd("
+        Before(
+            Method(Code("FiveStack.Events", "RoundStart.cs"), "public HookResult OnRoundFreezeEnd("),
+            "matchManager.IsInPlay()",
+            "\"roundLive\""
         );
-
-        int inPlay = freezeEnd.IndexOf("matchManager.IsInPlay()", StringComparison.Ordinal);
-        int publish = freezeEnd.IndexOf("\"roundLive\"", StringComparison.Ordinal);
-
-        Assert.True(inPlay >= 0, "the in-play check is gone");
-        Assert.True(publish > inPlay, "roundLive is not behind the in-play check");
     }
 
     [Fact]
     public void TimeoutsAreWatchedFromAnInPlayRoundStart()
     {
-        string roundStart = Method(
-            Code("FiveStack.Events", "RoundStart.cs"),
-            "public HookResult OnRoundStart("
+        Before(
+            Method(Code("FiveStack.Events", "RoundStart.cs"), "public HookResult OnRoundStart("),
+            "if (!isInPlay)",
+            "timeoutSystem.WatchTacticalTimeout();"
         );
-
-        int inPlay = roundStart.IndexOf("if (!isInPlay)", StringComparison.Ordinal);
-        int watch = roundStart.IndexOf("timeoutSystem.WatchTacticalTimeout();", StringComparison.Ordinal);
-
-        Assert.True(inPlay >= 0, "the in-play check is gone");
-        Assert.True(watch > inPlay, "the timeout watch is not behind the in-play check");
     }
 
     [Fact]
     public void AKillSaysItsTick()
     {
-        Assert.Contains(
-            "{ \"tick\", ",
-            Code("FiveStack.Events", "PlayerKills.cs")
-        );
+        Assert.Contains("{ \"tick\", ", Code("FiveStack.Events", "PlayerKills.cs"));
     }
 }

@@ -1,8 +1,6 @@
 using FiveStack.Utilities;
 using Xunit;
 
-// CS2 says nothing when a tactical timeout runs or ends, so the plugin watches
-// its state through freeze time and reports the changes.
 public class TacticalTimeoutTrackerTests
 {
     [Fact]
@@ -73,6 +71,19 @@ public class TacticalTimeoutTrackerTests
 
         Assert.Equal(new TacticalTimeoutChange(Terrorist: true, Started: false), tracker.End());
         Assert.Null(tracker.End());
+    }
+
+    [Fact]
+    public void AnUnloadForgetsItWithoutAnEnd()
+    {
+        TacticalTimeoutTracker tracker = new();
+
+        tracker.Observe(terroristActive: true, ctActive: false, freezePeriod: true);
+        tracker.Forget();
+
+        Assert.False(tracker.Running);
+        Assert.Null(tracker.End());
+        Assert.Null(tracker.Observe(terroristActive: false, ctActive: false, freezePeriod: true));
     }
 
     [Theory]

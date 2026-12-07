@@ -50,6 +50,11 @@ namespace FiveStack.Utilities
             return new TacticalTimeoutChange(terrorist, false);
         }
 
+        public void Forget()
+        {
+            _terrorist = null;
+        }
+
         public bool KeepWatching(bool freezePeriod)
         {
             return freezePeriod || Running;

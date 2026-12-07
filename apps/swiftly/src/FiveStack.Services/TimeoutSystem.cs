@@ -1672,6 +1672,14 @@ public class TimeoutSystem
         }
     }
 
+    public void StopWatchingTacticalTimeout()
+    {
+        _matchService.GetCurrentMatch()?.KillPhaseTimer(_tacticalTimeoutWatch);
+        _tacticalTimeoutWatch = null;
+        _tacticalTimeout.Forget();
+        _tacticalTimeoutCall = null;
+    }
+
     private void CheckTacticalTimeout()
     {
         CCSGameRules? rules = MatchUtility.Rules();

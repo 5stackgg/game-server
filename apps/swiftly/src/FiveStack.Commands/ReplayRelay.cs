@@ -25,6 +25,17 @@ public partial class FiveStackPlugin
             return;
         }
 
-        _matchService.GetCurrentMatch()?.SetReplayRelay(enabled.Value);
+        MatchManager? match = _matchService.GetCurrentMatch();
+
+        if (match != null)
+        {
+            match.SetReplayRelay(enabled.Value);
+            return;
+        }
+
+        if (ReplayRelay.Plan(false, name => _core.ConVar.FindAsString(name) != null).Stop)
+        {
+            _gameServer.SendCommands([ReplayRelay.StopCommand]);
+        }
     }
 }

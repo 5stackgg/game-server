@@ -1963,6 +1963,8 @@ public class MatchManager
             return;
         }
 
+        ApplyReplayRelay();
+
         ConVar.Find("tv_delay")?.SetValue(_matchData.options.tv_delay);
         ConVar.Find("tv_record_immediate")?.SetValue(1);
 
@@ -1989,57 +1991,60 @@ public class MatchManager
         {
             ConVar.Find("sv_deltaticks_enforce")?.SetValue(0);
         }
-
-        SetupReplayRelay();
     }
 
     public void SetReplayRelay(bool enabled)
     {
-        if (_matchData == null)
+        if (_matchData != null)
         {
-            return;
+            _matchData.options.replay_relay = enabled;
         }
 
-        _matchData.options.replay_relay = enabled;
-        SetupReplayRelay();
+        ApplyReplayRelay();
     }
 
-    private void SetupReplayRelay()
+    private void ApplyReplayRelay()
     {
-        if (_matchData == null)
+        ReplayRelayPlan plan = ReplayRelay.Plan(
+            ReplayRelay.Wanted(_matchData),
+            name => ConVar.Find(name) != null
+        );
+
+        if (plan.Warning != null)
+        {
+            _logger.LogWarning(plan.Warning);
+        }
+
+        if (plan.Lock)
+        {
+            ConVar
+                .Find(ReplayRelay.Password)
+                ?.SetValue(ReplayRelay.NewPassword(_matchData?.password));
+        }
+
+        if (plan.Stop)
+        {
+            _gameServer.SendCommands([ReplayRelay.StopCommand]);
+        }
+
+        if (!plan.Start || _matchData == null)
         {
             return;
         }
 
-        ReplayRelay relay = ReplayRelay.For(_matchData, _environmentService.GetRelayUrl());
-        List<string> missing = relay.Missing(name => ConVar.Find(name) != null);
+        string url = ReplayRelay.Url(_environmentService.GetRelayUrl(), _matchData.id);
+        _logger.LogInformation($"Replay relay URL: {url}");
 
-        if (missing.Count > 0)
-        {
-            if (relay.Broadcast)
-            {
-                _logger.LogWarning(ReplayRelay.MissingWarning(missing));
-            }
-
-            return;
-        }
-
-        if (!relay.Broadcast)
-        {
-            _gameServer.SendCommands([relay.BroadcastCommand]);
-            return;
-        }
-
-        _logger.LogInformation($"Replay relay URL: {relay.Url}");
-
-        ConVar.Find(ReplayRelay.MaxClients)?.SetValue(0);
         ConVar.Find(ReplayRelay.Delay)?.SetValue(0);
-        ConVar.Find(ReplayRelay.BroadcastUrl)?.SetValue(relay.Url);
-        ConVar.Find(ReplayRelay.BroadcastOriginAuth)?.SetValue(relay.OriginAuth);
+        ConVar.Find(ReplayRelay.BroadcastUrl)?.SetValue(url);
+        ConVar.Find(ReplayRelay.BroadcastOriginAuth)?.SetValue(ReplayRelay.OriginAuth(_matchData));
 
         HibernationUtility.NextFrame(() =>
         {
-            _gameServer.SendCommands([relay.BroadcastCommand]);
+            if (ReplayRelay.Wanted(_matchData))
+            {
+                _gameServer.SendCommands([ReplayRelay.StartCommand]);
+            }
         });
     }
 
@@ -2047,6 +2052,7 @@ public class MatchManager
     {
         _logger.LogInformation("resetting match state");
         EndPhase();
+        SetReplayRelay(false);
         _resumeMessageTimer = null;
         _mapChangeCountdownTimer?.Kill();
         _mapChangeCountdownTimer = null;

@@ -1,6 +1,7 @@
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Attributes.Registration;
 using CounterStrikeSharp.API.Modules.Commands;
+using CounterStrikeSharp.API.Modules.Cvars;
 using FiveStack.Utilities;
 using Microsoft.Extensions.Logging;
 
@@ -21,6 +22,17 @@ public partial class FiveStackPlugin
             return;
         }
 
-        _matchService.GetCurrentMatch()?.SetReplayRelay(enabled.Value);
+        MatchManager? match = _matchService.GetCurrentMatch();
+
+        if (match != null)
+        {
+            match.SetReplayRelay(enabled.Value);
+            return;
+        }
+
+        if (ReplayRelay.Plan(false, name => ConVar.Find(name) != null).Stop)
+        {
+            _gameServer.SendCommands([ReplayRelay.StopCommand]);
+        }
     }
 }

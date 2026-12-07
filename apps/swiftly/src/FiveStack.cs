@@ -266,6 +266,7 @@ public partial class FiveStackPlugin : BasePlugin
         {
             ClanTagUtility.Unhook();
 
+            _matchService.GetCurrentMatch()?.timeoutSystem.StopWatchingTacticalTimeout();
             _matchService.GetCurrentMatch()?.Reset();
             _matchService.StayAwake(false);
 
