@@ -3,8 +3,7 @@ using FiveStack.Utilities;
 using Xunit;
 
 // CS2 carries the fraction of a hit's damage to the next one, so a hit can take
-// one more health than player_hurt's dmg_health says. Seen in our test demo:
-// 77 -> 53 reported as 23, and DEAFCS's 71 -> 54 reported as 16.
+// one more health than player_hurt's dmg_health says.
 public class DamageTakenTests
 {
     [Theory]
