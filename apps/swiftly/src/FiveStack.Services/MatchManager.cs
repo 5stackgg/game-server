@@ -2002,8 +2002,10 @@ public class MatchManager
 
     private void ApplyReplayRelay()
     {
+        string relayUrl = _environmentService.GetRelayUrl();
         ReplayRelayPlan plan = ReplayRelay.Plan(
             ReplayRelay.Wanted(_matchData),
+            relayUrl,
             name => _core.ConVar.FindAsString(name) != null
         );
 
@@ -2030,7 +2032,7 @@ public class MatchManager
             return;
         }
 
-        string url = ReplayRelay.Url(_environmentService.GetRelayUrl(), _matchData.id);
+        string url = ReplayRelay.Url(relayUrl, _matchData.id);
         _logger.LogInformation($"Replay relay URL: {url}");
 
         SetConVar(ReplayRelay.Delay, 0);

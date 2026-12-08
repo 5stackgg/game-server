@@ -32,7 +32,7 @@ namespace FiveStack.Utilities
             return $"{match.id}:{match.password}";
         }
 
-        public static ReplayRelayPlan Plan(bool wanted, Func<string, bool> exists)
+        public static ReplayRelayPlan Plan(bool wanted, string? relayUrl, Func<string, bool> exists)
         {
             string[] required = wanted
                 ? new[] { Password, Delay, BroadcastUrl, BroadcastOriginAuth, BroadcastToggle }

@@ -39,7 +39,11 @@ public partial class FiveStackPlugin
 
     private void LockReplayRelay()
     {
-        ReplayRelayPlan plan = ReplayRelay.Plan(false, name => _core.ConVar.FindAsString(name) != null);
+        ReplayRelayPlan plan = ReplayRelay.Plan(
+            false,
+            null,
+            name => _core.ConVar.FindAsString(name) != null
+        );
 
         IConVar? password = plan.Lock ? _core.ConVar.FindAsString(ReplayRelay.Password) : null;
 
