@@ -22,9 +22,12 @@ if [ "${GAME_ID}" = "740" ]; then
     GAME_ARGS="-game csgo"
 else
     SERVER_BINARY="${INSTANCE_SERVER_DIR}/game/bin/linuxsteamrt64/cs2"
-    # Every server on a node shares its network, and TV 1 defaults to 27021 on all of them.
-    # Each gets its own TV 1 port below the node port ranges (30000 and up), from its game port.
-    GAME_ARGS="+tv_port1 $(( 27021 + ((SERVER_PORT - 30000) % 2979 + 2979) % 2979 ))"
+    GAME_ARGS=""
+    # Servers on a node share its network, and TV 1 defaults to 27021 on every one of them.
+    # On a node range (30000 and up) each gets its own TV 1 port, between Steam's 27015-27040 and the ranges.
+    if [ "${SERVER_PORT:-0}" -ge 30000 ]; then
+        GAME_ARGS="+tv_port1 $(( 27041 + (SERVER_PORT - 30000) % 2959 ))"
+    fi
     case "${SERVER_TYPE}" in
         Ranked|Competitive)
             GAME_ARGS="${GAME_ARGS} -allow_round_backup_files"

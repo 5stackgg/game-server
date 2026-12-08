@@ -79,19 +79,19 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
     fail "$name dropped EXTRA_GAME_PARAMS: $(printf '%s' "$args" | tr '\n' ' ')"
   fi
 
-  echo "$name puts TV 1 of the first server in a 30000 range on 27021"
-  tv1="$(arg_after "$(launch_args "$server_sh" 730 Competitive 30000 30001)" "+tv_port1")"
-  if [ "$tv1" != "27021" ]; then
+  echo "$name puts TV 1 of a match server on the first port of a 30000 range on 27041"
+  tv1="$(arg_after "$(launch_args "$server_sh" 730 "" 30000 30001)" "+tv_port1")"
+  if [ "$tv1" != "27041" ]; then
     fail "$name put TV 1 of port 30000 on '$tv1'"
   fi
 
-  for range_start in 30000 45001 65000; do
-    echo "$name gives 60 servers on a node from $range_start their own TV 1 ports below the node ranges"
+  for range_start in 30000 30001 32648; do
+    echo "$name gives 60 match servers from $range_start their own TV 1 ports, clear of Steam and the node ranges"
     seen=" "
     for ((slot = 0; slot < 60; slot++)); do
       port=$((range_start + slot * 2))
-      tv1="$(arg_after "$(launch_args "$server_sh" 730 Competitive "$port" "$((port + 1))")" "+tv_port1")"
-      if [ -z "$tv1" ] || [ "$tv1" -lt 27021 ] || [ "$tv1" -ge 30000 ]; then
+      tv1="$(arg_after "$(launch_args "$server_sh" 730 "" "$port" "$((port + 1))")" "+tv_port1")"
+      if [ -z "$tv1" ] || [ "$tv1" -lt 27041 ] || [ "$tv1" -ge 30000 ]; then
         fail "$name put TV 1 of port $port on '$tv1'"
         break
       fi
@@ -105,15 +105,22 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
     done
   done
 
-  echo "$name keeps TV 1 of the dev servers (27015-27017) off their ports (27015-27017, 27020-27022)"
-  for port in 27015 27016 27017; do
-    tv1="$(arg_after "$(launch_args "$server_sh" 730 Competitive "$port" "$((port + 5))")" "+tv_port1")"
-    case "$tv1" in
-      "" | 27015 | 27016 | 27017 | 27020 | 27021 | 27022)
-        fail "$name put TV 1 of dev port $port on '$tv1'"
-        ;;
-    esac
+  echo "$name gives a Competitive server the same TV 1 port as a match server"
+  if [ "$(arg_after "$(launch_args "$server_sh" 730 Competitive 30010 30011)" "+tv_port1")" != "27051" ]; then
+    fail "$name moved TV 1 of a Competitive server"
+  fi
+
+  echo "$name leaves TV 1 at its default below the node ranges"
+  for port in 27015 27016 27017 27025 29998; do
+    if has_arg "$(launch_args "$server_sh" 730 "" "$port" "$((port + 5))")" "+tv_port1"; then
+      fail "$name set a TV 1 port for game port $port"
+    fi
   done
+
+  echo "$name leaves TV 1 alone on csgo"
+  if has_arg "$(launch_args "$server_sh" 740 "" 30000 30001)" "+tv_port1"; then
+    fail "$name set a TV 1 port on csgo"
+  fi
 done
 
 if [ "$failures" -gt 0 ]; then
