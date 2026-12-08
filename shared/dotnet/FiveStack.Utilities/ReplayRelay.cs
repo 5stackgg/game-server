@@ -19,7 +19,7 @@ namespace FiveStack.Utilities
 
         public static bool Wanted(MatchData? match)
         {
-            return match != null && match.options.use_playcast && match.options.replay_relay;
+            return match != null && match.options.replay_relay;
         }
 
         public static string Url(string relayUrl, Guid matchId)
@@ -38,15 +38,25 @@ namespace FiveStack.Utilities
                 ? new[] { Password, Delay, BroadcastUrl, BroadcastOriginAuth, BroadcastToggle }
                 : new[] { Password };
             List<string> missing = required.Where(name => !exists(name)).ToList();
-            bool start = wanted && missing.Count == 0;
+            bool noRelay = wanted && string.IsNullOrWhiteSpace(relayUrl);
+            bool start = wanted && missing.Count == 0 && !noRelay;
+
+            string? warning = null;
+
+            if (missing.Count > 0)
+            {
+                warning = $"Replay relay off: this CS2 has no {string.Join(", ", missing)}";
+            }
+            else if (noRelay)
+            {
+                warning = "Replay relay off: there is no relay URL";
+            }
 
             return new ReplayRelayPlan(
                 exists(Password),
                 start,
                 !start && exists(BroadcastToggle),
-                missing.Count > 0
-                    ? $"Replay relay off: this CS2 has no {string.Join(", ", missing)}"
-                    : null
+                warning
             );
         }
 

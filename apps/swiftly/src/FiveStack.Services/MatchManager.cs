@@ -2014,20 +2014,23 @@ public class MatchManager
             _logger.LogWarning(plan.Warning);
         }
 
-        if (
+        bool lockFailed =
             plan.Lock
-            && !TrySetConVar(ReplayRelay.Password, ReplayRelay.NewPassword(_matchData?.password))
-        )
+            && !TrySetConVar(ReplayRelay.Password, ReplayRelay.NewPassword(_matchData?.password));
+
+        if (lockFailed)
         {
-            _logger.LogWarning($"Could not set {ReplayRelay.Password}");
+            _logger.LogWarning(
+                $"Could not set {ReplayRelay.Password}, so the replay relay stays off"
+            );
         }
 
-        if (plan.Stop)
+        if (plan.Stop || (plan.Start && lockFailed))
         {
             _gameServer.SendCommands([ReplayRelay.StopCommand]);
         }
 
-        if (!plan.Start || _matchData == null)
+        if (!plan.Start || lockFailed || _matchData == null)
         {
             return;
         }
