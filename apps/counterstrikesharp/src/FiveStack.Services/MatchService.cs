@@ -49,6 +49,19 @@ public class MatchService
         MapLeftWaitingForTV?.Invoke();
     }
 
+    // Held here, as a match refresh replaces the MatchManager mid-load.
+    private readonly MapChangeGuard _mapChanges = new();
+
+    public bool TryBeginMapChange(string command)
+    {
+        return _mapChanges.TryBegin(command, DateTime.UtcNow);
+    }
+
+    public void MapLoaded()
+    {
+        _mapChanges.Loaded();
+    }
+
     private readonly FetchSequence _fetches = new();
 
     public async void GetMatchFromApi()

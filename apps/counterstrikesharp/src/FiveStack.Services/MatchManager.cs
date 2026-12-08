@@ -1180,6 +1180,16 @@ public class MatchManager
             return;
         }
 
+        string changeCommand = MapLoadUtility.ChangeCommand(map, Server.IsMapValid);
+
+        if (!_matchService.TryBeginMapChange(changeCommand))
+        {
+            _logger.LogInformation(
+                $"Not sending {changeCommand} again, it is still loading (match {_matchData?.id.ToString() ?? "none"})"
+            );
+            return;
+        }
+
         _gameServer.SendCommands(["tv_broadcast 0"]);
         Reset();
 
@@ -1190,7 +1200,6 @@ public class MatchManager
         // the previous map's mode was.
         string[] gameModeCommands = GetGameModeCommands();
 
-        string changeCommand = MapLoadUtility.ChangeCommand(map, Server.IsMapValid);
         _logger.LogInformation(
             $"Changing Map {map.name} with {changeCommand} (match {_matchData?.id.ToString() ?? "none"})"
         );
