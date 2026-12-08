@@ -1,3 +1,4 @@
+using FiveStack.Utilities;
 using Microsoft.Extensions.Logging;
 using SwiftlyS2.Shared.Events;
 using SwiftlyS2.Shared.StringTable;
@@ -6,8 +7,6 @@ namespace FiveStack;
 
 public partial class FiveStackPlugin
 {
-    private const string ServerWebsite = "https://5stack.gg";
-
     public async void OnMapLoad(IOnMapLoadEvent @event)
     {
         LockReplayRelay();
@@ -42,6 +41,11 @@ public partial class FiveStackPlugin
             return;
         }
 
-        infoPanel.SetOrAddStringUserData("motd", StringTableUserData.FromString(ServerWebsite));
+        infoPanel.SetOrAddStringUserData(
+            "motd",
+            StringTableUserData.FromString(
+                BrandUtility.Website(_environmentService.GetWebUrl(), _environmentService.GetApiUrl())
+            )
+        );
     }
 }

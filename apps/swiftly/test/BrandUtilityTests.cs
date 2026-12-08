@@ -25,15 +25,28 @@ public class BrandUtilityTests
     }
 
     [Theory]
-    [InlineData("https://api.5stack.gg", "5stack.gg")]
-    [InlineData("https://api.cs.adria.gg", "cs.adria.gg")]
-    [InlineData("https://api.cs.adria.gg/", "cs.adria.gg")]
-    [InlineData("https://api.panel.example:8443", "panel.example:8443")]
-    [InlineData("https://localhost:5585", "5stack.gg")]
-    [InlineData("", "5stack.gg")]
-    public void APanelSendsPlayersToItsOwnWebsite(string apiDomain, string host)
+    [InlineData("https://cs.adria.gg", "https://cs-api.adria.gg", "cs.adria.gg")]
+    [InlineData("https://cs.adria.gg/", null, "cs.adria.gg")]
+    [InlineData("http://192.168.1.20:3000", "http://192.168.1.20:5585", "192.168.1.20:3000")]
+    [InlineData(null, "https://api.5stack.gg", "5stack.gg")]
+    [InlineData(null, "https://api.cs.adria.gg", "cs.adria.gg")]
+    [InlineData("", "https://api.cs.adria.gg/", "cs.adria.gg")]
+    [InlineData(null, "https://api.panel.example:8443", "panel.example:8443")]
+    [InlineData("", "https://cs-api.adria.gg", "5stack.gg")]
+    [InlineData("not a url", "https://localhost:5585", "5stack.gg")]
+    [InlineData(null, "", "5stack.gg")]
+    public void APanelSendsPlayersToItsOwnWebsite(string? webDomain, string? apiDomain, string host)
     {
-        Assert.Equal(host, BrandUtility.LoginHost(apiDomain));
+        Assert.Equal(host, BrandUtility.LoginHost(webDomain, apiDomain));
+    }
+
+    [Theory]
+    [InlineData("https://cs.adria.gg/", null, "https://cs.adria.gg")]
+    [InlineData(null, "https://api.cs.adria.gg", "https://cs.adria.gg")]
+    [InlineData(null, null, "https://5stack.gg")]
+    public void TheScoreboardLinksThePanelsWebsite(string? webDomain, string? apiDomain, string website)
+    {
+        Assert.Equal(website, BrandUtility.Website(webDomain, apiDomain));
     }
 
     [Theory]

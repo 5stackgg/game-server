@@ -5,7 +5,7 @@ public static class BrandUtility
 {
     public const string DefaultName = "5Stack";
     public const string DefaultHostname = "5Stack.gg";
-    public const string DefaultLoginHost = "5stack.gg";
+    public const string DefaultWebsite = "https://5stack.gg";
     private const int MaxLength = 64;
 
     public static string? FromEnvironment() => Environment.GetEnvironmentVariable("BRAND_NAME");
@@ -14,21 +14,36 @@ public static class BrandUtility
 
     public static string Hostname(string? brandName) => Clean(brandName) ?? DefaultHostname;
 
-    // Where players are told to log in: a panel serves its api at api.<web host>.
-    public static string LoginHost(string? apiUrl)
+    // The panel's website: WEB_DOMAIN, else the api's host without "api.".
+    public static string Website(string? webUrl, string? apiUrl)
     {
         if (
-            !Uri.TryCreate(apiUrl, UriKind.Absolute, out Uri? api)
-            || api.Scheme != Uri.UriSchemeHttps
-            || !api.IdnHost.StartsWith("api.", StringComparison.OrdinalIgnoreCase)
-            || api.IdnHost.Length <= 4
+            Uri.TryCreate(webUrl, UriKind.Absolute, out Uri? web)
+            && (web.Scheme == Uri.UriSchemeHttps || web.Scheme == Uri.UriSchemeHttp)
+            && web.IdnHost.Length > 0
         )
         {
-            return DefaultLoginHost;
+            return web.GetLeftPart(UriPartial.Authority);
         }
 
-        string port = api.IsDefaultPort ? "" : $":{api.Port}";
-        return $"{api.IdnHost[4..]}{port}";
+        if (
+            Uri.TryCreate(apiUrl, UriKind.Absolute, out Uri? api)
+            && api.Scheme == Uri.UriSchemeHttps
+            && api.IdnHost.StartsWith("api.", StringComparison.OrdinalIgnoreCase)
+            && api.IdnHost.Length > 4
+        )
+        {
+            string port = api.IsDefaultPort ? "" : $":{api.Port}";
+            return $"https://{api.IdnHost[4..]}{port}";
+        }
+
+        return DefaultWebsite;
+    }
+
+    public static string LoginHost(string? webUrl, string? apiUrl)
+    {
+        Uri site = new(Website(webUrl, apiUrl));
+        return site.IsDefaultPort ? site.IdnHost : $"{site.IdnHost}:{site.Port}";
     }
 
     // The name lands in a convar and in chat: one line, no quotes or semicolons.

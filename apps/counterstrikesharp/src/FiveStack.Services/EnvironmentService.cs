@@ -18,6 +18,11 @@ public class EnvironmentService
         return Environment.GetEnvironmentVariable("API_DOMAIN") ?? GetConfig().API_DOMAIN;
     }
 
+    public string GetWebUrl()
+    {
+        return Environment.GetEnvironmentVariable("WEB_DOMAIN") ?? GetConfig().WEB_DOMAIN;
+    }
+
     public string GetRelayUrl()
     {
         return Environment.GetEnvironmentVariable("RELAY_DOMAIN") ?? GetConfig().RELAY_DOMAIN;
