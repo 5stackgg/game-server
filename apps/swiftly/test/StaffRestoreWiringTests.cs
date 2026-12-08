@@ -74,10 +74,22 @@ public class StaffRestoreWiringTests
         string restore = Method(Backups(), "public void RestoreRound(int round)");
 
         int busy = At(restore, "if (_restore.VotingOrLoading)");
-        int taken = At(restore, "bool staff = _staffRestore.Take(round, ActiveMapId(), DateTime.UtcNow);");
+        int taken = At(restore, "bool staff = _staffRestore.Take(round, ActiveMapId());");
         int gated = At(restore, "if (!CanRestoreRound(round, staff))");
 
         Assert.True(busy < taken && taken < gated);
+    }
+
+    [Fact]
+    public void AMapLoadEndsTheGrant()
+    {
+        string load = Method(Code("FiveStack.Events", "MapChange.cs"), "public async void OnMapLoad(");
+
+        Assert.True(
+            At(load, "_gameBackupRounds.EndStaffRestore();") < At(load, "await Task.Delay("),
+            "a grant outlives the map it was made on"
+        );
+        Assert.Contains("_staffRestore.End();", Method(Backups(), "public void EndStaffRestore("));
     }
 
     [Fact]

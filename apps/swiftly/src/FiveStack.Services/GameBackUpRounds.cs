@@ -925,7 +925,7 @@ public class GameBackUpRounds
             return;
         }
 
-        bool staff = _staffRestore.Take(round, ActiveMapId(), DateTime.UtcNow);
+        bool staff = _staffRestore.Take(round, ActiveMapId());
 
         if (!CanRestoreRound(round, staff))
         {
@@ -1051,10 +1051,15 @@ public class GameBackUpRounds
         );
     }
 
+    public void EndStaffRestore()
+    {
+        _staffRestore.End();
+    }
+
     // Only restore_round's staff argument grants one, once its own checks pass.
     public void GrantStaffRestore(int round)
     {
-        _staffRestore.Grant(round, ActiveMapId(), DateTime.UtcNow);
+        _staffRestore.Grant(round, ActiveMapId());
 
         (int connectedPlayers, int expectedPlayers) = RosterCount();
         _logger.LogWarning(

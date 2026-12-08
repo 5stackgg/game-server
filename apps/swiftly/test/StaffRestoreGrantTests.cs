@@ -1,3 +1,4 @@
+using System.Reflection;
 using FiveStack.Utilities;
 using Xunit;
 
@@ -6,12 +7,11 @@ public class StaffRestoreGrantTests
     private const int Round = 20;
 
     private static readonly Guid Map = Guid.NewGuid();
-    private static readonly DateTime Granted = new(2026, 12, 8, 20, 0, 0, DateTimeKind.Utc);
 
     private static StaffRestoreGrant GrantedFor(int round, Guid? map)
     {
         StaffRestoreGrant grant = new();
-        grant.Grant(round, map, Granted);
+        grant.Grant(round, map);
 
         return grant;
     }
@@ -19,7 +19,7 @@ public class StaffRestoreGrantTests
     [Fact]
     public void TheLoadOfTheGrantedRoundAndMapSkipsTheReconnectCheck()
     {
-        Assert.True(GrantedFor(Round, Map).Take(Round, Map, Granted.AddSeconds(3)));
+        Assert.True(GrantedFor(Round, Map).Take(Round, Map));
     }
 
     [Fact]
@@ -27,40 +27,78 @@ public class StaffRestoreGrantTests
     {
         StaffRestoreGrant grant = GrantedFor(Round, Map);
 
-        Assert.True(grant.Take(Round, Map, Granted.AddSeconds(3)));
-        Assert.False(grant.Take(Round, Map, Granted.AddSeconds(4)));
+        Assert.True(grant.Take(Round, Map));
+        Assert.False(grant.Take(Round, Map));
     }
 
     [Fact]
-    public void AGrantLastsTwoMinutes()
+    public void AnAnswerLongAfterTheCommandStillLoads()
     {
-        Assert.Equal(TimeSpan.FromMinutes(2), StaffRestoreGrant.Lifetime);
-        Assert.True(GrantedFor(Round, Map).Take(Round, Map, Granted + StaffRestoreGrant.Lifetime));
-        Assert.False(
-            GrantedFor(Round, Map).Take(Round, Map, Granted + StaffRestoreGrant.Lifetime + TimeSpan.FromSeconds(1))
+        Assert.DoesNotContain(
+            typeof(StaffRestoreGrant).GetFields(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic),
+            field => field.FieldType.FullName!.Contains("DateTime") || field.FieldType.FullName!.Contains("TimeSpan")
         );
+        Assert.True(GrantedFor(Round, Map).Take(Round, Map));
     }
 
     [Fact]
-    public void AnotherRoundGetsNoSkipAndEndsTheGrant()
+    public void ARepeatedStaffCommandLoadsOnce()
+    {
+        StaffRestoreGrant grant = GrantedFor(Round, Map);
+        grant.Grant(Round, Map);
+
+        Assert.True(grant.Take(Round, Map));
+        Assert.False(grant.Take(Round, Map));
+    }
+
+    [Fact]
+    public void AStaffCommandForAnotherRoundReplacesTheGrant()
+    {
+        StaffRestoreGrant grant = GrantedFor(Round, Map);
+        grant.Grant(Round - 2, Map);
+
+        Assert.False(grant.Take(Round, Map));
+        Assert.True(grant.Take(Round - 2, Map));
+    }
+
+    [Fact]
+    public void AnotherRoundsAnswerLeavesTheGrant()
     {
         StaffRestoreGrant grant = GrantedFor(Round, Map);
 
-        Assert.False(grant.Take(Round - 1, Map, Granted.AddSeconds(3)));
-        Assert.False(grant.Take(Round, Map, Granted.AddSeconds(4)));
+        Assert.False(grant.Take(Round - 1, Map));
+        Assert.True(grant.Take(Round, Map));
+    }
+
+    [Fact]
+    public void AMapChangeEndsTheGrant()
+    {
+        StaffRestoreGrant grant = GrantedFor(Round, Map);
+
+        Assert.False(grant.Take(Round, Guid.NewGuid()));
+        Assert.False(grant.Take(Round, Map));
+    }
+
+    [Fact]
+    public void AnEndedGrantSkipsNothing()
+    {
+        StaffRestoreGrant grant = GrantedFor(Round, Map);
+        grant.End();
+
+        Assert.False(grant.Take(Round, Map));
     }
 
     [Fact]
     public void AnotherMapGetsNoSkip()
     {
-        Assert.False(GrantedFor(Round, Map).Take(Round, Guid.NewGuid(), Granted.AddSeconds(3)));
-        Assert.False(GrantedFor(Round, Map).Take(Round, null, Granted.AddSeconds(3)));
+        Assert.False(GrantedFor(Round, Map).Take(Round, Guid.NewGuid()));
+        Assert.False(GrantedFor(Round, Map).Take(Round, null));
     }
 
     [Fact]
     public void NoGrantNoSkip()
     {
-        Assert.False(new StaffRestoreGrant().Take(Round, Map, Granted));
+        Assert.False(new StaffRestoreGrant().Take(Round, Map));
     }
 
     [Theory]
