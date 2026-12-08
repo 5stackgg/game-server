@@ -51,6 +51,10 @@ has_arg() {
   printf '%s\n' "$1" | grep -qxF -- "$2"
 }
 
+count_arg() {
+  printf '%s\n' "$1" | grep -cxF -- "$2"
+}
+
 arg_after() {
   printf '%s\n' "$1" | awk -v flag="$2" 'next_is { print; exit } $0 == flag { next_is = 1 }'
 }
@@ -111,8 +115,12 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
   done
 
   echo "$name gives a Competitive server the same TV 1 port as a match server"
-  if [ "$(arg_after "$(launch_args "$server_sh" 730 Competitive 30010 30011)" "+tv_port1")" != "27051" ]; then
+  args="$(launch_args "$server_sh" 730 Competitive 30010 30011)"
+  if [ "$(arg_after "$args" "+tv_port1")" != "27051" ]; then
     fail "$name moved TV 1 of a Competitive server"
+  fi
+  if ! has_arg "$args" "-allow_round_backup_files"; then
+    fail "$name dropped round backups for a Competitive server on a legacy range"
   fi
 
   echo "$name leaves TV 1 at its default below the node ranges"
@@ -123,16 +131,37 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
   done
 
   echo "$name puts TV 1 on the port a 20000 range server brings"
-  tv1="$(arg_after "$(launch_args "$server_sh" 730 "" 20000 20001 20002)" "+tv_port1")"
-  if [ "$tv1" != "20002" ]; then
-    fail "$name put TV 1 of a 20000 range server on '$tv1'"
+  for server_type in "" Competitive; do
+    args="$(launch_args "$server_sh" 730 "$server_type" 20000 20001 20002)"
+    tv1="$(arg_after "$args" "+tv_port1")"
+    if [ "$tv1" != "20002" ] || [ "$(count_arg "$args" "+tv_port1")" != "1" ]; then
+      fail "$name put TV 1 of a 20000 range ${server_type:-match} server on '$tv1', or set it twice"
+    fi
+  done
+  if ! has_arg "$(launch_args "$server_sh" 730 Competitive 20000 20001 20002)" "-allow_round_backup_files"; then
+    fail "$name dropped round backups for a Competitive server on a 20000 range"
   fi
 
   echo "$name takes the port a server brings over the legacy one"
-  tv1="$(arg_after "$(launch_args "$server_sh" 730 Competitive 30000 30001 30002)" "+tv_port1")"
-  if [ "$tv1" != "30002" ]; then
-    fail "$name put TV 1 on '$tv1' instead of the port the server brings"
+  args="$(launch_args "$server_sh" 730 Competitive 30000 30001 30002)"
+  tv1="$(arg_after "$args" "+tv_port1")"
+  if [ "$tv1" != "30002" ] || [ "$(count_arg "$args" "+tv_port1")" != "1" ]; then
+    fail "$name put TV 1 on '$tv1' instead of the port the server brings, or set it twice"
   fi
+  if ! has_arg "$args" "-allow_round_backup_files"; then
+    fail "$name dropped round backups when the server brings a TV 1 port"
+  fi
+
+  echo "$name ignores a TV 1 port that isn't a number"
+  for bad in null " " "20002 +sv_cheats 1" "-1"; do
+    tv1="$(arg_after "$(launch_args "$server_sh" 730 "" 30000 30001 "$bad")" "+tv_port1")"
+    if [ "$tv1" != "27041" ]; then
+      fail "$name took TV 1 port '$bad' on a legacy range and got '$tv1'"
+    fi
+    if has_arg "$(launch_args "$server_sh" 730 "" 20000 20001 "$bad")" "+tv_port1"; then
+      fail "$name set TV 1 port '$bad' on a 20000 range"
+    fi
+  done
 
   echo "$name leaves TV 1 alone on csgo"
   if has_arg "$(launch_args "$server_sh" 740 "" 30000 30001)" "+tv_port1" ||
