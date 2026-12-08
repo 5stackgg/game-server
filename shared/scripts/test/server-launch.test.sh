@@ -17,7 +17,11 @@ fail() {
 # Runs server.sh beside a crash-report.sh whose run_server only prints the
 # command it was handed, one argument per line.
 launch_args() {
-  local server_sh="$1" game_id="$2" server_type="$3" server_port="${4:-27015}" tv_port="${5:-27020}" workdir
+  local server_sh="$1" game_id="$2" server_type="$3" server_port="${4:-27015}" tv_port="${5:-27020}" replay_tv_port="${6:-}" workdir
+  local extra=()
+  if [ -n "$replay_tv_port" ]; then
+    extra=(REPLAY_TV_PORT="$replay_tv_port")
+  fi
   workdir="$(mktemp -d)"
 
   cp "$server_sh" "$workdir/server.sh"
@@ -37,6 +41,7 @@ EOF
     TV_PORT="$tv_port" \
     RCON_PASSWORD=hunter2 \
     EXTRA_GAME_PARAMS="-maxplayers 13 +map de_overpass" \
+    ${extra[@]+"${extra[@]}"} \
     bash "$workdir/server.sh" 2> /dev/null | sed '1,/^---Starting Server/d'
 
   rm -rf "$workdir"
@@ -44,6 +49,10 @@ EOF
 
 has_arg() {
   printf '%s\n' "$1" | grep -qxF -- "$2"
+}
+
+count_arg() {
+  printf '%s\n' "$1" | grep -cxF -- "$2"
 }
 
 arg_after() {
@@ -106,8 +115,12 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
   done
 
   echo "$name gives a Competitive server the same TV 1 port as a match server"
-  if [ "$(arg_after "$(launch_args "$server_sh" 730 Competitive 30010 30011)" "+tv_port1")" != "27051" ]; then
+  args="$(launch_args "$server_sh" 730 Competitive 30010 30011)"
+  if [ "$(arg_after "$args" "+tv_port1")" != "27051" ]; then
     fail "$name moved TV 1 of a Competitive server"
+  fi
+  if ! has_arg "$args" "-allow_round_backup_files"; then
+    fail "$name dropped round backups for a Competitive server on a legacy range"
   fi
 
   echo "$name leaves TV 1 at its default below the node ranges"
@@ -117,8 +130,42 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
     fi
   done
 
+  echo "$name puts TV 1 on the port a 20000 range server brings"
+  for server_type in "" Competitive; do
+    args="$(launch_args "$server_sh" 730 "$server_type" 20000 20001 20002)"
+    tv1="$(arg_after "$args" "+tv_port1")"
+    if [ "$tv1" != "20002" ] || [ "$(count_arg "$args" "+tv_port1")" != "1" ]; then
+      fail "$name put TV 1 of a 20000 range ${server_type:-match} server on '$tv1', or set it twice"
+    fi
+  done
+  if ! has_arg "$(launch_args "$server_sh" 730 Competitive 20000 20001 20002)" "-allow_round_backup_files"; then
+    fail "$name dropped round backups for a Competitive server on a 20000 range"
+  fi
+
+  echo "$name takes the port a server brings over the legacy one"
+  args="$(launch_args "$server_sh" 730 Competitive 30000 30001 30002)"
+  tv1="$(arg_after "$args" "+tv_port1")"
+  if [ "$tv1" != "30002" ] || [ "$(count_arg "$args" "+tv_port1")" != "1" ]; then
+    fail "$name put TV 1 on '$tv1' instead of the port the server brings, or set it twice"
+  fi
+  if ! has_arg "$args" "-allow_round_backup_files"; then
+    fail "$name dropped round backups when the server brings a TV 1 port"
+  fi
+
+  echo "$name ignores a TV 1 port that isn't a number"
+  for bad in null " " "20002 +sv_cheats 1" "-1"; do
+    tv1="$(arg_after "$(launch_args "$server_sh" 730 "" 30000 30001 "$bad")" "+tv_port1")"
+    if [ "$tv1" != "27041" ]; then
+      fail "$name took TV 1 port '$bad' on a legacy range and got '$tv1'"
+    fi
+    if has_arg "$(launch_args "$server_sh" 730 "" 20000 20001 "$bad")" "+tv_port1"; then
+      fail "$name set TV 1 port '$bad' on a 20000 range"
+    fi
+  done
+
   echo "$name leaves TV 1 alone on csgo"
-  if has_arg "$(launch_args "$server_sh" 740 "" 30000 30001)" "+tv_port1"; then
+  if has_arg "$(launch_args "$server_sh" 740 "" 30000 30001)" "+tv_port1" ||
+    has_arg "$(launch_args "$server_sh" 740 "" 20000 20001 20002)" "+tv_port1"; then
     fail "$name set a TV 1 port on csgo"
   fi
 done
