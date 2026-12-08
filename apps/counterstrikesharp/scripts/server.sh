@@ -26,7 +26,7 @@ else
     GAME_ARGS=""
     # Servers on a node share its network, and TV 1 defaults to 27021 on every one of them.
     # A node server brings its own TV 1 port. One on a legacy range (30000 and up) gets one between Steam's 27015-27040 and the ranges.
-    if [ -n "${REPLAY_TV_PORT:-}" ]; then
+    if [[ "${REPLAY_TV_PORT:-}" =~ ^[0-9]+$ ]]; then
         GAME_ARGS="+tv_port1 ${REPLAY_TV_PORT}"
     elif [ "${SERVER_PORT:-0}" -ge 30000 ]; then
         GAME_ARGS="+tv_port1 $(( 27041 + (SERVER_PORT - 30000) % 2959 ))"
