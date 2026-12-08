@@ -73,7 +73,8 @@ public class InstantReplayWiringTests
             "private void LockReplayRelay("
         );
 
-        Before(lockRelay, "ReplayRelay.Plan(false,", "ReplayRelay.Password");
+        Assert.Matches(@"ReplayRelay\.Plan\(\s*false,", lockRelay);
+        Before(lockRelay, "ReplayRelay.Plan(", "ReplayRelay.Password");
         Before(lockRelay, "ReplayRelay.Password", "_gameServer.SendCommands([ReplayRelay.StopCommand]);");
     }
 
@@ -105,6 +106,40 @@ public class InstantReplayWiringTests
     {
         Before(Relay(), "ReplayRelay.Password", "ReplayRelay.Delay");
         Before(Relay(), "ReplayRelay.Password", "ReplayRelay.StartCommand");
+    }
+
+    [Fact]
+    public void AGotvMatchSetsUpTheRelayToo()
+    {
+        Before(
+            Method(Code("FiveStack.Services", "MatchManager.cs"), "public void SetupBroadcast("),
+            "ApplyReplayRelay();",
+            "use_playcast"
+        );
+        Assert.DoesNotContain("use_playcast", Relay());
+    }
+
+    [Fact]
+    public void TheRelayUrlItChecksIsTheOneItUses()
+    {
+        Assert.Matches(
+            @"string relayUrl = _environmentService\.GetRelayUrl\(\);\s*ReplayRelayPlan plan = ReplayRelay\.Plan\(\s*ReplayRelay\.Wanted\(_matchData\),\s*relayUrl,",
+            Relay()
+        );
+        Assert.Contains("ReplayRelay.Url(relayUrl, _matchData.id)", Relay());
+    }
+
+    [Fact]
+    public void AFailedLockKeepsTheRelayOff()
+    {
+        Assert.Matches(
+            @"if \(plan\.Stop \|\| \(plan\.Start && lockFailed\)\)\s*\{\s*_gameServer\.SendCommands\(\[ReplayRelay\.StopCommand\]\);",
+            Relay()
+        );
+        Assert.Matches(
+            @"if \(!plan\.Start \|\| lockFailed \|\| _matchData == null\)\s*\{\s*return;",
+            Relay()
+        );
     }
 
     [Fact]
