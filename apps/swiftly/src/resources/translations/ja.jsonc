@@ -108,6 +108,7 @@
   "backup.refused.over": "マップはすでに終了しています",
   "backup.refused.no_backup": "サーバーにラウンド {0} の開始時のバックアップがありません",
   "backup.refused.reconnect": "全プレイヤーの再接続を待っています（{0}/{1}）",
+  "backup.refused.nobody": "接続しているプレイヤーがいません",
   "backup.offline.rush_round_zero": "ラッシュの試合はラウンド 0 にしか戻せません",
   "backup.offline.not_in_play": "マップはプレイ中ではありません",
   "backup.offline.no_round": "このマップに戻れるラウンド {0} はありません",

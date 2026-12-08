@@ -40,6 +40,75 @@ public class RoundRestoreGateTests
         );
     }
 
+    [Theory]
+    [InlineData(9)]
+    [InlineData(1)]
+    public void StaffRestoreWithAPlayerGoneForGood(int connected)
+    {
+        Assert.Null(
+            RoundRestoreGateUtility.Refusal(
+                false,
+                false,
+                eMapStatus.Live,
+                4,
+                true,
+                connected,
+                10,
+                "Competitive",
+                staff: true
+            )
+        );
+    }
+
+    [Fact]
+    public void StaffNeverRestoreWithNobodyConnected()
+    {
+        Assert.Equal(
+            "no players are connected",
+            RoundRestoreGateUtility.Refusal(
+                false,
+                false,
+                eMapStatus.Live,
+                4,
+                true,
+                0,
+                10,
+                "Competitive",
+                staff: true
+            )
+        );
+    }
+
+    [Theory]
+    [InlineData(true, false, eMapStatus.Live, true, "round restores are disabled in Competitive")]
+    [InlineData(false, true, eMapStatus.Live, true, "a round restore is already in progress")]
+    [InlineData(false, false, eMapStatus.Warmup, true, "the map isn't live yet")]
+    [InlineData(false, false, eMapStatus.Finished, true, "the map is already over")]
+    [InlineData(false, false, eMapStatus.Live, false, "the server has no backup for the start of round 5")]
+    public void StaffSkipOnlyTheReconnectCheck(
+        bool disabled,
+        bool restoring,
+        eMapStatus status,
+        bool hasBackup,
+        string refusal
+    )
+    {
+        Assert.Equal(
+            refusal,
+            RoundRestoreGateUtility.Refusal(
+                disabled,
+                restoring,
+                status,
+                4,
+                hasBackup,
+                9,
+                10,
+                "Competitive",
+                staff: true
+            )
+        );
+    }
+
     [Fact]
     public void RefusesWhileAnotherRestoreIsRunning()
     {

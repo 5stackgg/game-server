@@ -103,6 +103,7 @@
   "backup.refused.over": "kartan är redan slut",
   "backup.refused.no_backup": "servern har ingen backup för början av runda {0}",
   "backup.refused.reconnect": "väntar på att alla spelare ansluter igen ({0}/{1})",
+  "backup.refused.nobody": "inga spelare är anslutna",
   "backup.offline.rush_round_zero": "Rush-matcher kan bara återställas till runda 0",
   "backup.offline.not_in_play": "kartan spelas inte",
   "backup.offline.no_round": "det finns ingen runda {0} på den här kartan att gå tillbaka till",

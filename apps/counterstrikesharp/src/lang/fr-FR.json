@@ -103,6 +103,7 @@
   "backup.refused.over": "la map est déjà terminée",
   "backup.refused.no_backup": "le serveur n'a pas de sauvegarde du début de la manche {0}",
   "backup.refused.reconnect": "en attente de la reconnexion de tous les joueurs ({0}/{1})",
+  "backup.refused.nobody": "aucun joueur n'est connecté",
   "backup.offline.rush_round_zero": "les matchs Rush ne reviennent qu'à la manche 0",
   "backup.offline.not_in_play": "la map n'est pas en cours de jeu",
   "backup.offline.no_round": "il n'y a pas de manche {0} sur cette map où revenir",

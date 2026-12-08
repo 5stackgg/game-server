@@ -108,6 +108,7 @@
   "backup.refused.over": "banen er allerede slut",
   "backup.refused.no_backup": "serveren har ingen backup af starten af runde {0}",
   "backup.refused.reconnect": "venter på at alle spillere forbinder igen ({0}/{1})",
+  "backup.refused.nobody": "ingen spillere er forbundet",
   "backup.offline.rush_round_zero": "Rush-kampe kan kun nulstilles til runde 0",
   "backup.offline.not_in_play": "banen bliver ikke spillet",
   "backup.offline.no_round": "der er ingen runde {0} på denne bane at gå tilbage til",

@@ -216,6 +216,25 @@ namespace FiveStack.Utilities
             );
         }
 
+        // Staff can restore with a player gone for good, but never with nobody on.
+        public static PlayerLine? RosterRefusalLine(
+            int connectedPlayers,
+            int expectedPlayers,
+            bool staff
+        )
+        {
+            if (staff)
+            {
+                return connectedPlayers < 1
+                    ? new PlayerLine("backup.refused.nobody", [], "no players are connected")
+                    : null;
+            }
+
+            return connectedPlayers < expectedPlayers
+                ? WaitingToReconnect(connectedPlayers, expectedPlayers)
+                : null;
+        }
+
         public static string? Refusal(
             bool restoresDisabled,
             bool alreadyRestoring,
@@ -224,7 +243,8 @@ namespace FiveStack.Utilities
             bool hasBackup,
             int connectedPlayers,
             int expectedPlayers,
-            string matchType
+            string matchType,
+            bool staff = false
         )
         {
             return RefusalLine(
@@ -235,7 +255,8 @@ namespace FiveStack.Utilities
                 hasBackup,
                 connectedPlayers,
                 expectedPlayers,
-                matchType
+                matchType,
+                staff
             )?.English;
         }
 
@@ -247,7 +268,8 @@ namespace FiveStack.Utilities
             bool hasBackup,
             int connectedPlayers,
             int expectedPlayers,
-            string matchType
+            string matchType,
+            bool staff = false
         )
         {
             if (restoresDisabled)
@@ -289,12 +311,7 @@ namespace FiveStack.Utilities
                 );
             }
 
-            if (connectedPlayers < expectedPlayers)
-            {
-                return WaitingToReconnect(connectedPlayers, expectedPlayers);
-            }
-
-            return null;
+            return RosterRefusalLine(connectedPlayers, expectedPlayers, staff);
         }
 
         // Every stat row the api keeps for a round comes from one of these. A
