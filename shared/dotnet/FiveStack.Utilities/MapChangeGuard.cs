@@ -9,19 +9,19 @@ public class MapChangeGuard
     public static readonly TimeSpan Hold = TimeSpan.FromMinutes(3);
 
     private readonly object _lock = new();
-    private string? _command;
+    private string? _change;
     private DateTime _sentAt;
 
-    public bool TryBegin(string command, DateTime now)
+    public bool TryBegin(string change, DateTime now)
     {
         lock (_lock)
         {
-            if (_command == command && now - _sentAt < Hold)
+            if (_change == change && now - _sentAt < Hold)
             {
                 return false;
             }
 
-            _command = command;
+            _change = change;
             _sentAt = now;
 
             return true;
@@ -32,7 +32,7 @@ public class MapChangeGuard
     {
         lock (_lock)
         {
-            _command = null;
+            _change = null;
         }
     }
 }

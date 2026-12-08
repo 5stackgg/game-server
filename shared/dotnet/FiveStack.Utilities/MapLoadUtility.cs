@@ -21,6 +21,17 @@ public static class MapLoadUtility
             : $"changelevel \"{map.name}\"";
     }
 
+    // The change a load is: the map and the mode it loads in. Not the command,
+    // which turns from host_workshop_map to changelevel once the download lands.
+    public static string ChangeKey(Map map, IEnumerable<string> gameModeCommands)
+    {
+        string identity = string.IsNullOrEmpty(map.workshop_map_id)
+            ? map.name.ToLowerInvariant()
+            : map.workshop_map_id;
+
+        return string.Join("; ", [identity, .. gameModeCommands]);
+    }
+
     public static bool IsLoaded(
         Map map,
         string currentMapName,

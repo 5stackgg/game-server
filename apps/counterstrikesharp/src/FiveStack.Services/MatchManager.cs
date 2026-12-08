@@ -1180,25 +1180,24 @@ public class MatchManager
             return;
         }
 
-        string changeCommand = MapLoadUtility.ChangeCommand(map, Server.IsMapValid);
-
-        if (!_matchService.TryBeginMapChange(changeCommand))
-        {
-            _logger.LogInformation(
-                $"Not sending {changeCommand} again, it is still loading (match {_matchData?.id.ToString() ?? "none"})"
-            );
-            return;
-        }
-
-        _gameServer.SendCommands(["tv_broadcast 0"]);
-        Reset();
-
         // The mode decides which layout the map loads with (Wingman gets the
         // 2v2 version), so it ships in the same batch as the level change and
         // ahead of it — Valve's documented form is "game_type 0; game_mode 2;
         // map <name>". Setting it after the load leaves the map on whatever
         // the previous map's mode was.
         string[] gameModeCommands = GetGameModeCommands();
+        string changeCommand = MapLoadUtility.ChangeCommand(map, Server.IsMapValid);
+
+        if (!_matchService.TryBeginMapChange(MapLoadUtility.ChangeKey(map, gameModeCommands)))
+        {
+            _logger.LogInformation(
+                $"Not sending {changeCommand} again, {map.name} is still loading (match {_matchData?.id.ToString() ?? "none"})"
+            );
+            return;
+        }
+
+        _gameServer.SendCommands(["tv_broadcast 0"]);
+        Reset();
 
         _logger.LogInformation(
             $"Changing Map {map.name} with {changeCommand} (match {_matchData?.id.ToString() ?? "none"})"

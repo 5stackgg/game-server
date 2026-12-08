@@ -51,9 +51,9 @@ public class MatchService
     // Held here, as a match refresh replaces the MatchManager mid-load.
     private readonly MapChangeGuard _mapChanges = new();
 
-    public bool TryBeginMapChange(string command)
+    public bool TryBeginMapChange(string change)
     {
-        return _mapChanges.TryBegin(command, DateTime.UtcNow);
+        return _mapChanges.TryBegin(change, DateTime.UtcNow);
     }
 
     public void MapLoaded()

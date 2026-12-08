@@ -50,7 +50,9 @@ public class MapChangeWiringTests
             "public void ChangeMap("
         );
 
-        int asked = At(change, "_matchService.TryBeginMapChange(changeCommand)");
+        int asked = At(change, "_matchService.TryBeginMapChange(MapLoadUtility.ChangeKey(map, gameModeCommands))");
+
+        Assert.True(At(change, "string[] gameModeCommands = GetGameModeCommands();") < asked, "the mode is keyed before it is known");
 
         Assert.True(asked < At(change, "Reset();"), "a repeat resets the match before it is held back");
         Assert.True(asked < At(change, "\"tv_broadcast 0\""), "a repeat stops the broadcast before it is held back");
