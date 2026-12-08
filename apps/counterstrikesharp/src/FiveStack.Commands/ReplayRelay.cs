@@ -35,7 +35,7 @@ public partial class FiveStackPlugin
 
     private void LockReplayRelay()
     {
-        ReplayRelayPlan plan = ReplayRelay.Plan(false, name => ConVar.Find(name) != null);
+        ReplayRelayPlan plan = ReplayRelay.Plan(false, null, name => ConVar.Find(name) != null);
 
         if (plan.Lock)
         {

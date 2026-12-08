@@ -2002,8 +2002,10 @@ public class MatchManager
 
     private void ApplyReplayRelay()
     {
+        string relayUrl = _environmentService.GetRelayUrl();
         ReplayRelayPlan plan = ReplayRelay.Plan(
             ReplayRelay.Wanted(_matchData),
+            relayUrl,
             name => _core.ConVar.FindAsString(name) != null
         );
 
@@ -2012,25 +2014,28 @@ public class MatchManager
             _logger.LogWarning(plan.Warning);
         }
 
-        if (
+        bool lockFailed =
             plan.Lock
-            && !TrySetConVar(ReplayRelay.Password, ReplayRelay.NewPassword(_matchData?.password))
-        )
+            && !TrySetConVar(ReplayRelay.Password, ReplayRelay.NewPassword(_matchData?.password));
+
+        if (lockFailed)
         {
-            _logger.LogWarning($"Could not set {ReplayRelay.Password}");
+            _logger.LogWarning(
+                $"Could not set {ReplayRelay.Password}, so the replay relay stays off"
+            );
         }
 
-        if (plan.Stop)
+        if (plan.Stop || (plan.Start && lockFailed))
         {
             _gameServer.SendCommands([ReplayRelay.StopCommand]);
         }
 
-        if (!plan.Start || _matchData == null)
+        if (!plan.Start || lockFailed || _matchData == null)
         {
             return;
         }
 
-        string url = ReplayRelay.Url(_environmentService.GetRelayUrl(), _matchData.id);
+        string url = ReplayRelay.Url(relayUrl, _matchData.id);
         _logger.LogInformation($"Replay relay URL: {url}");
 
         SetConVar(ReplayRelay.Delay, 0);

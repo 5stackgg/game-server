@@ -6,6 +6,8 @@ public class ReplayRelayTests
 {
     private static readonly Guid MatchId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
 
+    private const string RelayUrl = "https://relay.example";
+
     private static readonly string[] Instance1 =
     [
         "tv_password1",
@@ -30,23 +32,43 @@ public class ReplayRelayTests
         return name => names.Contains(name);
     }
 
-    [Fact]
-    public void ACameraOnAPlaycastMatchStartsTheRelay()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACameraStartsTheRelayOnPlaycastAndGotvMatches(bool usePlaycast)
     {
-        Assert.True(ReplayRelay.Wanted(Match(usePlaycast: true, replayRelay: true)));
+        MatchData match = Match(usePlaycast, replayRelay: true);
+
+        Assert.True(ReplayRelay.Wanted(match));
         Assert.Equal(
             new ReplayRelayPlan(Lock: true, Start: true, Stop: false, Warning: null),
-            ReplayRelay.Plan(true, Has(Instance1))
+            ReplayRelay.Plan(ReplayRelay.Wanted(match), RelayUrl, Has(Instance1))
         );
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public void AnythingElseLeavesItOff(bool usePlaycast, bool replayRelay)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WithoutACameraItStaysOff(bool usePlaycast)
     {
-        Assert.False(ReplayRelay.Wanted(Match(usePlaycast, replayRelay)));
+        Assert.False(ReplayRelay.Wanted(Match(usePlaycast, replayRelay: false)));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void WithoutARelayUrlThereIsNoUndelayedBroadcast(string? relayUrl)
+    {
+        Assert.Equal(
+            new ReplayRelayPlan(
+                Lock: true,
+                Start: false,
+                Stop: true,
+                Warning: "Replay relay off: there is no relay URL"
+            ),
+            ReplayRelay.Plan(true, relayUrl, Has(Instance1))
+        );
     }
 
     [Fact]
@@ -55,12 +77,14 @@ public class ReplayRelayTests
         Assert.False(new MatchOptions().replay_relay);
     }
 
-    [Fact]
-    public void InstanceOneIsLockedWhenTheRelayIsOff()
+    [Theory]
+    [InlineData(RelayUrl)]
+    [InlineData(null)]
+    public void InstanceOneIsLockedWhenTheRelayIsOff(string? relayUrl)
     {
         Assert.Equal(
             new ReplayRelayPlan(Lock: true, Start: false, Stop: true, Warning: null),
-            ReplayRelay.Plan(false, Has(Instance1))
+            ReplayRelay.Plan(false, relayUrl, Has(Instance1))
         );
     }
 
@@ -69,7 +93,7 @@ public class ReplayRelayTests
     [InlineData(false)]
     public void WithoutAPasswordThereIsNoUndelayedBroadcast(bool wanted)
     {
-        ReplayRelayPlan plan = ReplayRelay.Plan(wanted, name => name != "tv_password1");
+        ReplayRelayPlan plan = ReplayRelay.Plan(wanted, RelayUrl, name => name != "tv_password1");
 
         Assert.False(plan.Lock);
         Assert.False(plan.Start);
@@ -80,7 +104,11 @@ public class ReplayRelayTests
     [Fact]
     public void EveryMissingConVarIsNamedOnce()
     {
-        ReplayRelayPlan plan = ReplayRelay.Plan(true, Has("tv_password1", "tv_broadcast1"));
+        ReplayRelayPlan plan = ReplayRelay.Plan(
+            true,
+            RelayUrl,
+            Has("tv_password1", "tv_broadcast1")
+        );
 
         Assert.True(plan.Lock);
         Assert.False(plan.Start);
@@ -95,19 +123,19 @@ public class ReplayRelayTests
     public void TheOffPathNeedsNoMatch()
     {
         Assert.False(ReplayRelay.Wanted(null));
-        Assert.True(ReplayRelay.Plan(ReplayRelay.Wanted(null), Has(Instance1)).Stop);
+        Assert.True(ReplayRelay.Plan(ReplayRelay.Wanted(null), null, Has(Instance1)).Stop);
     }
 
     [Fact]
     public void ACs2WithoutTheSecondInstanceHasNothingToStop()
     {
-        Assert.False(ReplayRelay.Plan(false, Has()).Stop);
+        Assert.False(ReplayRelay.Plan(false, null, Has()).Stop);
     }
 
     [Fact]
     public void TheNextFrameSeesARelayTurnedOffMeanwhile()
     {
-        MatchData match = Match(usePlaycast: true, replayRelay: true);
+        MatchData match = Match(usePlaycast: false, replayRelay: true);
 
         Assert.True(ReplayRelay.Wanted(match));
 
@@ -119,10 +147,7 @@ public class ReplayRelayTests
     [Fact]
     public void TheRelayIsThisMatchsReplayPath()
     {
-        Assert.Equal(
-            $"https://relay.example/{MatchId}-replay",
-            ReplayRelay.Url("https://relay.example", MatchId)
-        );
+        Assert.Equal($"https://relay.example/{MatchId}-replay", ReplayRelay.Url(RelayUrl, MatchId));
         Assert.Equal(
             $"{MatchId}:connectme",
             ReplayRelay.OriginAuth(Match(usePlaycast: true, replayRelay: true))
