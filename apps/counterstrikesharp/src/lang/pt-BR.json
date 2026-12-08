@@ -98,6 +98,7 @@
   "backup.refused.over": "o mapa já terminou",
   "backup.refused.no_backup": "o servidor não tem backup do início do round {0}",
   "backup.refused.reconnect": "aguardando todos os jogadores reconectarem ({0}/{1})",
+  "backup.refused.nobody": "nenhum jogador está conectado",
   "backup.offline.rush_round_zero": "partidas Rush só voltam para o round 0",
   "backup.offline.not_in_play": "o mapa não está em jogo",
   "backup.offline.no_round": "não há round {0} neste mapa para voltar",

@@ -108,6 +108,7 @@
   "backup.refused.over": "地圖已經結束",
   "backup.refused.no_backup": "伺服器沒有第 {0} 回合開始的備份",
   "backup.refused.reconnect": "等待所有玩家重新連線（{0}/{1}）",
+  "backup.refused.nobody": "沒有已連線的玩家",
   "backup.offline.rush_round_zero": "衝鋒比賽只能重設到第 0 回合",
   "backup.offline.not_in_play": "地圖未在進行中",
   "backup.offline.no_round": "此地圖上沒有可以返回的第 {0} 回合",

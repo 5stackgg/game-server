@@ -108,6 +108,7 @@
   "backup.refused.over": "mapa już się zakończyła",
   "backup.refused.no_backup": "serwer nie ma kopii zapasowej początku rundy {0}",
   "backup.refused.reconnect": "oczekiwanie na ponowne połączenie wszystkich graczy ({0}/{1})",
+  "backup.refused.nobody": "żaden gracz nie jest połączony",
   "backup.offline.rush_round_zero": "mecze Rush można cofnąć tylko do rundy 0",
   "backup.offline.not_in_play": "mapa nie jest rozgrywana",
   "backup.offline.no_round": "na tej mapie nie ma rundy {0}, do której można wrócić",

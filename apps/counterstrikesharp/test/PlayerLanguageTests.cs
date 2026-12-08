@@ -607,7 +607,7 @@ public class PlayerLanguageTests
     {
         string command = Compact(Path.Combine("FiveStack.Commands", "BackupRounds.cs"));
 
-        Assert.Contains("string?refusal=_gameBackupRounds.RestoreRefusal(round)?.English;", command);
+        Assert.Contains("string?refusal=_gameBackupRounds.RestoreRefusal(round,staff)?.English;", command);
         Assert.Contains(
             "command.ReplyToCommand($\"{RoundRestoreGateUtility.RefusedPrefix}{refusal}\");",
             command

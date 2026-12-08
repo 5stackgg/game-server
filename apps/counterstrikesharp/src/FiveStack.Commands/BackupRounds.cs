@@ -26,12 +26,19 @@ public partial class FiveStackPlugin
             return;
         }
 
-        string? refusal = _gameBackupRounds.RestoreRefusal(round)?.English;
+        bool staff = StaffRestoreGrant.IsStaff(command.ArgByIndex(2));
+
+        string? refusal = _gameBackupRounds.RestoreRefusal(round, staff)?.English;
         if (refusal != null)
         {
             _logger.LogWarning($"Restore round {round} refused: {refusal}");
             command.ReplyToCommand($"{RoundRestoreGateUtility.RefusedPrefix} {refusal}");
             return;
+        }
+
+        if (staff)
+        {
+            _gameBackupRounds.GrantStaffRestore(round);
         }
 
         _gameBackupRounds.SendRestoreRoundToBackend(round);

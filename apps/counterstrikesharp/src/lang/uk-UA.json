@@ -103,6 +103,7 @@
   "backup.refused.over": "карта вже завершилася",
   "backup.refused.no_backup": "на сервері немає резервної копії початку раунду {0}",
   "backup.refused.reconnect": "очікування повторного підключення всіх гравців ({0}/{1})",
+  "backup.refused.nobody": "немає підключених гравців",
   "backup.offline.rush_round_zero": "матчі Rush можна повернути лише до раунду 0",
   "backup.offline.not_in_play": "на карті зараз не йде гра",
   "backup.offline.no_round": "на цій карті немає раунду {0}, до якого можна повернутися",

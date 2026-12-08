@@ -108,6 +108,7 @@
   "backup.refused.over": "الخريطة انتهت بالفعل",
   "backup.refused.no_backup": "لا يملك الخادم نسخة احتياطية لبداية الجولة {0}",
   "backup.refused.reconnect": "بانتظار عودة اتصال جميع اللاعبين ({0}/{1})",
+  "backup.refused.nobody": "لا يوجد لاعبون متصلون",
   "backup.offline.rush_round_zero": "مباريات Rush لا يمكن إعادتها إلا إلى الجولة 0",
   "backup.offline.not_in_play": "الخريطة ليست قيد اللعب",
   "backup.offline.no_round": "لا توجد جولة {0} على هذه الخريطة للعودة إليها",

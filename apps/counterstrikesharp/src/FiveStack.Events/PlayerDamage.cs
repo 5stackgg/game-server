@@ -45,7 +45,7 @@ public partial class FiveStackPlugin
         int priorHealth = _victimHealth.TryGetValue(attacked.SteamID, out int tracked)
             ? tracked
             : 100;
-        var damageDealt = Math.Min(@event.DmgHealth, priorHealth);
+        var damageDealt = DamageUtility.HealthTaken(@event.DmgHealth, priorHealth, @event.Health);
         _victimHealth[attacked.SteamID] = @event.Health;
 
         _matchEvents.PublishGameEvent(

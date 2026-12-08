@@ -32,8 +32,8 @@ public class BackupRestoreRosterWiringTests
 
     [Theory]
     [InlineData("public void OfferPendingRestore()")]
-    [InlineData("public PlayerLine? RestoreRefusal(int round)")]
-    [InlineData("private bool CanRestoreRound(int round)")]
+    [InlineData("public PlayerLine? RestoreRefusal(int round, bool staff = false)")]
+    [InlineData("private bool CanRestoreRound(int round, bool staff = false)")]
     public void Each_Restore_Gate_Counts_Through_The_Roster_Helper(string signature)
     {
         string source = Source();

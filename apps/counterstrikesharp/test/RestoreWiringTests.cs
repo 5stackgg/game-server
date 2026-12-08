@@ -65,13 +65,13 @@ public class RestoreWiringTests
         Assert.Contains("RoundRestoreGateUtility.ReadsBackupFromDisk(round, status)", backupOf);
         Assert.DoesNotContain("IsOfflineMode", backupOf);
         Assert.Contains("BackupOf(match, matchMap, round)", Method(Backups(), "public void RestoreRound(int round)"));
-        Assert.Contains("BackupOf(match, matchMap, round)", Method(Backups(), "public PlayerLine? RestoreRefusal(int round)"));
+        Assert.Contains("BackupOf(match, matchMap, round)", Method(Backups(), "public PlayerLine? RestoreRefusal(int round, bool staff = false)"));
     }
 
     [Fact]
     public void AnOrganizerRestoreIsOnlyRefusedForAVoteOrALoadAsOnMain()
     {
-        string refusal = Method(Backups(), "public PlayerLine? RestoreRefusal(int round)");
+        string refusal = Method(Backups(), "public PlayerLine? RestoreRefusal(int round, bool staff = false)");
 
         Assert.Contains("_restore.VotingOrLoading,", refusal);
         Assert.DoesNotContain("_restore.InProgress", refusal);
@@ -154,7 +154,7 @@ public class RestoreWiringTests
     public void TheAnswerIsNotGatedOnWhatWasAskedFor()
     {
         string restore = Method(Backups(), "public void RestoreRound(int round)");
-        string opening = restore[restore.IndexOf('{')..restore.IndexOf("if (!CanRestoreRound(round))", StringComparison.Ordinal)];
+        string opening = restore[restore.IndexOf('{')..restore.IndexOf("if (!CanRestoreRound(round, staff))", StringComparison.Ordinal)];
 
         Assert.Contains("if (_restore.VotingOrLoading)", opening);
         Assert.Single(Regex.Matches(opening, @"\bif\s*\("));
@@ -166,7 +166,7 @@ public class RestoreWiringTests
     public void EveryWayOutOfRestoreRoundSettlesAnOwedLoad()
     {
         string restore = Method(Backups(), "public void RestoreRound(int round)");
-        string guarded = Between(restore, "CanRestoreRound(round)", "_restore.StartLoad(");
+        string guarded = Between(restore, "CanRestoreRound(round, staff)", "_restore.StartLoad(");
 
         MatchCollection exits = Regex.Matches(guarded, @"[^\n]*\n\s*return;");
 

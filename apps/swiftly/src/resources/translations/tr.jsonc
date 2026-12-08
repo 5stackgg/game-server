@@ -108,6 +108,7 @@
   "backup.refused.over": "harita zaten bitti",
   "backup.refused.no_backup": "sunucuda {0}. raundun başı için yedek yok",
   "backup.refused.reconnect": "tüm oyuncuların yeniden bağlanması bekleniyor ({0}/{1})",
+  "backup.refused.nobody": "bağlı oyuncu yok",
   "backup.offline.rush_round_zero": "Rush maçları yalnızca 0. raunda geri döner",
   "backup.offline.not_in_play": "harita oynanmıyor",
   "backup.offline.no_round": "bu haritada dönülecek {0}. raunt yok",

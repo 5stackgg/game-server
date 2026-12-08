@@ -103,6 +103,7 @@
   "backup.refused.over": "地图已经结束",
   "backup.refused.no_backup": "服务器没有第 {0} 回合开始的备份",
   "backup.refused.reconnect": "等待所有玩家重新连接（{0}/{1}）",
+  "backup.refused.nobody": "没有已连接的玩家",
   "backup.offline.rush_round_zero": "冲锋比赛只能重置到第 0 回合",
   "backup.offline.not_in_play": "地图未在进行中",
   "backup.offline.no_round": "此地图上没有可以返回的第 {0} 回合",

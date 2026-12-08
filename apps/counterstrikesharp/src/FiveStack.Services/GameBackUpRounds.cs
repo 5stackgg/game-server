@@ -13,6 +13,7 @@ namespace FiveStack;
 public class GameBackUpRounds
 {
     private readonly RoundRestoreState _restore;
+    private readonly StaffRestoreGrant _staffRestore = new();
 
     private readonly MatchEvents _matchEvents;
     private readonly GameServer _gameServer;
@@ -765,7 +766,9 @@ public class GameBackUpRounds
             return;
         }
 
-        if (!CanRestoreRound(round))
+        bool staff = _staffRestore.Take(round, ActiveMapId());
+
+        if (!CanRestoreRound(round, staff))
         {
             ReturnOwedToHold();
             return;
@@ -854,7 +857,7 @@ public class GameBackUpRounds
     // restore_round hands the round to the api, which marks the later rounds'
     // stats deleted before it sends api_restore_round back, so a restore that
     // would be refused there has to be refused before it leaves.
-    public PlayerLine? RestoreRefusal(int round)
+    public PlayerLine? RestoreRefusal(int round, bool staff = false)
     {
         MatchData? match = _matchService.GetCurrentMatch()?.GetMatchData();
         MatchMap? matchMap = _matchService.GetCurrentMatch()?.GetCurrentMap();
@@ -868,7 +871,24 @@ public class GameBackUpRounds
             match != null && matchMap != null && BackupOf(match, matchMap, round) != null,
             connectedPlayers,
             expectedPlayers,
-            match?.options.type ?? ""
+            match?.options.type ?? "",
+            staff
+        );
+    }
+
+    public void EndStaffRestore()
+    {
+        _staffRestore.End();
+    }
+
+    // Only restore_round's staff argument grants one, once its own checks pass.
+    public void GrantStaffRestore(int round)
+    {
+        _staffRestore.Grant(round, ActiveMapId());
+
+        (int connectedPlayers, int expectedPlayers) = RosterCount();
+        _logger.LogWarning(
+            $"Restore round {round}: staff restore with {connectedPlayers}/{expectedPlayers} players connected"
         );
     }
 
@@ -945,7 +965,7 @@ public class GameBackUpRounds
         );
     }
 
-    private bool CanRestoreRound(int round)
+    private bool CanRestoreRound(int round, bool staff = false)
     {
         if (RoundRestoresDisabled())
         {
@@ -953,16 +973,15 @@ public class GameBackUpRounds
         }
 
         (int connectedPlayers, int expectedPlayers) = RosterCount();
+        PlayerLine? refusal = RoundRestoreGateUtility.RosterRefusalLine(connectedPlayers, expectedPlayers, staff);
 
-        if (connectedPlayers >= expectedPlayers)
+        if (refusal == null)
         {
             return true;
         }
 
-        _logger.LogWarning(
-            $"Restore round {round} blocked: waiting for all players to reconnect ({connectedPlayers}/{expectedPlayers})"
-        );
-        TellBlocked(RoundRestoreGateUtility.WaitingToReconnect(connectedPlayers, expectedPlayers));
+        _logger.LogWarning($"Restore round {round} blocked: {refusal.English}");
+        TellBlocked(refusal);
 
         return false;
     }
