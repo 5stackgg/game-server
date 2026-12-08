@@ -1014,7 +1014,7 @@ public class MatchManager
                 )
             );
 
-            SetConVar("hostname", "5Stack.gg");
+            SetConVar("hostname", BrandUtility.Hostname(BrandUtility.FromEnvironment()));
 
             // Ensure round backups are configured on every setup (not only when
             // going live) — a plugin reload of a live/paused match never hits

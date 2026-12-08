@@ -3,6 +3,7 @@
     "Version": 1,
     "WS_DOMAIN": "wss://ws.5stack.gg",
     "API_DOMAIN": "https://api.5stack.gg",
+    "WEB_DOMAIN": "https://5stack.gg",
     "RELAY_DOMAIN": "https://tv.5stack.gg",
     "DEMOS_DOMAIN": "https://demos.5stack.gg",
     "SERVER_ID": "your-server-id",

@@ -866,10 +866,17 @@ public class PlayerLanguageTests
     public void AnUnlinkedPlayerIsToldInTheirLanguageHowToTakeTheirSeat()
     {
         Assert.Contains(
-            "_gameServer.Message(MessageType.Chat,_gameServer.LocalizerFor(player)[\"player.join.link_discord\"],player);",
+            "_gameServer.Message(MessageType.Chat,_gameServer.LocalizerFor(player)[\"player.join.link_discord\",BrandUtility.LoginHost(_environmentService.GetWebUrl(),_environmentService.GetApiUrl())],player);",
             Compact(Path.Combine("FiveStack.Events", "PlayerConnected.cs"))
         );
-        Assert.True(Translations("en.jsonc").ContainsKey("player.join.link_discord"));
+
+        foreach (object[] language in Languages())
+        {
+            string line = Translations((string)language[0])["player.join.link_discord"];
+
+            Assert.Contains("{0}", line);
+            Assert.DoesNotContain("5stack.gg", line, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     // The break lines tell each team the command that readies it.
