@@ -779,7 +779,7 @@ public class PlayerLanguageTests
     public void AnUnlinkedPlayerIsToldInTheirLanguageHowToTakeTheirSeat()
     {
         Assert.Contains(
-            "_gameServer.Message(HudDestination.Chat,_gameServer.Localize(player,\"player.join.link_discord\",BrandUtility.LoginHost(BrandUtility.FromEnvironment(),_environmentService.GetApiUrl())),player);",
+            "_gameServer.Message(HudDestination.Chat,_gameServer.Localize(player,\"player.join.link_discord\",BrandUtility.LoginHost(_environmentService.GetApiUrl())),player);",
             Compact(Path.Combine("FiveStack.Events", "PlayerConnected.cs"))
         );
         EveryLanguageHas("player.join.link_discord");
