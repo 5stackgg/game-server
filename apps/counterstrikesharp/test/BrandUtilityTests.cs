@@ -15,7 +15,6 @@ public class BrandUtilityTests
     {
         Assert.Equal("5Stack", BrandUtility.Name(brandName));
         Assert.Equal("5Stack.gg", BrandUtility.Hostname(brandName));
-        Assert.Equal("5stack.gg", BrandUtility.LoginHost(brandName, "https://api.cs.adria.gg"));
     }
 
     [Fact]
@@ -26,14 +25,15 @@ public class BrandUtilityTests
     }
 
     [Theory]
+    [InlineData("https://api.5stack.gg", "5stack.gg")]
     [InlineData("https://api.cs.adria.gg", "cs.adria.gg")]
     [InlineData("https://api.cs.adria.gg/", "cs.adria.gg")]
     [InlineData("https://api.panel.example:8443", "panel.example:8443")]
     [InlineData("https://localhost:5585", "5stack.gg")]
     [InlineData("", "5stack.gg")]
-    public void ABrandedPanelSendsPlayersToItsOwnWebsite(string apiDomain, string host)
+    public void APanelSendsPlayersToItsOwnWebsite(string apiDomain, string host)
     {
-        Assert.Equal(host, BrandUtility.LoginHost("Adria", apiDomain));
+        Assert.Equal(host, BrandUtility.LoginHost(apiDomain));
     }
 
     [Theory]

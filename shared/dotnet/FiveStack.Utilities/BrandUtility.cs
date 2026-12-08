@@ -14,12 +14,11 @@ public static class BrandUtility
 
     public static string Hostname(string? brandName) => Clean(brandName) ?? DefaultHostname;
 
-    // Where players are told to log in: a branded panel serves its api at api.<web host>.
-    public static string LoginHost(string? brandName, string? apiUrl)
+    // Where players are told to log in: a panel serves its api at api.<web host>.
+    public static string LoginHost(string? apiUrl)
     {
         if (
-            Clean(brandName) == null
-            || !Uri.TryCreate(apiUrl, UriKind.Absolute, out Uri? api)
+            !Uri.TryCreate(apiUrl, UriKind.Absolute, out Uri? api)
             || api.Scheme != Uri.UriSchemeHttps
             || !api.IdnHost.StartsWith("api.", StringComparison.OrdinalIgnoreCase)
             || api.IdnHost.Length <= 4

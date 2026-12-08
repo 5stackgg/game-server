@@ -141,10 +141,7 @@ public partial class FiveStackPlugin
                 MessageType.Chat,
                 _gameServer.LocalizerFor(player)[
                     "player.join.link_discord",
-                    BrandUtility.LoginHost(
-                        BrandUtility.FromEnvironment(),
-                        _environmentService.GetApiUrl()
-                    )
+                    BrandUtility.LoginHost(_environmentService.GetApiUrl())
                 ],
                 player
             );
