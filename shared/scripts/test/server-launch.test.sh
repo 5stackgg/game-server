@@ -17,7 +17,7 @@ fail() {
 # Runs server.sh beside a crash-report.sh whose run_server only prints the
 # command it was handed, one argument per line.
 launch_args() {
-  local server_sh="$1" game_id="$2" server_type="$3" workdir
+  local server_sh="$1" game_id="$2" server_type="$3" server_port="${4:-27015}" tv_port="${5:-27020}" workdir
   workdir="$(mktemp -d)"
 
   cp "$server_sh" "$workdir/server.sh"
@@ -33,8 +33,8 @@ EOF
     SERVER_TYPE="$server_type" \
     INSTANCE_SERVER_DIR="$workdir/instance" \
     STEAMCMD_DIR="$workdir/steamcmd" \
-    SERVER_PORT=27015 \
-    TV_PORT=27020 \
+    SERVER_PORT="$server_port" \
+    TV_PORT="$tv_port" \
     RCON_PASSWORD=hunter2 \
     EXTRA_GAME_PARAMS="-maxplayers 13 +map de_overpass" \
     bash "$workdir/server.sh" 2> /dev/null | sed '1,/^---Starting Server/d'
@@ -44,6 +44,10 @@ EOF
 
 has_arg() {
   printf '%s\n' "$1" | grep -qxF -- "$2"
+}
+
+arg_after() {
+  printf '%s\n' "$1" | awk -v flag="$2" 'next_is { print; exit } $0 == flag { next_is = 1 }'
 }
 
 for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DIR/apps/swiftly/scripts/server.sh"; do
@@ -73,6 +77,49 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
   args="$(launch_args "$server_sh" 730 Ranked)"
   if ! has_arg "$args" "de_overpass"; then
     fail "$name dropped EXTRA_GAME_PARAMS: $(printf '%s' "$args" | tr '\n' ' ')"
+  fi
+
+  echo "$name puts TV 1 of a match server on the first port of a 30000 range on 27041"
+  tv1="$(arg_after "$(launch_args "$server_sh" 730 "" 30000 30001)" "+tv_port1")"
+  if [ "$tv1" != "27041" ]; then
+    fail "$name put TV 1 of port 30000 on '$tv1'"
+  fi
+
+  for range_start in 30000 30001 32648; do
+    echo "$name gives 60 match servers from $range_start their own TV 1 ports, clear of Steam and the node ranges"
+    seen=" "
+    for ((slot = 0; slot < 60; slot++)); do
+      port=$((range_start + slot * 2))
+      tv1="$(arg_after "$(launch_args "$server_sh" 730 "" "$port" "$((port + 1))")" "+tv_port1")"
+      if [ -z "$tv1" ] || [ "$tv1" -lt 27041 ] || [ "$tv1" -ge 30000 ]; then
+        fail "$name put TV 1 of port $port on '$tv1'"
+        break
+      fi
+      case "$seen" in
+        *" $tv1 "*)
+          fail "$name gave port $port TV 1 port $tv1, which another server on the node already has"
+          break
+          ;;
+      esac
+      seen="$seen$tv1 "
+    done
+  done
+
+  echo "$name gives a Competitive server the same TV 1 port as a match server"
+  if [ "$(arg_after "$(launch_args "$server_sh" 730 Competitive 30010 30011)" "+tv_port1")" != "27051" ]; then
+    fail "$name moved TV 1 of a Competitive server"
+  fi
+
+  echo "$name leaves TV 1 at its default below the node ranges"
+  for port in 27015 27016 27017 27025 29998; do
+    if has_arg "$(launch_args "$server_sh" 730 "" "$port" "$((port + 5))")" "+tv_port1"; then
+      fail "$name set a TV 1 port for game port $port"
+    fi
+  done
+
+  echo "$name leaves TV 1 alone on csgo"
+  if has_arg "$(launch_args "$server_sh" 740 "" 30000 30001)" "+tv_port1"; then
+    fail "$name set a TV 1 port on csgo"
   fi
 done
 
