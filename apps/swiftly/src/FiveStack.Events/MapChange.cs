@@ -9,9 +9,9 @@ public partial class FiveStackPlugin
 {
     public async void OnMapLoad(IOnMapLoadEvent @event)
     {
+        LockReplayRelay();
         _matchService.MapLoaded();
         _gameBackupRounds.EndStaffRestore();
-        LockReplayRelay();
 
         FiveStack.Utilities.MatchUtility.InvalidateCache();
 

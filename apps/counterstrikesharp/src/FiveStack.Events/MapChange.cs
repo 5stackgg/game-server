@@ -13,9 +13,9 @@ public partial class FiveStackPlugin
         RegisterListener<Listeners.OnMapStart>(
             async (mapName) =>
             {
+                LockReplayRelay();
                 _matchService.MapLoaded();
                 _gameBackupRounds.EndStaffRestore();
-                LockReplayRelay();
 
                 _logger.LogInformation("map changed: precaching models");
 
