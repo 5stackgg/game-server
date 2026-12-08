@@ -100,6 +100,13 @@ COPY --from=player-management-build /mod/release ./addons/swiftlys2/plugins/Play
 
 RUN zip -r /player-management-release.zip .
 
+# A rented practice server is built from the release, not this image.
+WORKDIR /utility-practice-zip-content
+
+COPY --from=utility-build /mod/release ./addons/swiftlys2/plugins/UtilityPractice/./
+
+RUN zip -r /utility-practice-release.zip .
+
 FROM sniper
 
 ENV DATA_DIR="/serverdata"
@@ -133,7 +140,7 @@ ENV STEAM_RELAY="false"
 ENV SERVER_TYPE="Ranked"
 ENV HIBERNATE_WHEN_EMPTY="false"
 
-ENV SWIFTLYS2_VERSION="v1.5.4"
+ENV SWIFTLYS2_VERSION="v1.5.7"
 ENV SWIFTLYS2_URL=https://github.com/swiftly-solution/swiftlys2/releases/download/${SWIFTLYS2_VERSION}/swiftlys2-linux-${SWIFTLYS2_VERSION}-with-runtimes.zip
 
 ENV ENABLE_CSS_COMPAT=false

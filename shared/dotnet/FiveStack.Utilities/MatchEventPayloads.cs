@@ -29,6 +29,63 @@ namespace FiveStack.Utilities
             return data;
         }
 
+        public static Dictionary<string, object> RoundLive(
+            DateTime time,
+            Guid mapId,
+            int round,
+            int tick
+        )
+        {
+            return new Dictionary<string, object>
+            {
+                { "time", time },
+                { "match_map_id", mapId },
+                { "round", round },
+                { "tick", tick },
+            };
+        }
+
+        public static Dictionary<string, object> TimeoutStarted(
+            DateTime time,
+            Guid mapId,
+            int round,
+            int lineup,
+            int seconds
+        )
+        {
+            return TimeoutPayload(time, mapId, round, lineup, "start", seconds);
+        }
+
+        public static Dictionary<string, object> TimeoutEnded(
+            DateTime time,
+            Guid mapId,
+            int round,
+            int lineup
+        )
+        {
+            return TimeoutPayload(time, mapId, round, lineup, "end", null);
+        }
+
+        private static Dictionary<string, object> TimeoutPayload(
+            DateTime time,
+            Guid mapId,
+            int round,
+            int lineup,
+            string state,
+            int? seconds
+        )
+        {
+            return new Dictionary<string, object>
+            {
+                { "time", time },
+                { "match_map_id", mapId },
+                { "round", round },
+                { "lineup", lineup },
+                { "state", state },
+                { "seconds", seconds! },
+            };
+        }
+
         public static Dictionary<string, object> MapStatus(
             eMapStatus status,
             Guid? winningLineupId,

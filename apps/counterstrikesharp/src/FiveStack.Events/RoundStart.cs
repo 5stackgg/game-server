@@ -1,3 +1,4 @@
+using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Attributes.Registration;
 using FiveStack.Entities;
@@ -51,6 +52,8 @@ public partial class FiveStackPlugin
         {
             return HookResult.Continue;
         }
+
+        matchManager.timeoutSystem.WatchTacticalTimeout();
 
         _surrenderSystem.TimeAbsentPlayers();
 
@@ -121,6 +124,27 @@ public partial class FiveStackPlugin
         )
         {
             matchManager.knifeSystem.MarkRoundLive();
+        }
+
+        Guid? mapId =
+            matchManager?.GetActiveMapId() ?? matchManager?.GetMatchData()?.current_match_map_id;
+
+        if (
+            matchManager != null
+            && mapId != null
+            && matchManager.IsInPlay()
+            && MatchUtility.Rules()?.WarmupPeriod != true
+        )
+        {
+            _matchEvents.PublishGameEvent(
+                "roundLive",
+                MatchEventPayloads.RoundLive(
+                    DateTime.Now,
+                    mapId.Value,
+                    _gameServer.GetCurrentRound(),
+                    Server.TickCount
+                )
+            );
         }
 
         return HookResult.Continue;

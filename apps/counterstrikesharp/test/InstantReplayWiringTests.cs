@@ -1,0 +1,167 @@
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
+using Xunit;
+
+public class InstantReplayWiringTests
+{
+    private static string SourceDir([CallerFilePath] string testFile = "")
+    {
+        return Path.GetFullPath(Path.Combine(Path.GetDirectoryName(testFile)!, "..", "src"));
+    }
+
+    private static string Code(params string[] path)
+    {
+        return Regex.Replace(
+            File.ReadAllText(Path.Combine(new[] { SourceDir() }.Concat(path).ToArray())),
+            @"//[^\n]*",
+            ""
+        );
+    }
+
+    private static string Method(string source, string signature)
+    {
+        int from = source.IndexOf(signature, StringComparison.Ordinal);
+
+        Assert.True(from >= 0, $"{signature} is gone");
+
+        int to = source.IndexOf("\n    }\n", from, StringComparison.Ordinal);
+
+        Assert.True(to > from, $"the end of {signature} was not found");
+
+        return source[from..to];
+    }
+
+    private static void Before(string source, string first, string then)
+    {
+        int at = source.IndexOf(first, StringComparison.Ordinal);
+        int later = source.IndexOf(then, StringComparison.Ordinal);
+
+        Assert.True(at >= 0, $"{first} is gone");
+        Assert.True(later > at, $"{then} does not come after {first}");
+    }
+
+    private static string Relay()
+    {
+        return Method(Code("FiveStack.Services", "MatchManager.cs"), "private void ApplyReplayRelay(");
+    }
+
+    [Fact]
+    public void OnlyTheServerCanStartTheRelay()
+    {
+        string command = Code("FiveStack.Commands", "ReplayRelay.cs");
+        int handler = command.IndexOf("public void OnReplayRelay(", StringComparison.Ordinal);
+
+        Assert.True(handler >= 0, "OnReplayRelay is gone");
+        Assert.Contains(
+            "[CommandHelper(whoCanExecute: CommandUsage.SERVER_ONLY)]",
+            command[..handler]
+        );
+    }
+
+    [Fact]
+    public void TheCommandLocksAndStopsTheRelayWithNoMatch()
+    {
+        string handler = Method(
+            Code("FiveStack.Commands", "ReplayRelay.cs"),
+            "public void OnReplayRelay("
+        );
+
+        Before(handler, "if (match != null)", "LockReplayRelay();");
+    }
+
+    [Fact]
+    public void TheLockIsTheRelayOffPlan()
+    {
+        string lockRelay = Method(
+            Code("FiveStack.Commands", "ReplayRelay.cs"),
+            "private void LockReplayRelay("
+        );
+
+        Before(lockRelay, "ReplayRelay.Plan(false,", "ReplayRelay.Password");
+        Before(lockRelay, "ReplayRelay.Password", "_gameServer.SendCommands([ReplayRelay.StopCommand]);");
+    }
+
+    [Fact]
+    public void InstanceOneIsLockedOnLoadAndEveryMapStart()
+    {
+        Assert.Matches(
+            @"^public override void Load\(bool hotReload\)\s*\{\s*LockReplayRelay\(\);",
+            Method(Code("FiveStackPlugin.cs"), "public override void Load(")
+        );
+        Assert.Matches(
+            @"RegisterListener<Listeners\.OnMapStart>\(\s*async \(mapName\) =>\s*\{\s*LockReplayRelay\(\);",
+            Code("FiveStack.Events", "MapChange.cs")
+        );
+    }
+
+    [Fact]
+    public void EveryBroadcastSetupLocksInstanceOneFirst()
+    {
+        Before(
+            Method(Code("FiveStack.Services", "MatchManager.cs"), "public void SetupBroadcast("),
+            "ApplyReplayRelay();",
+            "\"tv_delay\""
+        );
+    }
+
+    [Fact]
+    public void ThePasswordIsSetBeforeTheRelayCanStart()
+    {
+        Before(Relay(), "ReplayRelay.Password", "ReplayRelay.Delay");
+        Before(Relay(), "ReplayRelay.Password", "ReplayRelay.StartCommand");
+    }
+
+    [Fact]
+    public void TheNextFrameChecksTheRelayIsStillWanted()
+    {
+        Assert.Matches(
+            @"Next(Frame|Tick)\(\(\) =>\s*\{\s*if \(ReplayRelay\.Wanted\(_matchData\)\)\s*\{\s*_gameServer\.SendCommands\(\[ReplayRelay\.StartCommand\]\);",
+            Relay()
+        );
+    }
+
+    [Fact]
+    public void AResetMatchStopsTheRelay()
+    {
+        Assert.Contains(
+            "SetReplayRelay(false);",
+            Method(Code("FiveStack.Services", "MatchManager.cs"), "public void Reset(")
+        );
+    }
+
+    [Fact]
+    public void AnUnloadStopsTheTimeoutWatchBeforeTheReset()
+    {
+        Before(
+            Method(Code("FiveStackPlugin.cs"), "public override void Unload("),
+            "timeoutSystem.StopWatchingTacticalTimeout();",
+            "?.Reset();"
+        );
+    }
+
+    [Fact]
+    public void OnlyAnInPlayRoundGoesLive()
+    {
+        Before(
+            Method(Code("FiveStack.Events", "RoundStart.cs"), "public HookResult OnRoundFreezeEnd("),
+            "matchManager.IsInPlay()",
+            "\"roundLive\""
+        );
+    }
+
+    [Fact]
+    public void TimeoutsAreWatchedFromAnInPlayRoundStart()
+    {
+        Before(
+            Method(Code("FiveStack.Events", "RoundStart.cs"), "public HookResult OnRoundStart("),
+            "if (!isInPlay)",
+            "timeoutSystem.WatchTacticalTimeout();"
+        );
+    }
+
+    [Fact]
+    public void AKillSaysItsTick()
+    {
+        Assert.Contains("{ \"tick\", ", Code("FiveStack.Events", "PlayerKills.cs"));
+    }
+}

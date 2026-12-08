@@ -53,6 +53,8 @@ public partial class FiveStackPlugin
             return HookResult.Continue;
         }
 
+        matchManager.timeoutSystem.WatchTacticalTimeout();
+
         _surrenderSystem.TimeAbsentPlayers();
 
         if (_gameBackupRounds.HoldsRoundResults())
@@ -122,6 +124,27 @@ public partial class FiveStackPlugin
         )
         {
             matchManager.knifeSystem.MarkRoundLive();
+        }
+
+        Guid? mapId =
+            matchManager?.GetActiveMapId() ?? matchManager?.GetMatchData()?.current_match_map_id;
+
+        if (
+            matchManager != null
+            && mapId != null
+            && matchManager.IsInPlay()
+            && MatchUtility.Rules()?.WarmupPeriod != true
+        )
+        {
+            _matchEvents.PublishGameEvent(
+                "roundLive",
+                MatchEventPayloads.RoundLive(
+                    DateTime.Now,
+                    mapId.Value,
+                    _gameServer.GetCurrentRound(),
+                    _core.Engine.GlobalVars.TickCount
+                )
+            );
         }
 
         return HookResult.Continue;
