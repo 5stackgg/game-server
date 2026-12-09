@@ -169,13 +169,18 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
     if [ "$(arg_after "$args" "+tv_enable1")" != "1" ] || [ "$(count_arg "$args" "+tv_enable1")" != "1" ]; then
       fail "$name did not start a match server on $ports with +tv_enable1 1 once: $(printf '%s' "$args" | tr '\n' ' ')"
     fi
+    if [ "$(count_arg "$args" "-addhltv1")" != "1" ]; then
+      fail "$name started TV 1 on $ports without -addhltv1, so CS2 ignores tv_enable1"
+    fi
   done
 
   echo "$name leaves TV 1 off without its own port, and off a non-match server"
   if has_arg "$(launch_args "$server_sh" 730 Ranked 27015 27020)" "+tv_enable1" ||
     has_arg "$(launch_args "$server_sh" 730 Competitive 20000 20001 20002)" "+tv_enable1" ||
     has_arg "$(launch_args "$server_sh" 730 Practice 20000 20001 20002)" "+tv_enable1" ||
-    has_arg "$(launch_args "$server_sh" 740 Ranked 20000 20001 20002)" "+tv_enable1"; then
+    has_arg "$(launch_args "$server_sh" 740 Ranked 20000 20001 20002)" "+tv_enable1" ||
+    has_arg "$(launch_args "$server_sh" 730 Ranked 27015 27020)" "-addhltv1" ||
+    has_arg "$(launch_args "$server_sh" 730 Competitive 20000 20001 20002)" "-addhltv1"; then
     fail "$name turned TV 1 on where it has no port of its own or no replay camera"
   fi
 
