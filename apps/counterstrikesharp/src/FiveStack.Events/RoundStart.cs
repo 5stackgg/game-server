@@ -16,6 +16,7 @@ public partial class FiveStackPlugin
     public HookResult OnRoundStart(EventRoundStart @event, GameEventInfo info)
     {
         _victimHealth.Clear();
+        _radarFeed.RoundStarted();
         RoundMoney.Baseline(_cashEarnedAtRoundStart, TeamUtility.PlayingMoney());
 
         MatchManager? matchManager = _matchService.GetCurrentMatch();

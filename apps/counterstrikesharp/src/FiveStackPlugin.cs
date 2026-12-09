@@ -18,6 +18,7 @@ public partial class FiveStackPlugin : BasePlugin
     private readonly RankSystem _rankSystem;
     private readonly IdleMapReload _idleMapReload;
     private readonly CameraSystem _cameraSystem;
+    private readonly RadarFeed _radarFeed;
     private readonly SurrenderSystem _surrenderSystem;
     private readonly IStringLocalizer _localizer;
     private readonly ILogger<FiveStackPlugin> _logger;
@@ -40,6 +41,7 @@ public partial class FiveStackPlugin : BasePlugin
         RankSystem rankSystem,
         IdleMapReload idleMapReload,
         CameraSystem cameraSystem,
+        RadarFeed radarFeed,
         ILogger<FiveStackPlugin> logger,
         SurrenderSystem surrenderSystem,
         GameBackUpRounds backUpManagement,
@@ -58,6 +60,7 @@ public partial class FiveStackPlugin : BasePlugin
         _rankSystem = rankSystem;
         _idleMapReload = idleMapReload;
         _cameraSystem = cameraSystem;
+        _radarFeed = radarFeed;
         _surrenderSystem = surrenderSystem;
         _gameBackupRounds = backUpManagement;
         _environmentService = environmentService;
@@ -109,6 +112,7 @@ public partial class FiveStackPlugin : BasePlugin
         _matchService.MapLeftWaitingForTV += FinishMapLeftWaitingForTV;
 
         _idleMapReload.Start();
+        _radarFeed.Start();
 
         _gameServer.Ping(ModuleVersion);
 

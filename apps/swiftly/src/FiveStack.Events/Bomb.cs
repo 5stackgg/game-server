@@ -27,6 +27,8 @@ public partial class FiveStackPlugin
 
         IPlayer planter = @event.UserIdPlayer;
 
+        _radarFeed.BombPlanted(planter);
+
         _matchEvents.PublishGameEvent(
             "objective",
             new Dictionary<string, object>
@@ -61,6 +63,8 @@ public partial class FiveStackPlugin
 
         IPlayer defuser = @event.UserIdPlayer;
 
+        _radarFeed.BombDefused();
+
         _matchEvents.PublishGameEvent(
             "objective",
             new Dictionary<string, object>
@@ -94,6 +98,8 @@ public partial class FiveStackPlugin
         }
 
         IPlayer bomber = @event.UserIdPlayer;
+
+        _radarFeed.BombExploded();
 
         _matchEvents.PublishGameEvent(
             "objective",

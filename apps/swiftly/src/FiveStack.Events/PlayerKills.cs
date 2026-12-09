@@ -40,6 +40,15 @@ public partial class FiveStackPlugin
             return HookResult.Continue;
         }
 
+        _radarFeed.RecordKill(
+            @event.AttackerPlayer != null && @event.AttackerPlayer.IsValid
+                ? @event.AttackerPlayer
+                : null,
+            attacked,
+            @event.Weapon,
+            @event.Headshot
+        );
+
         if (!match.IsInPlay())
         {
             return HookResult.Continue;

@@ -25,6 +25,8 @@ public partial class FiveStackPlugin
 
         CCSPlayerController planter = @event.Userid;
 
+        _radarFeed.BombPlanted(planter);
+
         _matchEvents.PublishGameEvent(
             "objective",
             new Dictionary<string, object>
@@ -59,6 +61,8 @@ public partial class FiveStackPlugin
 
         CCSPlayerController defuser = @event.Userid;
 
+        _radarFeed.BombDefused();
+
         _matchEvents.PublishGameEvent(
             "objective",
             new Dictionary<string, object>
@@ -92,6 +96,8 @@ public partial class FiveStackPlugin
         }
 
         CCSPlayerController bomber = @event.Userid;
+
+        _radarFeed.BombExploded();
 
         _matchEvents.PublishGameEvent(
             "objective",

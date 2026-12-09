@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text;
@@ -43,6 +44,20 @@ public class MatchEvents
 
     private readonly MapStatusClock _mapStatusClock = new();
 
+    // Positions are only worth anything now: a frame that can't go out at once
+    // is dropped, never queued for a retry like an event.
+    private readonly Channel<(byte[] Buffer, int Length)> _radarQueue = Channel.CreateBounded<(
+        byte[] Buffer,
+        int Length
+    )>(
+        new BoundedChannelOptions(4)
+        {
+            SingleReader = true,
+            FullMode = BoundedChannelFullMode.DropOldest,
+        },
+        dropped => ArrayPool<byte>.Shared.Return(dropped.Buffer)
+    );
+
     private readonly ILogger<MatchEvents> _logger;
     private readonly MatchService _matchService;
     private readonly EnvironmentService _environmentService;
@@ -67,6 +82,7 @@ public class MatchEvents
         _retryTimer.Elapsed += async (sender, e) => await RetryPendingMessages();
 
         _ = Task.Run(ProcessPublishQueue);
+        _ = Task.Run(ProcessRadarQueue);
         _ = ConnectAndMonitor();
     }
 
@@ -81,6 +97,63 @@ public class MatchEvents
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Failed publishing game event");
+            }
+        }
+    }
+
+    public void PublishRadarFrame(ReadOnlySpan<byte> message)
+    {
+        if (_webSocket?.State != WebSocketState.Open)
+        {
+            return;
+        }
+
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(message.Length);
+        message.CopyTo(buffer);
+
+        if (!_radarQueue.Writer.TryWrite((buffer, message.Length)))
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private async Task ProcessRadarQueue()
+    {
+        await foreach (var (buffer, length) in _radarQueue.Reader.ReadAllAsync())
+        {
+            try
+            {
+                ClientWebSocket? socket = _webSocket;
+
+                if (socket?.State != WebSocketState.Open)
+                {
+                    continue;
+                }
+
+                CancellationToken token = _connectionCts?.Token ?? CancellationToken.None;
+
+                await _sendLock.WaitAsync(token);
+                try
+                {
+                    await socket.SendAsync(
+                        new ArraySegment<byte>(buffer, 0, length),
+                        WebSocketMessageType.Text,
+                        true,
+                        token
+                    );
+                }
+                finally
+                {
+                    _sendLock.Release();
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Radar frame not sent");
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
             }
         }
     }
@@ -387,6 +460,7 @@ public class MatchEvents
         _retryTimer.Stop();
         _retryTimer?.Dispose();
         _publishQueue.Writer.TryComplete();
+        _radarQueue.Writer.TryComplete();
 
         if (_webSocket != null && _webSocket.State == WebSocketState.Open)
         {
