@@ -172,6 +172,9 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
     if [ "$(count_arg "$args" "-addhltv1")" != "1" ]; then
       fail "$name started TV 1 on $ports without -addhltv1, so CS2 ignores tv_enable1"
     fi
+    if [ "$(arg_after "$args" "-maxplayers")" != "14" ] || [ "$(count_arg "$args" "-maxplayers")" != "1" ]; then
+      fail "$name gave TV 1's bot no slot of its own on $ports: $(arg_after "$args" "-maxplayers")"
+    fi
   done
 
   echo "$name leaves TV 1 off without its own port, and off a non-match server"
@@ -182,6 +185,9 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
     has_arg "$(launch_args "$server_sh" 730 Ranked 27015 27020)" "-addhltv1" ||
     has_arg "$(launch_args "$server_sh" 730 Competitive 20000 20001 20002)" "-addhltv1"; then
     fail "$name turned TV 1 on where it has no port of its own or no replay camera"
+  fi
+  if [ "$(arg_after "$(launch_args "$server_sh" 730 Competitive 20000 20001 20002)" "-maxplayers")" != "13" ]; then
+    fail "$name changed the slots of a server without TV 1"
   fi
 
   echo "$name leaves TV 1 alone on csgo"
