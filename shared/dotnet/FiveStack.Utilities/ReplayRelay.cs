@@ -81,7 +81,7 @@ namespace FiveStack.Utilities
         public static string? InstanceOff(bool? enabled)
         {
             return enabled == false
-                ? $"Replay relay will not start: {Enable} is 0, so CSTV instance 1 is not running. The server needs +{Enable} 1 at launch"
+                ? $"Replay relay will not start: {Enable} is 0, so CSTV instance 1 is not running. The server needs -addhltv1 +{Enable} 1 at launch"
                 : null;
         }
 

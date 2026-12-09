@@ -191,7 +191,7 @@ public class ReplayRelayTests
     public void ATvOneThatIsOffSaysHowToTurnItOn()
     {
         Assert.Equal(
-            "Replay relay will not start: tv_enable1 is 0, so CSTV instance 1 is not running. The server needs +tv_enable1 1 at launch",
+            "Replay relay will not start: tv_enable1 is 0, so CSTV instance 1 is not running. The server needs -addhltv1 +tv_enable1 1 at launch",
             ReplayRelay.InstanceOff(false)
         );
         Assert.Null(ReplayRelay.InstanceOff(true));
