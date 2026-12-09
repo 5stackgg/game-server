@@ -2026,6 +2026,10 @@ public class MatchManager
         {
             _logger.LogWarning(plan.Warning);
         }
+        else if (!plan.Start)
+        {
+            _logger.LogInformation(ReplayRelay.NotWanted);
+        }
 
         if (plan.Lock)
         {
@@ -2044,6 +2048,15 @@ public class MatchManager
             return;
         }
 
+        string? instanceOff = ReplayRelay.InstanceOff(
+            ConVar.Find(ReplayRelay.Enable)?.GetPrimitiveValue<bool>()
+        );
+
+        if (instanceOff != null)
+        {
+            _logger.LogWarning(instanceOff);
+        }
+
         string url = ReplayRelay.Url(relayUrl, _matchData.id);
         _logger.LogInformation($"Replay relay URL: {url}");
 
@@ -2056,7 +2069,11 @@ public class MatchManager
             if (ReplayRelay.Wanted(_matchData))
             {
                 _gameServer.SendCommands([ReplayRelay.StartCommand]);
+                _logger.LogInformation($"Replay relay: sent {ReplayRelay.StartCommand} for {url}");
+                return;
             }
+
+            _logger.LogWarning("Replay relay off: it was turned off before it could start");
         });
     }
 

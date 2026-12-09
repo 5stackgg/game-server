@@ -14,6 +14,8 @@ namespace FiveStack.Utilities
         public const string BroadcastUrl = "tv_broadcast_url1";
         public const string BroadcastOriginAuth = "tv_broadcast_origin_auth1";
         public const string BroadcastToggle = "tv_broadcast1";
+        public const string Enable = "tv_enable1";
+        public const string NotWanted = "Replay relay off: this match has no replay camera";
         public const string StartCommand = BroadcastToggle + " 1";
         public const string StopCommand = BroadcastToggle + " 0";
 
@@ -58,6 +60,29 @@ namespace FiveStack.Utilities
                 !start && exists(BroadcastToggle),
                 warning
             );
+        }
+
+        public static bool? On(string? value)
+        {
+            switch (value?.Trim().ToLowerInvariant())
+            {
+                case "1":
+                case "true":
+                    return true;
+                case "0":
+                case "false":
+                    return false;
+                default:
+                    return null;
+            }
+        }
+
+        // CS2 starts a CSTV instance only when a map loads, so tv_enable1 set later by a cfg leaves instance 1 down until the next map.
+        public static string? InstanceOff(bool? enabled)
+        {
+            return enabled == false
+                ? $"Replay relay will not start: {Enable} is 0, so CSTV instance 1 is not running. The server needs +{Enable} 1 at launch"
+                : null;
         }
 
         public static string NewPassword(string? matchPassword, Func<string>? generate = null)
