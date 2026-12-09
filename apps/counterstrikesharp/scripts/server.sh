@@ -31,6 +31,10 @@ else
     elif [ "${SERVER_PORT:-0}" -ge 30000 ]; then
         GAME_ARGS="+tv_port1 $(( 27041 + (SERVER_PORT - 30000) % 2959 ))"
     fi
+    # TV 1 carries the replay camera's undelayed broadcast. CS2 starts a TV only when a map loads, so it must be on at launch.
+    if [ "${SERVER_TYPE}" = "Ranked" ] && [[ "${GAME_ARGS}" == *"+tv_port1 "* ]]; then
+        GAME_ARGS="${GAME_ARGS} +tv_enable1 1"
+    fi
     case "${SERVER_TYPE}" in
         Ranked|Competitive)
             GAME_ARGS="${GAME_ARGS} -allow_round_backup_files"

@@ -163,6 +163,22 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
     fi
   done
 
+  echo "$name turns TV 1 on at launch for a match server with its own TV 1 port"
+  for ports in "20000 20001 20002" "30000 30001"; do
+    args="$(launch_args "$server_sh" 730 Ranked $ports)"
+    if [ "$(arg_after "$args" "+tv_enable1")" != "1" ] || [ "$(count_arg "$args" "+tv_enable1")" != "1" ]; then
+      fail "$name did not start a match server on $ports with +tv_enable1 1 once: $(printf '%s' "$args" | tr '\n' ' ')"
+    fi
+  done
+
+  echo "$name leaves TV 1 off without its own port, and off a non-match server"
+  if has_arg "$(launch_args "$server_sh" 730 Ranked 27015 27020)" "+tv_enable1" ||
+    has_arg "$(launch_args "$server_sh" 730 Competitive 20000 20001 20002)" "+tv_enable1" ||
+    has_arg "$(launch_args "$server_sh" 730 Practice 20000 20001 20002)" "+tv_enable1" ||
+    has_arg "$(launch_args "$server_sh" 740 Ranked 20000 20001 20002)" "+tv_enable1"; then
+    fail "$name turned TV 1 on where it has no port of its own or no replay camera"
+  fi
+
   echo "$name leaves TV 1 alone on csgo"
   if has_arg "$(launch_args "$server_sh" 740 "" 30000 30001)" "+tv_port1" ||
     has_arg "$(launch_args "$server_sh" 740 "" 20000 20001 20002)" "+tv_port1"; then

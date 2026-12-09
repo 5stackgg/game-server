@@ -176,6 +176,30 @@ public class ReplayRelayTests
 
     [Theory]
     [InlineData("1", true)]
+    [InlineData("true", true)]
+    [InlineData("True", true)]
+    [InlineData(" 0 ", false)]
+    [InlineData("false", false)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void TvOneReadsAsOnOffOrUnknown(string? value, bool? on)
+    {
+        Assert.Equal(on, ReplayRelay.On(value));
+    }
+
+    [Fact]
+    public void ATvOneThatIsOffSaysHowToTurnItOn()
+    {
+        Assert.Equal(
+            "Replay relay will not start: tv_enable1 is 0, so CSTV instance 1 is not running. The server needs +tv_enable1 1 at launch",
+            ReplayRelay.InstanceOff(false)
+        );
+        Assert.Null(ReplayRelay.InstanceOff(true));
+        Assert.Null(ReplayRelay.InstanceOff(null));
+    }
+
+    [Theory]
+    [InlineData("1", true)]
     [InlineData(" 0 ", false)]
     [InlineData("", null)]
     [InlineData("on", null)]

@@ -26,15 +26,24 @@ public partial class FiveStackPlugin
             return;
         }
 
-        MatchManager? match = _matchService.GetCurrentMatch();
+        bool on = enabled.Value;
 
-        if (match != null)
+        // Output written while rcon runs a command goes back to the rcon caller, not the server log.
+        HibernationUtility.NextTick(() =>
         {
-            match.SetReplayRelay(enabled.Value);
-            return;
-        }
+            MatchManager? match = _matchService.GetCurrentMatch();
 
-        LockReplayRelay();
+            if (match != null)
+            {
+                match.SetReplayRelay(on);
+                return;
+            }
+
+            _logger.LogWarning(
+                $"Replay relay off: {ReplayRelay.Command} {arg.Trim()} came with no match on this server"
+            );
+            LockReplayRelay();
+        });
     }
 
     private void LockReplayRelay()
