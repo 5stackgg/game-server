@@ -92,7 +92,7 @@ public class RadarFeed
 
     public void BombPlanted(CCSPlayerController planter)
     {
-        CBaseEntity? planted = Utilities
+        CBaseEntity? planted = CounterStrikeSharp.API.Utilities
             .FindAllEntitiesByDesignerName<CBaseEntity>("planted_c4")
             .FirstOrDefault();
         Vector? at = planted?.AbsOrigin ?? planter.PlayerPawn?.Value?.AbsOrigin;
@@ -192,7 +192,7 @@ public class RadarFeed
     {
         if (_bombIndex != 0)
         {
-            CBaseEntity? known = Utilities.GetEntityFromIndex<CBaseEntity>((int)_bombIndex);
+            CBaseEntity? known = CounterStrikeSharp.API.Utilities.GetEntityFromIndex<CBaseEntity>((int)_bombIndex);
 
             if (known != null && known.IsValid && known.DesignerName == "weapon_c4")
             {
@@ -211,7 +211,7 @@ public class RadarFeed
 
         _nextBombLookupMs = now + BombLookupEveryMs;
 
-        CBaseEntity? found = Utilities
+        CBaseEntity? found = CounterStrikeSharp.API.Utilities
             .FindAllEntitiesByDesignerName<CBaseEntity>("weapon_c4")
             .FirstOrDefault();
 
@@ -228,7 +228,7 @@ public class RadarFeed
     {
         int count = 0;
 
-        foreach (CCSPlayerController player in Utilities.GetPlayers())
+        foreach (CCSPlayerController player in CounterStrikeSharp.API.Utilities.GetPlayers())
         {
             if (count >= _players.Length)
             {
