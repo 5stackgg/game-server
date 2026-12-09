@@ -37,6 +37,7 @@ public partial class FiveStackPlugin : BasePlugin
     private RankSystem _rankSystem = null!;
     private IdleMapReload _idleMapReload = null!;
     private CameraSystem _cameraSystem = null!;
+    private RadarFeed _radarFeed = null!;
     private SurrenderSystem _surrenderSystem = null!;
     private GameBackUpRounds _gameBackupRounds = null!;
     private EnvironmentService _environmentService = null!;
@@ -92,6 +93,7 @@ public partial class FiveStackPlugin : BasePlugin
             // Singleton: the offline set has to outlive the transient
             // MatchManager that gets rebuilt on every match refresh.
             .AddSingleton<CameraSystem>()
+            .AddSingleton<RadarFeed>()
             .AddTransient<MatchManager>()
             .AddTransient<VoteSystem>()
             .AddTransient<KnifeSystem>()
@@ -120,6 +122,7 @@ public partial class FiveStackPlugin : BasePlugin
         _rankSystem = _serviceProvider.GetRequiredService<RankSystem>();
         _idleMapReload = _serviceProvider.GetRequiredService<IdleMapReload>();
         _cameraSystem = _serviceProvider.GetRequiredService<CameraSystem>();
+        _radarFeed = _serviceProvider.GetRequiredService<RadarFeed>();
 
         LockReplayRelay();
 
@@ -145,6 +148,7 @@ public partial class FiveStackPlugin : BasePlugin
 
         _rankSystem.Start();
         _idleMapReload.Start();
+        _radarFeed.Start();
 
         Core.Event.OnMapLoad += OnMapLoad;
         _matchService.MapLeftWaitingForTV += FinishMapLeftWaitingForTV;

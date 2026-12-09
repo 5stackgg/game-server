@@ -16,6 +16,7 @@ public class PhaseTimerWiringTests
         "MatchEvents.MonitorConnection",
         "MatchService.GetMatchFromApi",
         "RankSystem.Start",
+        "RadarFeed.Start",
         "MatchManager.StartPlayerNameCheck",
         "MatchManager.SetupTeams",
         "MatchManager.EnforceMemberTeam",

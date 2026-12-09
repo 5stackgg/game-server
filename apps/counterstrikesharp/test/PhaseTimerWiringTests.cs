@@ -12,6 +12,7 @@ public class PhaseTimerWiringTests
     {
         "MatchManager.PhaseTimer",
         "IdleMapReload.Start",
+        "RadarFeed.Start",
         "MapChange.ListenForMapChange",
         "MatchEvents.ConnectAndMonitor",
         "MatchEvents.MonitorConnection",
