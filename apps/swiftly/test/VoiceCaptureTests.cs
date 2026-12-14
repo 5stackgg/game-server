@@ -303,7 +303,9 @@ public sealed class VoiceCaptureTests : IDisposable
     [Theory]
     [InlineData("FiveStack.Events/MapChange.cs", "_gameDemos.MapLoaded();\n        _voiceCapture.Refresh();")]
     [InlineData("FiveStack.cs", "_voiceCapture.Stop().Wait(VoiceSaveWait);")]
-    public void ItHearsOfAMapAndAnUnload(string file, string call)
+    [InlineData("FiveStack.Events/GameEnd.cs", "_gameDemos.UploadDemos(_voiceCapture.Stop());")]
+    [InlineData("FiveStack.Commands/Demo.cs", "_gameDemos.UploadDemos(_voiceCapture.Stop());")]
+    public void ItHearsOfAMapAnUploadAndAnUnload(string file, string call)
     {
         Assert.Contains(call, File.ReadAllText(Path.Combine(SourceDir(), file)));
     }
@@ -463,7 +465,7 @@ public sealed class VoiceCaptureTests : IDisposable
             full.SetLength(VoiceFile.MaxFileBytes - 100);
         }
 
-        VoiceFile file = new(path, NullLogger.Instance, Task.CompletedTask);
+        VoiceFile file = new(path, NullLogger.Instance, Task.CompletedTask, goesOn: true);
         Assert.True(SpinWait.SpinUntil(() => (long)FakeServer.Get(file, "_fileBytes")! > 0, 5000));
 
         Assert.True(file.Add(Packet(60)));
@@ -550,7 +552,7 @@ public sealed class VoiceCaptureTests : IDisposable
         using FakeApi api = new();
         string[] files = await PlayedMap();
 
-        await _server.Demos.UploadDemos();
+        await _server.Demos.UploadDemos(_server.Voice.Stop());
 
         Assert.Equal(3, api.Uploaded.Count);
         Assert.Equal(Path.GetFileName(files[0]), api.Uploaded.First());
@@ -575,14 +577,14 @@ public sealed class VoiceCaptureTests : IDisposable
         api.Answers[$"{step} .voice"] = answer;
         string[] files = await PlayedMap();
 
-        await _server.Demos.UploadDemos();
+        await _server.Demos.UploadDemos(_server.Voice.Stop());
 
         Assert.Equal(Path.GetFileName(files[0]), Assert.Single(api.Uploaded));
         Assert.False(File.Exists(files[0]));
         Assert.All(files[1..], file => Assert.Equal(stays, File.Exists(file)));
 
         api.Answers.Clear();
-        await _server.Demos.UploadDemos();
+        await _server.Demos.UploadDemos(_server.Voice.Stop());
 
         Assert.Equal(stays ? 3 : 1, api.Uploaded.Count);
         Assert.All(files, file => Assert.False(File.Exists(file)));
@@ -597,7 +599,7 @@ public sealed class VoiceCaptureTests : IDisposable
         api.Answers[$"{step} .dem"] = answer;
         string[] files = await PlayedMap();
 
-        await _server.Demos.UploadDemos();
+        await _server.Demos.UploadDemos(_server.Voice.Stop());
 
         Assert.True(File.Exists(files[0]));
         Assert.Equal(2, api.Uploaded.Count);
@@ -612,10 +614,107 @@ public sealed class VoiceCaptureTests : IDisposable
         FakeServer.Set(_server.Demos, "_voiceUploadWait", TimeSpan.FromSeconds(1));
         string[] files = await PlayedMap();
 
-        await _server.Demos.UploadDemos().WaitAsync(TimeSpan.FromSeconds(20));
+        await _server.Demos.UploadDemos(_server.Voice.Stop()).WaitAsync(TimeSpan.FromSeconds(20));
 
         Assert.True(SpinWait.SpinUntil(() => api.Uploaded.Count == 2, 20_000));
         Assert.Equal(Path.GetFileName(files[0]), api.Uploaded.First());
+    }
+
+    [Fact]
+    public async Task AFileThatIsStillOpen_IsNotSent()
+    {
+        using FakeApi api = new();
+        Play();
+        Say(FakeServer.Player1, Message([1]));
+        string voice = VoicePath;
+        File.WriteAllText(Path.ChangeExtension(voice, ".dem"), "a demo");
+        Assert.True(SpinWait.SpinUntil(() => File.Exists(voice), 30_000));
+
+        await _server.Demos.UploadDemos(Task.CompletedTask);
+
+        Assert.EndsWith(".dem", Assert.Single(api.Uploaded));
+        Assert.True(File.Exists(voice));
+
+        await _server.Demos.UploadDemos(_server.Voice.Stop());
+
+        Assert.Equal(28, api.Stored[Path.GetFileName(voice)]);
+        Assert.False(File.Exists(voice));
+    }
+
+    [Fact]
+    public async Task VoiceIsSentOnceAllOfItIsWritten_AndTheDemoDoesNotWait()
+    {
+        using FakeApi api = new();
+        TaskCompletionSource written = new();
+        string[] files = await PlayedMap();
+
+        Task upload = _server.Demos.UploadDemos(written.Task);
+
+        Assert.True(SpinWait.SpinUntil(() => api.Uploaded.Count == 1, 20_000));
+        await Task.Delay(500);
+        Assert.Equal(Path.GetFileName(files[0]), Assert.Single(api.Uploaded));
+        Assert.False(upload.IsCompleted);
+
+        written.SetResult();
+        await upload;
+
+        Assert.Equal(3, api.Uploaded.Count);
+    }
+
+    [Theory]
+    [InlineData(eMapStatus.WaitingForTV)]
+    [InlineData(eMapStatus.Surrendered)]
+    [InlineData(eMapStatus.UploadingDemo)]
+    [InlineData(null)]
+    public void HoweverTheMapEnds_TheFileIsClosedWithAllOfItInside(eMapStatus? end)
+    {
+        Play();
+        Say(FakeServer.Player1, Message([1]));
+        string path = VoicePath;
+
+        if (end is eMapStatus status)
+        {
+            _server.Match.UpdateMapStatus(status);
+        }
+        else
+        {
+            _server.Demos.MapLoaded();
+            _server.Voice.Refresh();
+        }
+
+        Assert.True(SpinWait.SpinUntil(() => IsWhole(path), 2000));
+    }
+
+    private static bool IsWhole(string path)
+    {
+        try
+        {
+            using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+            return file.Length == 28;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+
+    [Fact]
+    public async Task AFileIsGoneOnWith_OnlyByTheServerThatBeganIt()
+    {
+        Play();
+        Say(FakeServer.Player1, Message([1]));
+        await _server.Voice.Stop();
+
+        _server.Voice.Refresh();
+        await _server.Voice.Stop();
+        Assert.Equal(28, new FileInfo(VoicePath).Length);
+
+        FakeServer.Set(_server.Voice, "_begun", null);
+        _server.Voice.Refresh();
+        await _server.Voice.Stop();
+
+        Assert.Equal(8, new FileInfo(VoicePath).Length);
     }
 
     // Its demo, its voice, and what an earlier server left of the same map.
@@ -646,6 +745,7 @@ public sealed class VoiceCaptureTests : IDisposable
         // By step and extension, where it is not a yes.
         public readonly ConcurrentDictionary<string, int> Answers = new();
         public readonly ConcurrentQueue<string> Uploaded = new();
+        public readonly ConcurrentDictionary<string, long> Stored = new();
         public readonly TaskCompletionSource<Uri> Pinged = new();
         public bool HoldsFirstVoice;
 
@@ -703,6 +803,11 @@ public sealed class VoiceCaptureTests : IDisposable
                     string name = toStorage
                         ? url.Segments[^1]
                         : JsonDocument.Parse(body).RootElement.GetProperty("demo").GetString()!;
+
+                    if (toStorage)
+                    {
+                        Stored[name] = call.Request.ContentLength64;
+                    }
 
                     if (HoldsFirstVoice && _held == null && name.EndsWith(".voice"))
                     {

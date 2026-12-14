@@ -21,7 +21,7 @@ public partial class FiveStackPlugin
 
         match.UpdateMapStatus(eMapStatus.UploadingDemo);
 
-        await _gameDemos.UploadDemos();
+        await _gameDemos.UploadDemos(_voiceCapture.Stop());
     }
 
     [Command("test_start_demo", registerRaw: true, permission: "")]

@@ -35,6 +35,7 @@ public class VoiceCapture
 
     private VoiceFile? _file;
     private string? _recording;
+    private string? _begun;
     private string? _lost;
     private bool _warnedWithoutDemo;
     private Guid _hook;
@@ -155,7 +156,13 @@ public class VoiceCapture
         Rehearse();
         _messages = _kept = _overLimit = _unreadable = _cost = _worstCost = 0;
         _recording = recording;
-        _file = new VoiceFile($"{recording}{VoiceFile.Extension}", _logger, _written);
+        _file = new VoiceFile(
+            $"{recording}{VoiceFile.Extension}",
+            _logger,
+            _written,
+            goesOn: recording == _begun
+        );
+        _begun = recording;
         _hook = _core.NetMessage.HookClientMessage<CCLCMsg_VoiceData>(OnVoice);
         _core.Event.OnClientKeyStateChanged += OnKey;
 

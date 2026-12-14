@@ -122,7 +122,7 @@ public class GameDemos
         });
     }
 
-    public async Task UploadDemos()
+    public async Task UploadDemos(Task voiceWritten)
     {
         string demoPath = GetMatchDemoPath();
         _logger.LogInformation($"Uploading demos from {demoPath}");
@@ -149,12 +149,18 @@ public class GameDemos
         }
         _logger.LogInformation("Uploaded all demos");
 
-        // The map waits for its demo, never longer than this for its voice. All of
-        // it is sent at once, as this match may be gone from here after the wait.
+        // The map waits for its demo, never longer than this for its voice.
         await Task.WhenAny(
-            Task.WhenAll(files.Where(IsVoice).Select(Upload)),
+            UploadVoice(files.Where(IsVoice), voiceWritten),
             Task.Delay(_voiceUploadWait)
         );
+    }
+
+    // All at once, as this match may be gone from here after the wait.
+    private async Task UploadVoice(IEnumerable<string> files, Task written)
+    {
+        await written;
+        await Task.WhenAll(files.Select(Upload));
     }
 
     private static bool IsVoice(string file)

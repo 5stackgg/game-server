@@ -27,6 +27,7 @@ public sealed class VoiceFile
     private static readonly TimeSpan FlushEvery = TimeSpan.FromSeconds(3);
 
     private readonly string _path;
+    private readonly bool _goesOn;
     private readonly ILogger _logger;
     private readonly ConcurrentQueue<VoicePacket> _queue = new();
     private readonly CancellationTokenSource _closing = new();
@@ -35,10 +36,13 @@ public sealed class VoiceFile
     private long _fileBytes;
     private volatile bool _failed;
 
-    // A file opened again waits for whoever was still writing it.
-    public VoiceFile(string path, ILogger logger, Task previous)
+    // A file opened again waits for whoever was still writing it. What a server
+    // that died left under the same name is written over: it counts other ticks,
+    // and can end in the middle of a record.
+    public VoiceFile(string path, ILogger logger, Task previous, bool goesOn = false)
     {
         _path = path;
+        _goesOn = goesOn;
         _logger = logger;
 
         // Compiled now, and not by the first packet.
@@ -86,7 +90,14 @@ public sealed class VoiceFile
         {
             await previous;
 
-            await using FileStream file = new(_path, FileMode.Append, FileAccess.Write, FileShare.Read);
+            // The api keeps the first upload for good, so the file is locked until
+            // it is closed. The lock goes with the process when a server dies.
+            await using FileStream file = new(
+                _path,
+                _goesOn ? FileMode.Append : FileMode.Create,
+                FileAccess.Write,
+                FileShare.None
+            );
 
             if (file.Length == 0)
             {
