@@ -1,11 +1,10 @@
 using System.Runtime.CompilerServices;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using Xunit;
 
-// What players read is tested in MapOverScreenTests and what can be cut short in
-// MatchPhaseUtilityTests. Acting on either needs the engine, so these read the plugin.
-public class MapOverWiringTests
+// What can be cut short is tested in MatchPhaseUtilityTests. Cutting it short needs
+// the engine, so these read the plugin.
+public class EndMatchWiringTests
 {
     private static string SourceDir([CallerFilePath] string testFile = "")
     {
@@ -43,25 +42,14 @@ public class MapOverWiringTests
         return index;
     }
 
-    private static string MapOver()
+    private static string EndMatch()
     {
-        return Code("FiveStack.Events", "MapOver.cs");
+        return Code("FiveStack.Events", "EndMatch.cs");
     }
 
     private static string Conclude()
     {
         return Method(Code("FiveStack.Events", "GameEnd.cs"), "private void ConcludeMap()");
-    }
-
-    // With Playcast everything else about the end of the map waits out the TV delay.
-    [Fact]
-    public void PlayersAreToldBeforeAPlaycastMatchWaitsOutItsDelay()
-    {
-        string conclude = Conclude();
-
-        Assert.True(
-            At(conclude, "ShowMapOver(") < At(conclude, "if (matchData.options.use_playcast)")
-        );
     }
 
     [Fact]
@@ -89,7 +77,7 @@ public class MapOverWiringTests
     [Fact]
     public void OnlyTheMatchTheApiNamedIsEnded()
     {
-        string end = Method(MapOver(), "private string EndMatchFromApi(");
+        string end = Method(EndMatch(), "private string EndMatchFromApi(");
 
         Assert.True(At(end, "matchData.id != id") < At(end, "_endedByApi = (id, winningLineupId);"));
         Assert.True(
@@ -101,7 +89,7 @@ public class MapOverWiringTests
     [Fact]
     public void AGameThatPlaysOnAnywayIsEndedByThePlugin()
     {
-        string end = Method(MapOver(), "private string EndMatchFromApi(");
+        string end = Method(EndMatch(), "private string EndMatchFromApi(");
         string grace = end[At(end, "EndScreenGraceSeconds")..];
 
         Assert.Contains("current.gameEnded", grace);
@@ -118,46 +106,26 @@ public class MapOverWiringTests
         );
     }
 
+    // An organizer can end a best of three on its first map.
     [Fact]
-    public void EveryLineIsInEveryLanguageAsItReadsInEnglish()
+    public void NobodyIsToldToWaitForANextMapOnceTheMatchWasEnded()
     {
-        string screen = File.ReadAllText(
-            Path.Combine(
-                SourceDir(),
-                "../../../shared/dotnet/FiveStack.Utilities/MapOverScreen.cs"
-            )
+        string events = Code("FiveStack.Events", "GameEnd.cs");
+
+        Assert.Equal(
+            2,
+            Regex.Matches(
+                Conclude(),
+                @"HandleEndOfMap\(winningLineupId, surrendered, endedByApi: endedByApi\);"
+            ).Count
         );
-        MatchCollection lines = Regex.Matches(
-            screen,
-            @"Line\(\s*""(match\.\w+\.\w+)"",\s*""([^""]+)"""
+        Assert.Contains(
+            "AnnounceMapConclusion(matchData, currentMap, winningLineupId, endedByApi);",
+            Method(events, "private void HandleEndOfMap(")
         );
-
-        Assert.Equal(17, lines.Count);
-
-        foreach (string file in Directory.GetFiles(Path.Combine(SourceDir(), "resources", "translations")))
-        {
-            Dictionary<string, string> translations = JsonSerializer.Deserialize<
-                Dictionary<string, string>
-            >(
-                File.ReadAllText(file),
-                new JsonSerializerOptions
-                {
-                    ReadCommentHandling = JsonCommentHandling.Skip,
-                    AllowTrailingCommas = true,
-                }
-            )!;
-
-            foreach (Match line in lines)
-            {
-                string key = line.Groups[1].Value;
-
-                Assert.True(translations.ContainsKey(key), $"{Path.GetFileName(file)} has no {key}");
-
-                if (Path.GetFileNameWithoutExtension(file) == "en")
-                {
-                    Assert.Equal(line.Groups[2].Value, translations[key]);
-                }
-            }
-        }
+        Assert.Matches(
+            @"bool seriesDecided =\s*endedByApi \|\|",
+            Method(events, "private void AnnounceMapConclusion(")
+        );
     }
 }

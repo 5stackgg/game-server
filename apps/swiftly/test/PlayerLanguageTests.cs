@@ -724,6 +724,7 @@ public class PlayerLanguageTests
     [InlineData("FiveStack.Services/MatchManager.cs", "match.tv_delay")]
     [InlineData("FiveStack.Services/MatchManager.cs", "match.assigned_team")]
     [InlineData("FiveStack.Events/GameEnd.cs", "match.map_over_next_map")]
+    [InlineData("FiveStack.Events/GameEnd.cs", "match.map_over_series_done")]
     [InlineData("FiveStack.Events/GameEnd.cs", "match.offline_over")]
     [InlineData("FiveStack.Events/PlayerDisconnected.cs", "match.player_disconnected")]
     [InlineData("FiveStack.Events/RoundStart.cs", "match.waiting_reconnect")]

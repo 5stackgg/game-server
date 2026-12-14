@@ -254,9 +254,12 @@ public class OfflineWiringTests
         );
         Assert.Contains("match.AnnounceOfflineMatchOver();", progression);
 
-        string announce = Method(events, "private void AnnounceOfflineMapConclusion(");
+        string announce = Method(events, "private void AnnounceMapConclusion(");
 
-        Assert.Contains("if (!_environmentService.IsOfflineMode())", announce);
+        Assert.True(
+            At(announce, "if (_environmentService.IsOfflineMode())")
+                < At(announce, "int mapsToWin")
+        );
         Assert.Contains("OfflineMatchState.NextMap(matchData, currentMap)", announce);
     }
 

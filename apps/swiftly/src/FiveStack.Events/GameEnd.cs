@@ -110,8 +110,6 @@ public partial class FiveStackPlugin
         // deduped in UpdateMapStatus, so HandleEndOfMap re-setting it is a no-op.
         match.UpdateMapStatus(eMapStatus.WaitingForTV, winningLineupId);
 
-        ShowMapOver(matchData, currentMap, winningLineupId, surrendered, endedByApi);
-
         if (matchData.options.use_playcast)
         {
             _logger.LogInformation(
@@ -128,14 +126,14 @@ public partial class FiveStackPlugin
                         "OnGameEnd: playcast tv_delay elapsed, running HandleEndOfMap"
                     );
                     match.StopPlaycastWindowHeartbeat();
-                    HandleEndOfMap(winningLineupId, surrendered);
+                    HandleEndOfMap(winningLineupId, surrendered, endedByApi: endedByApi);
                 }
             );
 
             return;
         }
 
-        HandleEndOfMap(winningLineupId, surrendered);
+        HandleEndOfMap(winningLineupId, surrendered, endedByApi: endedByApi);
     }
 
     private Guid? OfflineMapWinner(MatchManager match, MatchData matchData)
@@ -182,7 +180,8 @@ public partial class FiveStackPlugin
     private void HandleEndOfMap(
         Guid? winningLineupId,
         bool surrenderSent,
-        int? recordingDelayOverride = null
+        int? recordingDelayOverride = null,
+        bool endedByApi = false
     )
     {
         MatchManager? match = _matchService.GetCurrentMatch();
@@ -205,7 +204,7 @@ public partial class FiveStackPlugin
         bool wasSurrendered = surrenderSent || match.isSurrendered();
         bool onGameNode = _environmentService.isOnGameServerNode();
 
-        AnnounceOfflineMapConclusion(matchData, currentMap);
+        AnnounceMapConclusion(matchData, currentMap, winningLineupId, endedByApi);
 
         _logger.LogInformation(
             "End of map: match={MatchId} map={MapId} onGameNode={OnGameNode} usePlaycast={UsePlaycast} tvDelay={TvDelay} recordingDelay={RecordingDelay} surrendered={Surrendered}",
@@ -355,23 +354,81 @@ public partial class FiveStackPlugin
         );
     }
 
-    // Offline nothing is waited for: the next map loads, or there is none left.
-    private void AnnounceOfflineMapConclusion(MatchData matchData, MatchMap currentMap)
+    // Tells the server what happens next once a map wraps. Without it the round
+    // just ends and players are left guessing whether to stay connected.
+    //
+    // Keyed on whether another map is queued -- the same check the map
+    // progression itself uses -- rather than on who won, which the game-server
+    // does not track per map.
+    //
+    // Deliberately no time estimate: how long the demo takes depends on
+    // tv_delay and transfer speed, so a number here would be a guess that reads
+    // as a promise.
+    private void AnnounceMapConclusion(
+        MatchData matchData,
+        MatchMap currentMap,
+        Guid? winningLineupId,
+        bool endedByApi
+    )
     {
-        if (!_environmentService.IsOfflineMode())
+        try
         {
-            return;
+            if (_environmentService.IsOfflineMode())
+            {
+                bool nextMap = OfflineMatchState.NextMap(matchData, currentMap) != null;
+
+                _gameServer.MessageEach(
+                    MessageType.Chat,
+                    localizer =>
+                        nextMap
+                            ? localizer["match.map_over_next_map"]
+                            : localizer["match.offline_over"]
+                );
+                return;
+            }
+
+            bool hasNextMap = matchData
+                .match_maps.Where(m => m.order == currentMap.order + 1)
+                .Any();
+
+            // match_maps holds every vetoed map, including ones a decided
+            // series will never play -- a 2-0 best of three still has a third
+            // slot sitting there. Count the wins instead, including this map's,
+            // which is not on matchData yet at this point.
+            int mapsToWin = (matchData.options.best_of / 2) + 1;
+
+            int lineup1Wins = matchData.match_maps.Count(m =>
+                m.winning_lineup_id == matchData.lineup_1_id
+            );
+            int lineup2Wins = matchData.match_maps.Count(m =>
+                m.winning_lineup_id == matchData.lineup_2_id
+            );
+
+            if (winningLineupId == matchData.lineup_1_id)
+            {
+                lineup1Wins++;
+            }
+            else if (winningLineupId == matchData.lineup_2_id)
+            {
+                lineup2Wins++;
+            }
+
+            bool seriesDecided =
+                endedByApi || lineup1Wins >= mapsToWin || lineup2Wins >= mapsToWin;
+
+            _gameServer.MessageEach(
+                MessageType.Chat,
+                localizer =>
+                    hasNextMap && !seriesDecided
+                        ? localizer["match.map_over_next_map"]
+                        : localizer["match.map_over_series_done"]
+            );
         }
-
-        bool nextMap = OfflineMatchState.NextMap(matchData, currentMap) != null;
-
-        _gameServer.MessageEach(
-            MessageType.Chat,
-            localizer =>
-                nextMap
-                    ? localizer["match.map_over_next_map"]
-                    : localizer["match.offline_over"]
-        );
+        catch (Exception error)
+        {
+            // Never let a chat message interfere with ending the map.
+            _logger.LogWarning(error, "failed to announce map conclusion");
+        }
     }
 
     private void HandleOfflineMapProgression(
