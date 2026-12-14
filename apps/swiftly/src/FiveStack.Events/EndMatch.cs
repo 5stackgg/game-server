@@ -2,22 +2,17 @@ using FiveStack.Entities;
 using FiveStack.Enums;
 using FiveStack.Utilities;
 using Microsoft.Extensions.Logging;
-using SwiftlyS2.Shared.Natives;
-using SwiftlyS2.Shared.SchemaDefinitions;
 
 namespace FiveStack;
 
 public partial class FiveStackPlugin
 {
-    private const float EndedByApiRestartDelay = 5f;
-
     // CS2 shows its end screen about 3 seconds after the round it ends on.
     private const float EndScreenGraceSeconds = 12f;
 
-    private (Guid MatchId, Guid? WinningLineupId)? _endedByApi;
+    private (Guid MatchId, Guid WinningLineupId)? _endedByApi;
 
-    // A match given a winner, forfeited or tied on the website while its map is
-    // being played. Null ends it as a tie.
+    // A match given a winner on the website while its map is being played.
     private string EndMatchFromApi(string matchId, string winner)
     {
         MatchManager? match = _matchService.GetCurrentMatch();
@@ -44,24 +39,23 @@ public partial class FiveStackPlugin
             return "refused: the map is not being played";
         }
 
-        Guid? winningLineupId = Guid.TryParse(winner, out Guid lineup) ? lineup : null;
+        if (
+            !Guid.TryParse(winner, out Guid winningLineupId)
+            || (winningLineupId != matchData.lineup_1_id && winningLineupId != matchData.lineup_2_id)
+        )
+        {
+            return "refused: that team is not in this match";
+        }
+
         _endedByApi = (id, winningLineupId);
 
         _logger.LogInformation(
-            $"The api ended match {id}, ending the game: winner={winningLineupId?.ToString() ?? "none"}"
+            $"The api ended match {id}, ending the game: winner={winningLineupId}"
         );
 
         _gameBackupRounds.AbandonRestore();
         _surrenderSystem.EndVote();
-
-        if (winningLineupId != null)
-        {
-            _surrenderSystem.EndGameForSurrender(match, winningLineupId.Value);
-        }
-        else
-        {
-            EndGameLevel();
-        }
+        _surrenderSystem.EndGameForSurrender(match, winningLineupId);
 
         TimerUtility.AddTimer(
             EndScreenGraceSeconds,
@@ -85,40 +79,5 @@ public partial class FiveStackPlugin
         );
 
         return "ending the game";
-    }
-
-    // No side gives up in a tie, so the round it ends on is made the last one.
-    private void EndGameLevel()
-    {
-        _gameServer.SendCommands(
-            [
-                "mp_unpause_match",
-                "mp_overtime_enable 0",
-                $"mp_maxrounds {_gameServer.GetTotalRoundsPlayed() + 1}",
-            ]
-        );
-
-        TimerUtility.AddTimer(
-            0.5f,
-            () =>
-            {
-                CCSGameRules? rules = MatchUtility.Rules();
-                if (rules == null)
-                {
-                    return;
-                }
-
-                // A stale gamedata signature throws here, and the map is then
-                // ended without CS2.
-                try
-                {
-                    rules.TerminateRound(RoundEndReason.RoundDraw, EndedByApiRestartDelay);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Failed to end the game level");
-                }
-            }
-        );
     }
 }

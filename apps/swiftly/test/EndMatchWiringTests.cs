@@ -106,6 +106,16 @@ public class EndMatchWiringTests
         );
     }
 
+    [Fact]
+    public void AKnifeRoundEndedOnTheWebsiteAsksNobodyToPickASide()
+    {
+        string end = Code("FiveStack.Events", "RoundEnd.cs");
+        int guarded = At(end, "match.IsKnife() && _endedByApi?.MatchId != matchData.id");
+
+        Assert.True(guarded < At(end, "match.knifeSystem.SetWinningTeam("));
+        Assert.Single(Regex.Matches(end, @"knifeSystem\.SetWinningTeam\("));
+    }
+
     // An organizer can end a best of three on its first map.
     [Fact]
     public void NobodyIsToldToWaitForANextMapOnceTheMatchWasEnded()

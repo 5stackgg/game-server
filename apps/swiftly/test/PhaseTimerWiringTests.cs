@@ -23,7 +23,6 @@ public class PhaseTimerWiringTests
         "GameEnd.ConcludeMap",
         "GameEnd.HandleEndOfMap",
         "EndMatch.EndMatchFromApi",
-        "EndMatch.EndGameLevel",
         "MatchManager.StartPlaycastWindowHeartbeat",
         "MatchManager.delayChangeMap",
         "GameBackUpRounds.OweLoad",
