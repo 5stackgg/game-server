@@ -118,6 +118,7 @@
   "captain.show": "[{0} キャプテン] {1}{2}",
   "captain.assigned": "{0} が {1} のキャプテンに任命されました",
   "demos.recording": "デモを録画中",
+  "voice.recorded": "チームのボイスチャットは録音されています。",
   "player.join.help_hint": " 利用可能なコマンドを見るには {0}{1}help {2} を入力",
   "player.join.ready_hint": " 準備するには {0}{1}r{2} と入力！",
   "player.join.link_discord": " チームに入っていませんか？{0} に Discord アカウントでログインして席を確保し、そのまま接続していてください",

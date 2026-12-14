@@ -93,6 +93,13 @@ public class MatchPhaseTests
             null!,
             null!,
             null!,
+            new VoiceCapture(
+                null!,
+                NullLogger<VoiceCapture>.Instance,
+                matchService,
+                null!,
+                Bare<GameDemos>()
+            ),
             null!,
             ready,
             null!,

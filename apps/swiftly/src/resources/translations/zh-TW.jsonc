@@ -118,6 +118,7 @@
   "captain.show": "[{0} 隊長] {1}{2}",
   "captain.assigned": "{0} 被指定為 {1} 的隊長",
   "demos.recording": "正在錄製 Demo",
+  "voice.recorded": "你們隊伍的語音正在被錄音。",
   "player.join.help_hint": " 輸入 {0}{1}help {2} 查看可用指令",
   "player.join.ready_hint": " 輸入 {0}{1}r{2} 以就緒！",
   "player.join.link_discord": " 沒有隊伍？請用 Discord 帳號登入 {0} 以取得你的位置，然後保持連線",

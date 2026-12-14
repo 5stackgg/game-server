@@ -29,6 +29,7 @@ public partial class FiveStackPlugin : BasePlugin
 
     private SteamService _steamService = null!;
     private GameDemos _gameDemos = null!;
+    private VoiceCapture _voiceCapture = null!;
     private GameServer _gameServer = null!;
     private MatchEvents _matchEvents = null!;
     private MatchService _matchService = null!;
@@ -43,6 +44,7 @@ public partial class FiveStackPlugin : BasePlugin
     private EnvironmentService _environmentService = null!;
 
     private const long PingEveryMs = 15_000;
+    private static readonly TimeSpan VoiceSaveWait = TimeSpan.FromSeconds(2);
     private EventDelegates.OnWorldUpdate? _pingHandler;
     private long _lastPingMs;
     private Guid _chatHookId;
@@ -83,6 +85,7 @@ public partial class FiveStackPlugin : BasePlugin
             .AddSingleton<RoundRestoreState>()
             .AddSingleton<MatchEvents>()
             .AddSingleton<GameDemos>()
+            .AddSingleton<VoiceCapture>()
             .AddSingleton<GameBackUpRounds>()
             .AddSingleton<SurrenderSystem>()
             .AddSingleton<CoachSystem>()
@@ -115,6 +118,7 @@ public partial class FiveStackPlugin : BasePlugin
         _matchService = _serviceProvider.GetRequiredService<MatchService>();
         _matchEvents = _serviceProvider.GetRequiredService<MatchEvents>();
         _gameDemos = _serviceProvider.GetRequiredService<GameDemos>();
+        _voiceCapture = _serviceProvider.GetRequiredService<VoiceCapture>();
         _gameBackupRounds = _serviceProvider.GetRequiredService<GameBackUpRounds>();
         _surrenderSystem = _serviceProvider.GetRequiredService<SurrenderSystem>();
         _coachSystem = _serviceProvider.GetRequiredService<CoachSystem>();
@@ -274,6 +278,7 @@ public partial class FiveStackPlugin : BasePlugin
 
             _matchService.GetCurrentMatch()?.timeoutSystem.StopWatchingTacticalTimeout();
             _matchService.GetCurrentMatch()?.Reset();
+            _voiceCapture.Stop().Wait(VoiceSaveWait);
             _matchService.StayAwake(false);
 
             _ = _matchEvents.Disconnect();

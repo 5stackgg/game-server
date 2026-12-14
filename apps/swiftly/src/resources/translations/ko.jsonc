@@ -117,6 +117,7 @@
   "captain.show": "[{0} 주장] {1}{2}",
   "captain.assigned": "{0}이(가) {1}의 주장으로 지정되었습니다",
   "demos.recording": "데모 녹화 중",
+  "voice.recorded": "팀 음성 채팅이 녹음되고 있습니다.",
   "player.join.help_hint": " 사용 가능한 명령을 보려면 {0}{1}help {2} 입력",
   "player.join.ready_hint": " 준비하려면 {0}{1}r{2} 입력!",
   "player.join.link_discord": " 팀에 없나요? {0}에 Discord 계정으로 로그인해 자리를 차지한 뒤 접속을 유지하세요",

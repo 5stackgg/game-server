@@ -10,6 +10,8 @@ public partial class FiveStackPlugin
     public async void OnMapLoad(IOnMapLoadEvent @event)
     {
         LockReplayRelay();
+        _ = _gameDemos.MapLoaded();
+        _voiceCapture.Refresh();
         _matchService.MapLoaded();
         _gameBackupRounds.EndStaffRestore();
 

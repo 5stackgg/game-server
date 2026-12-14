@@ -24,6 +24,8 @@ public class EntityContractTests
             "round_restart_delay": 7,
             "halftime_pausematch": true,
             "camera_required": true,
+            "record_voice": false,
+            "record_game_voice": true,
             "coaches": true,
             "number_of_substitutes": 2,
             "knife_round": true,
@@ -104,6 +106,7 @@ public class EntityContractTests
         Assert.Equal(7, options.round_restart_delay);
         Assert.True(options.halftime_pausematch);
         Assert.True(options.camera_required);
+        Assert.True(options.record_game_voice);
         Assert.True(options.replay_relay);
         Assert.Equal("0", options.cfg_overrides["sv_cheats"]);
         Assert.Equal("mp_freezetime 3", options.cfg_overrides["Global"]);
