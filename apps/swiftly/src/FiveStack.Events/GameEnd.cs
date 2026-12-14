@@ -80,6 +80,13 @@ public partial class FiveStackPlugin
             ? OfflineMapWinner(match, matchData)
             : _matchEvents.GetWinningLineupId();
 
+        bool endedByApi = _endedByApi?.MatchId == matchData.id;
+        if (endedByApi)
+        {
+            winningLineupId = _endedByApi!.Value.WinningLineupId;
+        }
+        _endedByApi = null;
+
         _logger.LogInformation(
             "OnGameEnd: dispatching end-of-map (use_playcast={UsePlaycast} tv_delay={TvDelay} onGameNode={OnGameNode} winningLineupId={WinningLineupId})",
             matchData.options.use_playcast,
@@ -119,14 +126,14 @@ public partial class FiveStackPlugin
                         "OnGameEnd: playcast tv_delay elapsed, running HandleEndOfMap"
                     );
                     match.StopPlaycastWindowHeartbeat();
-                    HandleEndOfMap(winningLineupId, surrendered);
+                    HandleEndOfMap(winningLineupId, surrendered, endedByApi: endedByApi);
                 }
             );
 
             return;
         }
 
-        HandleEndOfMap(winningLineupId, surrendered);
+        HandleEndOfMap(winningLineupId, surrendered, endedByApi: endedByApi);
     }
 
     private Guid? OfflineMapWinner(MatchManager match, MatchData matchData)
@@ -173,7 +180,8 @@ public partial class FiveStackPlugin
     private void HandleEndOfMap(
         Guid? winningLineupId,
         bool surrenderSent,
-        int? recordingDelayOverride = null
+        int? recordingDelayOverride = null,
+        bool endedByApi = false
     )
     {
         MatchManager? match = _matchService.GetCurrentMatch();
@@ -196,7 +204,7 @@ public partial class FiveStackPlugin
         bool wasSurrendered = surrenderSent || match.isSurrendered();
         bool onGameNode = _environmentService.isOnGameServerNode();
 
-        AnnounceMapConclusion(matchData, currentMap, winningLineupId);
+        AnnounceMapConclusion(matchData, currentMap, winningLineupId, endedByApi);
 
         _logger.LogInformation(
             "End of map: match={MatchId} map={MapId} onGameNode={OnGameNode} usePlaycast={UsePlaycast} tvDelay={TvDelay} recordingDelay={RecordingDelay} surrendered={Surrendered}",
@@ -359,7 +367,8 @@ public partial class FiveStackPlugin
     private void AnnounceMapConclusion(
         MatchData matchData,
         MatchMap currentMap,
-        Guid? winningLineupId
+        Guid? winningLineupId,
+        bool endedByApi
     )
     {
         try
@@ -404,7 +413,8 @@ public partial class FiveStackPlugin
                 lineup2Wins++;
             }
 
-            bool seriesDecided = lineup1Wins >= mapsToWin || lineup2Wins >= mapsToWin;
+            bool seriesDecided =
+                endedByApi || lineup1Wins >= mapsToWin || lineup2Wins >= mapsToWin;
 
             _gameServer.MessageEach(
                 MessageType.Chat,

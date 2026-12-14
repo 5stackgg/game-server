@@ -44,6 +44,12 @@ public static class MatchPhaseUtility
             || nextPhase == eMatchPhase.InPlay;
     }
 
+    // The same statuses the api calls in play when it ends a match mid-map.
+    public static bool CanBeCutShort(eMapStatus status)
+    {
+        return PhaseOf(status) is eMatchPhase.Knife or eMatchPhase.InPlay;
+    }
+
     // CS2's GAMEPHASE_MATCH_ENDED, set on the last round's round_end, a few seconds
     // before the win panel tells the plugin the map is over.
     private const int GamePhaseMatchEnded = 5;

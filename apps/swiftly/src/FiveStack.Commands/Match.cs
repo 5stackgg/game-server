@@ -54,4 +54,20 @@ public partial class FiveStackPlugin
 
         match?.UpdateMapStatus(status);
     }
+
+    [Command("api_end_match", registerRaw: true, permission: "")]
+    public void OnApiEndMatch(ICommandContext context)
+    {
+        if (context.IsSentByPlayer)
+        {
+            return;
+        }
+
+        context.Reply(
+            EndMatchFromApi(
+                context.Args.Length > 0 ? context.Args[0] : "",
+                context.Args.Length > 1 ? context.Args[1] : ""
+            )
+        );
+    }
 }
