@@ -24,16 +24,23 @@ public sealed class VoiceCaptureTests : IDisposable
 
     public VoiceCaptureTests()
     {
-        _server.Data.options.record_voice = true;
-
-        foreach (string player in Players)
-        {
-            _server.Member(player).voice_opted_out = false;
-        }
+        _server.Data.options.record_game_voice = true;
+        _server.Microphones.Made = Message([], offsets: [1, 2]);
     }
 
     private static string[] Players =>
         [FakeServer.Player1, FakeServer.Player2, FakeServer.Player3, FakeServer.Player4];
+
+    // Live, with everyone in the game and told.
+    private void Play()
+    {
+        _server.GoLive();
+
+        foreach (string player in Players)
+        {
+            _server.Key(player);
+        }
+    }
 
     public void Dispose()
     {
@@ -44,12 +51,12 @@ public sealed class VoiceCaptureTests : IDisposable
     [Fact]
     public void AMatchThatDoesNotAsk_HasNoHook()
     {
-        _server.Data.options.record_voice = false;
+        _server.Data.options.record_game_voice = false;
 
         _server.GoLive();
 
         Assert.False(_server.Microphones.Hooked);
-        Assert.DoesNotContain("voice.recorded", _server.Told(_server.Player(FakeServer.Player1)));
+        Assert.False(_server.WatchesKeys);
         Assert.Empty(_server.VoiceLog.Warnings);
     }
 
@@ -68,6 +75,7 @@ public sealed class VoiceCaptureTests : IDisposable
 
         _server.Match.UpdateMapStatus(next);
         Assert.Equal(listens, _server.Microphones.Hooked);
+        Assert.Equal(listens, _server.WatchesKeys);
     }
 
     [Fact]
@@ -103,7 +111,7 @@ public sealed class VoiceCaptureTests : IDisposable
     [Fact]
     public async Task TheFileIsTheFormatTheDemoParserReads()
     {
-        _server.GoLive();
+        Play();
         _server.ServerTick = 70_000;
         Say(FakeServer.Player1, Message([1, 2, 3]));
         _server.ServerTick = 70_002;
@@ -133,46 +141,34 @@ public sealed class VoiceCaptureTests : IDisposable
     }
 
     [Fact]
-    public async Task OnlyPlayersOfTheTwoLineupsAreKept()
+    public async Task OnlyPlayersOfTheTwoLineupsAreToldAndKept()
     {
-        _server.Join(Stranger, Team.CT);
-        _server.Staff(FakeServer.Coach, Team.CT);
-        Fake.From(_server.Player(FakeServer.Player2).Controller).Values["Team"] = Team.Spectator;
-        _server.GoLive();
+        IPlayer stranger = _server.Join(Stranger, Team.CT);
+        IPlayer coach = _server.Staff(FakeServer.Coach, Team.CT);
+        IPlayer spectator = _server.Player(FakeServer.Player2);
+        Fake.From(spectator.Controller).Values["Team"] = Team.Spectator;
+        Play();
 
         foreach (string speaker in (string[])[.. Players, Stranger, FakeServer.Coach])
         {
+            _server.Key(speaker);
             Say(speaker, Message([1]));
         }
 
+        Assert.All([stranger, coach, spectator], player => Assert.Equal(0, TimesTold(player)));
         Assert.Equal(
             [FakeServer.Player1, FakeServer.Player3, FakeServer.Player4],
             (await Kept()).Select(said => said.SteamId.ToString())
         );
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(null)]
-    public async Task OnlyAPlayerTheApiSaysDidNotOptOut_IsKept(bool? optedOut)
-    {
-        _server.Member(FakeServer.Player1).voice_opted_out = optedOut;
-        _server.GoLive();
-
-        Say(FakeServer.Player1, Message([1]));
-        Say(FakeServer.Player2, Message([2]));
-
-        Assert.Equal([2], (await Kept()).Select(said => said.Audio[0]));
-        Assert.DoesNotContain("voice.recorded", _server.Told(_server.Player(FakeServer.Player1)));
-    }
-
     [Fact]
-    public async Task OptingOutInTheMiddleOfAMap_StopsIt()
+    public async Task APlayerTakenOutOfTheLineup_IsNoLongerKept()
     {
-        _server.GoLive();
+        Play();
         Say(FakeServer.Player1, Message([1]));
 
-        _server.Member(FakeServer.Player1).voice_opted_out = true;
+        _server.Data.lineup_1.lineup_players.RemoveAll(player => player.steam_id == FakeServer.Player1);
         _server.Refetch();
         Say(FakeServer.Player1, Message([2]));
         Say(FakeServer.Player2, Message([3]));
@@ -181,40 +177,132 @@ public sealed class VoiceCaptureTests : IDisposable
     }
 
     [Fact]
-    public async Task AMutedPlayer_IsNotKept()
+    public async Task AMutedPlayer_IsNeitherToldNorKept()
     {
-        _server.GoLive();
-        _server.Player(FakeServer.Player1).VoiceFlags = VoiceFlagValue.Muted;
+        IPlayer muted = _server.Player(FakeServer.Player1);
+        muted.VoiceFlags = VoiceFlagValue.Muted;
+        Play();
 
         Say(FakeServer.Player1, Message([1]));
+        Say(FakeServer.Player1, Message([2]));
 
+        Assert.Equal(0, TimesTold(muted));
         Assert.Empty(await Kept());
     }
 
     [Fact]
-    public async Task APlayerIsToldBeforeTheyAreKept()
+    public async Task OnANormalStart_EveryoneIsToldOnceAndKeptFromTheirFirstWord()
+    {
+        _server.GoLive();
+
+        foreach (string player in Players)
+        {
+            _server.Key(player);
+            _server.Key(player, pressed: false);
+            _server.Key(player);
+            Say(player, Message([1]));
+        }
+
+        Assert.All(Players, player => Assert.Equal(1, TimesTold(_server.Player(player))));
+        Assert.Equal(Players, (await Kept()).Select(said => said.SteamId.ToString()));
+    }
+
+    [Fact]
+    public async Task ALateJoinerStillLoading_IsToldByTheirFirstPacketAndKeptFromTheNext()
     {
         _server.Leave(FakeServer.Player1);
         _server.GoLive();
-        Assert.Contains("voice.recorded", _server.Told(_server.Player(FakeServer.Player2)));
 
         IPlayer late = _server.Join(FakeServer.Player1, Team.CT);
+        _server.Voice.Refresh();
+        _server.Tick();
+        _server.Key(FakeServer.Player1, pressed: false);
+        Assert.Equal(0, TimesTold(late));
+
         Say(FakeServer.Player1, Message([1]));
-        Assert.DoesNotContain("voice.recorded", _server.Told(late));
+        Assert.Equal(1, TimesTold(late));
 
-        _server.Voice.Refresh();
         Say(FakeServer.Player1, Message([2]));
-        _server.Voice.Refresh();
-
-        Assert.Equal(["voice.recorded"], _server.Told(late));
+        _server.Key(FakeServer.Player1);
+        Assert.Equal(0, TimesTold(late));
         Assert.Equal([2], (await Kept()).Select(said => said.Audio[0]));
     }
 
+    [Fact]
+    public async Task ALateJoinerInTheGame_IsToldBeforeTheyTalk()
+    {
+        _server.Leave(FakeServer.Player1);
+        _server.GoLive();
+        IPlayer late = _server.Join(FakeServer.Player1, Team.CT);
+
+        _server.Key(FakeServer.Player1);
+        Assert.Equal(1, TimesTold(late));
+
+        Say(FakeServer.Player1, Message([1]));
+        Assert.Equal(0, TimesTold(late));
+        Assert.Equal([1], (await Kept()).Select(said => said.Audio[0]));
+    }
+
+    [Fact]
+    public async Task EveryReconnect_IsToldAgainBeforeTheyAreKept()
+    {
+        Play();
+        Say(FakeServer.Player1, Message([1]));
+
+        foreach (byte word in (byte[])[2, 4])
+        {
+            _server.Leave(FakeServer.Player1);
+            IPlayer back = _server.Join(FakeServer.Player1, Team.CT);
+
+            Say(FakeServer.Player1, Message([word]));
+            Say(FakeServer.Player1, Message([(byte)(word + 1)]));
+
+            Assert.Equal(1, TimesTold(back));
+        }
+
+        Assert.Equal([1, 3, 5], (await Kept()).Select(said => said.Audio[0]));
+    }
+
+    [Fact]
+    public async Task TheCodeForAPacketIsRunBeforeAnyoneTalks()
+    {
+        List<string> read = new();
+
+        foreach (object part in (object[])[_server.Microphones.Made!.Audio, _server.Player(FakeServer.Player1)])
+        {
+            Func<string, object?[], object?>? answer = Fake.From(part).On;
+            Fake.From(part).On = (name, args) =>
+            {
+                read.Add(name);
+                return answer?.Invoke(name, args);
+            };
+        }
+
+        _server.GoLive();
+
+        Assert.Contains("get_VoiceData", read);
+        Assert.Contains("get_VoiceFlags", read);
+        Assert.All(Players, player => Assert.Equal(0, TimesTold(_server.Player(player))));
+        Assert.Empty(await Kept());
+        Assert.Contains(_server.VoiceLog.Lines, line => line.Contains("0 packets kept, 0 over the limits, 0 unreadable"));
+    }
+
+    [Fact]
+    public async Task WithoutARehearsal_VoiceIsStillKept()
+    {
+        _server.Microphones.Made = null;
+        Play();
+
+        Say(FakeServer.Player1, Message([1]));
+
+        Assert.Single(await Kept());
+        Assert.Empty(_server.VoiceLog.Warnings);
+    }
+
     [Theory]
-    [InlineData("FiveStack.Events/PlayerConnected.cs", "_core.Scheduler.NextTick(_voiceCapture.Refresh);")]
     [InlineData("FiveStack.Events/MapChange.cs", "_gameDemos.MapLoaded();\n        _voiceCapture.Refresh();")]
     [InlineData("FiveStack.cs", "_voiceCapture.Stop().Wait(VoiceSaveWait);")]
-    public void ItHearsOfAJoinAMapAndAnUnload(string file, string call)
+    public void ItHearsOfAMapAndAnUnload(string file, string call)
     {
         Assert.Contains(call, File.ReadAllText(Path.Combine(SourceDir(), file)));
     }
@@ -227,7 +315,7 @@ public sealed class VoiceCaptureTests : IDisposable
     [Fact]
     public async Task EachOpusPacketOfAMessage_IsItsOwnRecord()
     {
-        _server.GoLive();
+        Play();
 
         Say(FakeServer.Player1, Message([1, 2, 3, 4, 5, 6], offsets: [2, 3, 6, 0], packets: 3));
 
@@ -241,7 +329,7 @@ public sealed class VoiceCaptureTests : IDisposable
     [InlineData(new uint[] { 2, 9 })]
     public async Task AMessageWhosePacketsDoNotAddUp_IsDroppedAndCounted(uint[] offsets)
     {
-        _server.GoLive();
+        Play();
 
         Say(FakeServer.Player1, Message([1, 2, 3, 4], offsets: offsets, packets: 2));
 
@@ -266,7 +354,7 @@ public sealed class VoiceCaptureTests : IDisposable
             };
         }
 
-        _server.GoLive();
+        Play();
 
         Assert.Equal(HookResult.Continue, _server.Microphones.Say(_server.Slot(FakeServer.Player1), silent));
         Assert.Equal(HookResult.Continue, _server.Microphones.Say(_server.Slot(FakeServer.Player1), spoken));
@@ -278,7 +366,7 @@ public sealed class VoiceCaptureTests : IDisposable
     [Fact]
     public async Task APlayerWhoSendsTooMuch_IsCutOffAndCounted()
     {
-        _server.GoLive();
+        Play();
 
         for (int at = 0; at < VoiceCapture.MaxPacketsPerSecond + 50; at++)
         {
@@ -303,12 +391,13 @@ public sealed class VoiceCaptureTests : IDisposable
     [Fact]
     public async Task ARoundPlayedAgain_KeepsWhatWasSaidBothTimes()
     {
-        _server.GoLive();
+        Play();
         Say(FakeServer.Player1, Message([1]));
 
         _server.Match.UpdateMapStatus(eMapStatus.Warmup);
         Say(FakeServer.Player1, Message([2]));
         _server.Match.UpdateMapStatus(eMapStatus.Live);
+        _server.Key(FakeServer.Player1);
         Say(FakeServer.Player1, Message([3]));
 
         Assert.Equal([1, 3], (await Kept()).Select(said => said.Audio[0]));
@@ -317,13 +406,14 @@ public sealed class VoiceCaptureTests : IDisposable
     [Fact]
     public async Task AFileThatCannotBeWritten_CostsOnlyTheVoice()
     {
-        _server.GoLive();
+        Play();
         await _server.Voice.Stop();
         File.Delete(VoicePath);
         Directory.CreateDirectory(VoicePath);
 
         _server.Voice.Refresh();
         await ((VoiceFile)FakeServer.Get(_server.Voice, "_file")!).Written;
+        _server.Key(FakeServer.Player1);
         Assert.Equal(HookResult.Continue, _server.Microphones.Say(_server.Slot(FakeServer.Player1), Message([1])));
         _server.Voice.Refresh();
 
@@ -339,7 +429,7 @@ public sealed class VoiceCaptureTests : IDisposable
     {
         CCLCMsg_VoiceData message = Message([1]);
         Fake.From(message).On = (_, _) => throw new InvalidOperationException("not a message");
-        _server.GoLive();
+        Play();
 
         Assert.Equal(HookResult.Continue, _server.Microphones.Say(_server.Slot(FakeServer.Player1), message));
         _server.Voice.Refresh();
@@ -407,7 +497,7 @@ public sealed class VoiceCaptureTests : IDisposable
     [Fact]
     public async Task WhatIsSaidReachesTheDiskDuringTheMap()
     {
-        _server.GoLive();
+        Play();
         Say(FakeServer.Player1, Message([1]));
         string path = VoicePath;
 
@@ -436,7 +526,7 @@ public sealed class VoiceCaptureTests : IDisposable
 
         try
         {
-            _server.GoLive();
+            Play();
             Say(FakeServer.Player1, Message([1]));
             await _server.Voice.Stop();
             string[] files = [VoicePath, $"{_server.Demos.Recording}.dem", $"{_server.Demos.Recording}0.voice"];
@@ -494,6 +584,11 @@ public sealed class VoiceCaptureTests : IDisposable
     }
 
     private string VoicePath => $"{_server.Demos.Recording}.voice";
+
+    private int TimesTold(IPlayer player)
+    {
+        return _server.Told(player).Count(line => line == "voice.recorded");
+    }
 
     private void Say(string steamId, CCLCMsg_VoiceData message)
     {

@@ -11,6 +11,7 @@ using SwiftlyS2.Shared;
 using SwiftlyS2.Shared.Commands;
 using SwiftlyS2.Shared.Convars;
 using SwiftlyS2.Shared.EntitySystem;
+using SwiftlyS2.Shared.Events;
 using SwiftlyS2.Shared.Natives;
 using SwiftlyS2.Shared.Players;
 using SwiftlyS2.Shared.Scheduler;
@@ -73,6 +74,8 @@ public sealed class FakeServer : IDisposable
     private readonly MatchService _matchService = Bare<MatchService>();
     private readonly CCSGameRules _rules = Fake.Of<CCSGameRules>();
     private readonly IEngineService _engine;
+    private EventDelegates.OnClientKeyStateChanged? _keys;
+    private ulong _sessions;
     private OneEntity _entities = null!;
     private readonly string _gameDirectory = Directory
         .CreateTempSubdirectory("fivestack-fake-server")
@@ -332,16 +335,22 @@ public sealed class FakeServer : IDisposable
         Data.match_maps = [Map];
     }
 
+    public bool WatchesKeys => _keys != null;
+
+    public void Key(string steamId, bool pressed = true)
+    {
+        _keys?.Invoke(
+            Fake.Of<IOnClientKeyStateChangedEvent>(key =>
+            {
+                key.Values["PlayerId"] = Slot(steamId);
+                key.Values["Pressed"] = pressed;
+            })
+        );
+    }
+
     public int Slot(string steamId)
     {
         return _players.FindIndex(player => player.SteamID.ToString() == steamId);
-    }
-
-    public MatchMember Member(string steamId)
-    {
-        return Data
-            .lineup_1.lineup_players.Concat(Data.lineup_2.lineup_players)
-            .First(member => member.steam_id == steamId);
     }
 
     public IPlayer Join(string steamId, Team team)
@@ -350,6 +359,7 @@ public sealed class FakeServer : IDisposable
         IPlayer player = Fake.Of<IPlayer>(fake =>
         {
             fake.Values["SteamID"] = ulong.Parse(steamId);
+            fake.Values["SessionId"] = ++_sessions;
             fake.Values["Name"] = steamId;
             fake.Values["IsValid"] = true;
             fake.Values["PlayerLanguage"] = Language.English;
@@ -642,6 +652,21 @@ public sealed class FakeServer : IDisposable
             );
             core.Values["Engine"] = _engine;
             core.Values["NetMessage"] = Microphones;
+            core.Values["Event"] = Fake.Of<IEventSubscriber>(fake =>
+                fake.On = (name, args) =>
+                {
+                    if (name == "add_OnClientKeyStateChanged")
+                    {
+                        _keys += (EventDelegates.OnClientKeyStateChanged)args[0]!;
+                    }
+                    else if (name == "remove_OnClientKeyStateChanged")
+                    {
+                        _keys -= (EventDelegates.OnClientKeyStateChanged)args[0]!;
+                    }
+
+                    return null;
+                }
+            );
             core.Values["Scheduler"] = Fake.Of<ISchedulerService>(fake => fake.On = Schedule);
         });
     }

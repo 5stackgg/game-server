@@ -24,7 +24,8 @@ public class EntityContractTests
             "round_restart_delay": 7,
             "halftime_pausematch": true,
             "camera_required": true,
-            "record_voice": true,
+            "record_voice": false,
+            "record_game_voice": true,
             "coaches": true,
             "number_of_substitutes": 2,
             "knife_round": true,
@@ -44,7 +45,7 @@ public class EntityContractTests
             "tag": "A",
             "coach_steam_id": "76561198000000009",
             "lineup_players": [
-              { "name": "p1", "role": "verified_user", "steam_id": "76561198000000001", "captain": true, "elo": 1500, "elo_win": 212, "elo_loss": -198, "elo_tie": 7, "is_gagged": true, "camera_ok": false, "voice_opted_out": false, "avatar_url": "/avatars/roster-teams/t-1-abc.png?format=cs2-avatar" },
+              { "name": "p1", "role": "verified_user", "steam_id": "76561198000000001", "captain": true, "elo": 1500, "elo_win": 212, "elo_loss": -198, "elo_tie": 7, "is_gagged": true, "camera_ok": false, "avatar_url": "/avatars/roster-teams/t-1-abc.png?format=cs2-avatar" },
               { "name": "p2", "role": "", "placeholder_name": "Bot", "steam_id": null, "captain": false, "elo": null }
             ]
           },
@@ -105,7 +106,7 @@ public class EntityContractTests
         Assert.Equal(7, options.round_restart_delay);
         Assert.True(options.halftime_pausematch);
         Assert.True(options.camera_required);
-        Assert.True(options.record_voice);
+        Assert.True(options.record_game_voice);
         Assert.True(options.replay_relay);
         Assert.Equal("0", options.cfg_overrides["sv_cheats"]);
         Assert.Equal("mp_freezetime 3", options.cfg_overrides["Global"]);
@@ -136,7 +137,6 @@ public class EntityContractTests
         Assert.Equal(7, captain.elo_tie);
         Assert.True(captain.is_gagged);
         Assert.False(captain.camera_ok);
-        Assert.False(captain.voice_opted_out);
         Assert.Equal("/avatars/roster-teams/t-1-abc.png?format=cs2-avatar", captain.avatar_url);
 
         MatchMember placeholder = lineup.lineup_players[1];
@@ -149,7 +149,6 @@ public class EntityContractTests
         // Absent from the payload: a plugin talking to an older API must not
         // decide every player is uncompliant.
         Assert.True(placeholder.camera_ok);
-        Assert.Null(placeholder.voice_opted_out);
         Assert.Null(placeholder.avatar_url);
     }
 

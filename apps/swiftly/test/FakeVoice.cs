@@ -12,6 +12,9 @@ public sealed class FakeVoice : INetMessageService
 
     public bool Hooked => _hook != null;
 
+    // What the plugin asks SwiftlyS2 to make, and null when it can't.
+    public CCLCMsg_VoiceData? Made;
+
     public HookResult Say(int playerId, CCLCMsg_VoiceData message)
     {
         return _hook?.Invoke(message, playerId) ?? HookResult.Continue;
@@ -52,7 +55,8 @@ public sealed class FakeVoice : INetMessageService
         where T : ITypedProtobuf<T>, INetMessage<T>, IDisposable => throw new NotSupportedException();
 
     public T Create<T>()
-        where T : ITypedProtobuf<T>, INetMessage<T>, IDisposable => throw new NotSupportedException();
+        where T : ITypedProtobuf<T>, INetMessage<T>, IDisposable =>
+        (T)(object)(Made ?? throw new InvalidOperationException("no such message"));
 
     public void Send<T>(Action<T> configureMessage)
         where T : ITypedProtobuf<T>, INetMessage<T>, IDisposable => throw new NotSupportedException();

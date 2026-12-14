@@ -175,9 +175,6 @@ public partial class FiveStackPlugin
 
         IPlayer player = @event.UserIdPlayer;
 
-        // They are on their team only once the event is over.
-        _core.Scheduler.NextTick(_voiceCapture.Refresh);
-
         if (match.readySystem.IsWaitingForReady())
         {
             _gameServer.Message(

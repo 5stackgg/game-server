@@ -4,6 +4,7 @@ using FiveStack.Enums;
 using FiveStack.Utilities;
 using Microsoft.Extensions.Logging;
 using SwiftlyS2.Shared;
+using SwiftlyS2.Shared.Events;
 using SwiftlyS2.Shared.Misc;
 using SwiftlyS2.Shared.NetMessages;
 using SwiftlyS2.Shared.Players;
@@ -28,8 +29,9 @@ public class VoiceCapture
     private readonly GameServer _gameServer;
     private readonly GameDemos _gameDemos;
 
-    // Who has been told, and so may be recorded.
-    private readonly Dictionary<ulong, Speaker> _speakers = new();
+    // By connection: what a player was told before a reconnect may never have shown.
+    private readonly Dictionary<ulong, Speaker> _told = new();
+    private HashSet<ulong> _players = [];
 
     private VoiceFile? _file;
     private string? _recording;
@@ -76,7 +78,7 @@ public class VoiceCapture
             if (
                 match == null
                 || matchData == null
-                || !matchData.options.record_voice
+                || !matchData.options.record_game_voice
                 || MatchPhaseUtility.PhaseOf(match.GetCurrentMapStatus()) != eMatchPhase.InPlay
                 || recording == null
                 || recording == _lost
@@ -86,13 +88,17 @@ public class VoiceCapture
                 return;
             }
 
+            _players = matchData
+                .lineup_1.lineup_players.Concat(matchData.lineup_2.lineup_players)
+                .Select(member => ulong.TryParse(member.steam_id, out ulong steamId) ? steamId : 0)
+                .Where(steamId => steamId != 0)
+                .ToHashSet();
+
             if (recording != _recording)
             {
                 Stop();
                 Start(recording);
             }
-
-            TakeSpeakers(matchData);
         }
         catch (Exception ex)
         {
@@ -106,7 +112,7 @@ public class VoiceCapture
         if (
             _gameDemos.Recording == null
             && !_warnedWithoutDemo
-            && _matchService.GetCurrentMatch()?.GetMatchData()?.options.record_voice == true
+            && _matchService.GetCurrentMatch()?.GetMatchData()?.options.record_game_voice == true
         )
         {
             _warnedWithoutDemo = true;
@@ -128,7 +134,8 @@ public class VoiceCapture
         _written = _file.Close();
         _file = null;
         _recording = null;
-        _speakers.Clear();
+        _told.Clear();
+        _core.Event.OnClientKeyStateChanged -= OnKey;
         _core.NetMessage.Unhook(_hook);
 
         _logger.LogInformation(
@@ -145,51 +152,77 @@ public class VoiceCapture
 
     private void Start(string recording)
     {
+        Rehearse();
         _messages = _kept = _overLimit = _unreadable = _cost = _worstCost = 0;
         _recording = recording;
         _file = new VoiceFile($"{recording}{VoiceFile.Extension}", _logger, _written);
         _hook = _core.NetMessage.HookClientMessage<CCLCMsg_VoiceData>(OnVoice);
+        _core.Event.OnClientKeyStateChanged += OnKey;
 
         _logger.LogInformation("Team voice on");
     }
 
-    private void TakeSpeakers(MatchData matchData)
+    // .NET compiles code the first time it runs, and the first packet paid for
+    // that with 7 ms of a round. There is no file yet, so this one is not saved.
+    private void Rehearse()
     {
-        HashSet<ulong> recorded = matchData
-            .lineup_1.lineup_players.Concat(matchData.lineup_2.lineup_players)
-            .Where(member => member.voice_opted_out == false)
-            .Select(member => ulong.TryParse(member.steam_id, out ulong steamId) ? steamId : 0)
-            .Where(steamId => steamId != 0)
-            .ToHashSet();
-
-        foreach (ulong steamId in _speakers.Keys.Where(steamId => !recorded.Contains(steamId)).ToList())
+        try
         {
-            _speakers.Remove(steamId);
+            using CCLCMsg_VoiceData message = _core.NetMessage.Create<CCLCMsg_VoiceData>();
+            CMsgVoiceAudio audio = message.Audio;
+            audio.Format = VoiceDataFormat_t.VOICEDATA_FORMAT_OPUS;
+            audio.VoiceData = [1, 2];
+            audio.NumPackets = 2;
+            audio.PacketOffsets.Add(1);
+            audio.PacketOffsets.Add(2);
+
+            OnVoice(message, -1);
+            Keep(message, 0, new Speaker());
+            MatchUtility.Players().ForEach(player => MayRecord(player));
         }
-
-        foreach (IPlayer player in MatchUtility.Players())
+        catch (Exception ex)
         {
-            if (
-                !recorded.Contains(player.SteamID)
-                || _speakers.ContainsKey(player.SteamID)
-                || !IsPlaying(player)
-            )
-            {
-                continue;
-            }
-
-            _gameServer.Message(
-                MessageType.Chat,
-                _gameServer.LocalizerFor(player)["voice.recorded"],
-                player
-            );
-            _speakers[player.SteamID] = new Speaker();
+            _logger.LogInformation(ex, "Team voice starts without a rehearsal");
         }
     }
 
-    private static bool IsPlaying(IPlayer player)
+    // A client that is still loading never shows a chat line, and has no keys to
+    // press yet.
+    private void OnKey(IOnClientKeyStateChangedEvent key)
     {
-        return player.Controller.Team is Team.T or Team.CT;
+        try
+        {
+            if (key.Pressed && _core.PlayerManager.GetPlayer(key.PlayerId) is IPlayer player)
+            {
+                Tell(player);
+            }
+        }
+        catch (Exception ex)
+        {
+            Lose(ex);
+        }
+    }
+
+    private void Tell(IPlayer player)
+    {
+        if (_told.ContainsKey(player.SessionId) || !MayRecord(player))
+        {
+            return;
+        }
+
+        _gameServer.Message(
+            MessageType.Chat,
+            _gameServer.LocalizerFor(player)["voice.recorded"],
+            player
+        );
+        _told[player.SessionId] = new Speaker();
+    }
+
+    private bool MayRecord(IPlayer player)
+    {
+        return _players.Contains(player.SteamID)
+            && player.Controller.Team is Team.T or Team.CT
+            && !player.VoiceFlags.HasFlag(VoiceFlagValue.Muted);
     }
 
     private HookResult OnVoice(CCLCMsg_VoiceData message, int playerId)
@@ -198,7 +231,7 @@ public class VoiceCapture
 
         try
         {
-            Keep(message, playerId);
+            Hear(message, playerId);
         }
         catch (Exception ex)
         {
@@ -214,7 +247,7 @@ public class VoiceCapture
         return HookResult.Continue;
     }
 
-    private void Keep(CCLCMsg_VoiceData message, int playerId)
+    private void Hear(CCLCMsg_VoiceData message, int playerId)
     {
         if (_file?.Failed == true)
         {
@@ -224,17 +257,22 @@ public class VoiceCapture
 
         IPlayer? player = _core.PlayerManager.GetPlayer(playerId);
 
-        if (
-            _file == null
-            || player == null
-            || !_speakers.TryGetValue(player.SteamID, out Speaker? speaker)
-            || !IsPlaying(player)
-            || player.VoiceFlags.HasFlag(VoiceFlagValue.Muted)
-        )
+        if (player == null || !MayRecord(player))
         {
             return;
         }
 
+        if (!_told.TryGetValue(player.SessionId, out Speaker? speaker))
+        {
+            Tell(player);
+            return;
+        }
+
+        Keep(message, player.SteamID, speaker);
+    }
+
+    private void Keep(CCLCMsg_VoiceData message, ulong steamId, Speaker speaker)
+    {
         // Reading Audio from a message without any adds an empty one to it, and
         // the engine then gets a message the player never sent.
         if (!message.Accessor.HasField("audio"))
@@ -291,13 +329,13 @@ public class VoiceCapture
         {
             VoicePacket packet = new(
                 tick,
-                player.SteamID,
+                steamId,
                 (byte)format,
                 sampleRate,
                 data.AsMemory(start, end - start)
             );
 
-            if (_file.Add(packet))
+            if (_file?.Add(packet) == true)
             {
                 _kept++;
             }

@@ -40,6 +40,12 @@ public sealed class VoiceFile
     {
         _path = path;
         _logger = logger;
+
+        // Compiled now, and not by the first packet.
+        Add(default);
+        _queue.Clear();
+        _queuedBytes = 0;
+
         Written = Task.Run(() => Write(previous));
     }
 
