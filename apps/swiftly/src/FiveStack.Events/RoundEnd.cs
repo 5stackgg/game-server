@@ -112,7 +112,8 @@ public partial class FiveStackPlugin
                 $"OnRoundEnd ignored for knife: no knife round has been played yet (message={@event.Message})"
             );
         }
-        else if (match.IsKnife())
+        // A match ended on the website has no side left to pick.
+        else if (match.IsKnife() && _endedByApi?.MatchId != matchData.id)
         {
             Team knifeWinner = TeamUtility.TeamNumToTeam(@event.Winner);
 
