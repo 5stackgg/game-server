@@ -25,7 +25,7 @@ public class GameDemos
     private readonly ILogger<GameDemos> _logger;
     private string _rootDir = "/opt";
 
-    private static readonly TimeSpan VoiceUploadWait = TimeSpan.FromSeconds(60);
+    private readonly TimeSpan _voiceUploadWait = TimeSpan.FromSeconds(60);
 
     // Without its extension. Null while this process has no demo recording.
     public string? Recording { get; private set; }
@@ -149,21 +149,23 @@ public class GameDemos
         }
         _logger.LogInformation("Uploaded all demos");
 
-        // The map waits for its demo, never longer than this for its voice.
-        Task wait = Task.Delay(VoiceUploadWait);
-
-        foreach (string file in files.Where(IsVoice))
-        {
-            if (await Task.WhenAny(Upload(file), wait) == wait)
-            {
-                break;
-            }
-        }
+        // The map waits for its demo, never longer than this for its voice. All of
+        // it is sent at once, as this match may be gone from here after the wait.
+        await Task.WhenAny(
+            Task.WhenAll(files.Where(IsVoice).Select(Upload)),
+            Task.Delay(_voiceUploadWait)
+        );
     }
 
     private static bool IsVoice(string file)
     {
         return file.EndsWith(VoiceFile.Extension);
+    }
+
+    // The api has the file already, or will never take it.
+    private static bool IsSettled(HttpStatusCode answer)
+    {
+        return answer is HttpStatusCode.NotAcceptable or HttpStatusCode.Gone;
     }
 
     private async Task Upload(string file)
@@ -256,7 +258,10 @@ public class GameDemos
                         $"demo uploaded notify response {(int)notifyResponse.StatusCode} {notifyResponse.StatusCode} (match {match.id} demo {demoName})"
                     );
 
-                    if (notifyResponse.IsSuccessStatusCode)
+                    if (
+                        notifyResponse.IsSuccessStatusCode
+                        || (IsVoice(filePath) && IsSettled(notifyResponse.StatusCode))
+                    )
                     {
                         File.Delete(filePath);
                     }

@@ -91,6 +91,7 @@ public sealed class VoiceFile
             if (file.Length == 0)
             {
                 file.Write(Magic);
+                file.Flush();
             }
 
             Interlocked.Exchange(ref _fileBytes, file.Position);

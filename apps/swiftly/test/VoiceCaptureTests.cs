@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
@@ -510,77 +511,227 @@ public sealed class VoiceCaptureTests : IDisposable
         Assert.Equal(28, new FileInfo(path).Length);
     }
 
+    // Nothing in the file means the server died at once, and the node's own
+    // uploader can't send an empty file.
+    [Fact]
+    public async Task TheFileIsNeverEmpty()
+    {
+        string path = Path.Join(_server.GameDirectory, "new.voice");
+        VoiceFile file = new(path, NullLogger.Instance, Task.CompletedTask);
+
+        Assert.True(SpinWait.SpinUntil(() => File.Exists(path), 30_000));
+        Assert.True(SpinWait.SpinUntil(() => new FileInfo(path).Length == 8, 2000));
+
+        await file.Close();
+    }
+
+    [Fact]
+    public async Task ThePingSaysThisPluginKeepsVoice()
+    {
+        using FakeApi api = new();
+        GameServer gameServer = (GameServer)FakeServer.Get(_server.Demos, "_gameServer")!;
+        FakeServer.Set(
+            gameServer,
+            "_steamService",
+            RuntimeHelpers.GetUninitializedObject(typeof(SteamService))
+        );
+
+        gameServer.Ping("1.0.0");
+        _server.Tick();
+
+        Uri ping = await api.Pinged.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal("/game-server-node/ping/server", ping.AbsolutePath);
+        Assert.Contains("gameVoice=true", ping.Query.TrimStart('?').Split('&'));
+    }
+
     [Fact]
     public async Task TheDemoIsUploadedBeforeItsVoice()
     {
-        using HttpListener api = new();
-        string address = $"http://127.0.0.1:{FreePort()}";
-        api.Prefixes.Add($"{address}/");
-        api.Start();
-        List<string> uploaded = new();
-        Task answering = Answer(api, address, uploaded);
+        using FakeApi api = new();
+        string[] files = await PlayedMap();
 
-        System.Environment.SetEnvironmentVariable("DEMOS_DOMAIN", address);
-        System.Environment.SetEnvironmentVariable("SERVER_ID", "server");
-        System.Environment.SetEnvironmentVariable("SERVER_API_PASSWORD", "password");
+        await _server.Demos.UploadDemos();
 
-        try
-        {
-            Play();
-            Say(FakeServer.Player1, Message([1]));
-            await _server.Voice.Stop();
-            string[] files = [VoicePath, $"{_server.Demos.Recording}.dem", $"{_server.Demos.Recording}0.voice"];
-            File.WriteAllText(files[1], "a demo");
-            File.WriteAllText(files[2], "more voice");
-
-            await _server.Demos.UploadDemos();
-
-            Assert.Equal(3, uploaded.Count);
-            Assert.EndsWith(".dem", uploaded[0]);
-            Assert.All(files, file => Assert.False(File.Exists(file)));
-        }
-        finally
-        {
-            System.Environment.SetEnvironmentVariable("DEMOS_DOMAIN", null);
-            System.Environment.SetEnvironmentVariable("SERVER_ID", null);
-            System.Environment.SetEnvironmentVariable("SERVER_API_PASSWORD", null);
-            api.Stop();
-            await answering;
-        }
+        Assert.Equal(3, api.Uploaded.Count);
+        Assert.Equal(Path.GetFileName(files[0]), api.Uploaded.First());
+        Assert.Matches("^[a-zA-Z0-9._-]+[.]voice$", Path.GetFileName(files[1]));
+        Assert.Equal(files[0], Path.ChangeExtension(files[1], ".dem"));
+        Assert.All(files, file => Assert.False(File.Exists(file)));
     }
 
-    private static int FreePort()
+    [Theory]
+    [InlineData("pre-signed", 406, false)]
+    [InlineData("pre-signed", 410, false)]
+    [InlineData("pre-signed", 409, true)]
+    [InlineData("pre-signed", 500, true)]
+    [InlineData("storage", 403, true)]
+    [InlineData("uploaded", 406, false)]
+    [InlineData("uploaded", 410, false)]
+    [InlineData("uploaded", 409, true)]
+    [InlineData("uploaded", 500, true)]
+    public async Task AVoiceFileStaysUntilTheApiIsDoneWithIt(string step, int answer, bool stays)
     {
-        using TcpListener listener = new(IPAddress.Loopback, 0);
-        listener.Start();
+        using FakeApi api = new();
+        api.Answers[$"{step} .voice"] = answer;
+        string[] files = await PlayedMap();
 
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+        await _server.Demos.UploadDemos();
+
+        Assert.Equal(Path.GetFileName(files[0]), Assert.Single(api.Uploaded));
+        Assert.False(File.Exists(files[0]));
+        Assert.All(files[1..], file => Assert.Equal(stays, File.Exists(file)));
+
+        api.Answers.Clear();
+        await _server.Demos.UploadDemos();
+
+        Assert.Equal(stays ? 3 : 1, api.Uploaded.Count);
+        Assert.All(files, file => Assert.False(File.Exists(file)));
     }
 
-    private static async Task Answer(HttpListener api, string address, List<string> uploaded)
+    [Theory]
+    [InlineData("storage", 403)]
+    [InlineData("uploaded", 410)]
+    public async Task ADemoThatFails_StaysAsBeforeAndItsVoiceStillGoes(string step, int answer)
     {
-        try
+        using FakeApi api = new();
+        api.Answers[$"{step} .dem"] = answer;
+        string[] files = await PlayedMap();
+
+        await _server.Demos.UploadDemos();
+
+        Assert.True(File.Exists(files[0]));
+        Assert.Equal(2, api.Uploaded.Count);
+        Assert.All(files[1..], file => Assert.False(File.Exists(file)));
+    }
+
+    [Fact]
+    public async Task VoiceThatGetsNoAnswer_HoldsUpNeitherTheMapNorOtherVoice()
+    {
+        using FakeApi api = new();
+        api.HoldsFirstVoice = true;
+        FakeServer.Set(_server.Demos, "_voiceUploadWait", TimeSpan.FromSeconds(1));
+        string[] files = await PlayedMap();
+
+        await _server.Demos.UploadDemos().WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.True(SpinWait.SpinUntil(() => api.Uploaded.Count == 2, 20_000));
+        Assert.Equal(Path.GetFileName(files[0]), api.Uploaded.First());
+    }
+
+    // Its demo, its voice, and what an earlier server left of the same map.
+    private async Task<string[]> PlayedMap()
+    {
+        Play();
+        Say(FakeServer.Player1, Message([1]));
+        await _server.Voice.Stop();
+        string[] files =
+        [
+            $"{_server.Demos.Recording}.dem",
+            VoicePath,
+            $"{_server.Demos.Recording}0.voice",
+        ];
+        File.WriteAllText(files[0], "a demo");
+        File.WriteAllText(files[2], "more voice");
+
+        return files;
+    }
+
+    private sealed class FakeApi : IDisposable
+    {
+        private readonly HttpListener _listener = new();
+        private readonly string _address = $"http://127.0.0.1:{FreePort()}";
+        private readonly Task _answering;
+        private HttpListenerContext? _held;
+
+        // By step and extension, where it is not a yes.
+        public readonly ConcurrentDictionary<string, int> Answers = new();
+        public readonly ConcurrentQueue<string> Uploaded = new();
+        public readonly TaskCompletionSource<Uri> Pinged = new();
+        public bool HoldsFirstVoice;
+
+        public FakeApi()
         {
-            while (true)
+            _listener.Prefixes.Add($"{_address}/");
+            _listener.Start();
+            Configure(_address, "server", "password");
+            _answering = Answer();
+        }
+
+        public void Dispose()
+        {
+            Configure(null, null, null);
+            _held?.Response.Abort();
+            _listener.Stop();
+            _answering.Wait();
+        }
+
+        private static void Configure(string? address, string? server, string? password)
+        {
+            System.Environment.SetEnvironmentVariable("API_DOMAIN", address);
+            System.Environment.SetEnvironmentVariable("DEMOS_DOMAIN", address);
+            System.Environment.SetEnvironmentVariable("SERVER_ID", server);
+            System.Environment.SetEnvironmentVariable("SERVER_API_PASSWORD", password);
+        }
+
+        private static int FreePort()
+        {
+            using TcpListener listener = new(IPAddress.Loopback, 0);
+            listener.Start();
+
+            return ((IPEndPoint)listener.LocalEndpoint).Port;
+        }
+
+        private async Task Answer()
+        {
+            try
             {
-                HttpListenerContext call = await api.GetContextAsync();
-                string body = await new StreamReader(call.Request.InputStream).ReadToEndAsync();
-
-                if (call.Request.Url!.AbsolutePath.EndsWith("/pre-signed"))
+                while (true)
                 {
-                    call.Response.OutputStream.Write(
-                        JsonSerializer.SerializeToUtf8Bytes(new { presignedUrl = $"{address}/bucket" })
-                    );
-                }
-                else if (call.Request.Url.AbsolutePath.EndsWith("/uploaded"))
-                {
-                    uploaded.Add(JsonDocument.Parse(body).RootElement.GetProperty("demo").GetString()!);
-                }
+                    HttpListenerContext call = await _listener.GetContextAsync();
+                    string body = await new StreamReader(call.Request.InputStream).ReadToEndAsync();
+                    Uri url = call.Request.Url!;
 
-                call.Response.Close();
+                    if (call.Request.HttpMethod == "GET")
+                    {
+                        Pinged.TrySetResult(url);
+                        call.Response.Close();
+                        continue;
+                    }
+
+                    bool toStorage = call.Request.HttpMethod == "PUT";
+                    string step = toStorage ? "storage" : url.Segments[^1];
+                    string name = toStorage
+                        ? url.Segments[^1]
+                        : JsonDocument.Parse(body).RootElement.GetProperty("demo").GetString()!;
+
+                    if (HoldsFirstVoice && _held == null && name.EndsWith(".voice"))
+                    {
+                        _held = call;
+                        continue;
+                    }
+
+                    if (Answers.TryGetValue($"{step} {Path.GetExtension(name)}", out int answer))
+                    {
+                        call.Response.StatusCode = answer;
+                    }
+                    else if (step == "pre-signed")
+                    {
+                        call.Response.OutputStream.Write(
+                            JsonSerializer.SerializeToUtf8Bytes(
+                                new { presignedUrl = $"{_address}/{name}" }
+                            )
+                        );
+                    }
+                    else if (step == "uploaded")
+                    {
+                        Uploaded.Enqueue(name);
+                    }
+
+                    call.Response.Close();
+                }
             }
+            catch (Exception) when (!_listener.IsListening) { }
         }
-        catch (Exception) when (!api.IsListening) { }
     }
 
     private string VoicePath => $"{_server.Demos.Recording}.voice";
