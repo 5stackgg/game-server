@@ -15,6 +15,11 @@ public class MatchMember
     // Only meaningful when the match requires cameras. The API decides this --
     // the server cannot see a webcam feed, it is only told about one.
     public bool camera_ok { get; set; } = true;
+
+    // Only a plain false lets the server record them: an api that says nothing
+    // has not looked at who opted out.
+    public bool? voice_opted_out { get; set; }
+
     public int? elo { get; set; }
 
     // The team roster photo the server shows in game, as an API path.

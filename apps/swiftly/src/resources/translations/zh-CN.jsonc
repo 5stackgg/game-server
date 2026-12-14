@@ -118,6 +118,7 @@
   "captain.show": "[{0} 队长] {1}{2}",
   "captain.assigned": "{0} 被指定为 {1} 的队长",
   "demos.recording": "正在录制 Demo",
+  "voice.recorded": "你们队伍的语音正在被录音。",
   "player.join.help_hint": " 输入 {0}{1}help {2} 查看可用命令",
   "player.join.ready_hint": " 输入 {0}{1}r{2} 以就绪！",
   "player.join.link_discord": " 没有队伍？请用 Discord 账号登录 {0} 以占据你的位置，然后保持连接",

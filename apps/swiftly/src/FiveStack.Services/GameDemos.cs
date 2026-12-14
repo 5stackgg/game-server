@@ -25,6 +25,11 @@ public class GameDemos
     private readonly ILogger<GameDemos> _logger;
     private string _rootDir = "/opt";
 
+    private static readonly TimeSpan VoiceUploadWait = TimeSpan.FromSeconds(60);
+
+    // Without its extension. Null while this process has no demo recording.
+    public string? Recording { get; private set; }
+
     public GameDemos(
         ISwiftlyCore core,
         ILogger<GameDemos> logger,
@@ -75,6 +80,13 @@ public class GameDemos
         _logger.LogInformation($"Recording demo to {demoPath}");
 
         _gameServer.SendCommands([$"tv_record {demoPath}"]);
+        Recording = demoPath;
+    }
+
+    // CS2 ends the recording with the map.
+    public void MapLoaded()
+    {
+        Recording = null;
     }
 
     public void Stop()
@@ -90,6 +102,7 @@ public class GameDemos
         int demoCount = Directory.Exists(demoPath) ? Directory.GetFiles(demoPath, "*").Length : 0;
 
         File.Delete(GetLockFilePath(match.id));
+        Recording = null;
         _core.Scheduler.NextTick(() =>
         {
             _logger.LogInformation(
@@ -130,13 +143,34 @@ public class GameDemos
 
         _logger.LogInformation($"Found {files.Length} demo file(s) in {demoPath}");
 
-        foreach (string file in files)
+        foreach (string file in files.Where(file => !IsVoice(file)))
         {
-            long size = new FileInfo(file).Length;
-            _logger.LogInformation($"Uploading demo {file} ({size} bytes)");
-            await UploadDemo(file);
+            await Upload(file);
         }
         _logger.LogInformation("Uploaded all demos");
+
+        // The map waits for its demo, never longer than this for its voice.
+        Task wait = Task.Delay(VoiceUploadWait);
+
+        foreach (string file in files.Where(IsVoice))
+        {
+            if (await Task.WhenAny(Upload(file), wait) == wait)
+            {
+                break;
+            }
+        }
+    }
+
+    private static bool IsVoice(string file)
+    {
+        return file.EndsWith(VoiceFile.Extension);
+    }
+
+    private async Task Upload(string file)
+    {
+        long size = new FileInfo(file).Length;
+        _logger.LogInformation($"Uploading {file} ({size} bytes)");
+        await UploadDemo(file);
     }
 
     public async Task UploadDemo(string filePath)

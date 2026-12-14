@@ -65,9 +65,14 @@ public sealed class FakeServer : IDisposable
     public readonly SurrenderSystem Surrender;
     public readonly CameraSystem Cameras;
     public readonly MatchEvents Events;
+    public readonly GameDemos Demos;
+    public readonly VoiceCapture Voice;
+    public readonly FakeVoice Microphones = new();
+    public readonly WarningLog<VoiceCapture> VoiceLog = new();
 
     private readonly MatchService _matchService = Bare<MatchService>();
     private readonly CCSGameRules _rules = Fake.Of<CCSGameRules>();
+    private readonly IEngineService _engine;
     private OneEntity _entities = null!;
     private readonly string _gameDirectory = Directory
         .CreateTempSubdirectory("fivestack-fake-server")
@@ -76,6 +81,18 @@ public sealed class FakeServer : IDisposable
     public FakeServer(eMapStatus status = eMapStatus.Live)
     {
         Directory.CreateDirectory(Path.Join(_gameDirectory, "csgo"));
+
+        _engine = Fake.Of<IEngineService>(fake =>
+            fake.On = (name, args) =>
+            {
+                if (name == "ExecuteCommand")
+                {
+                    Execute((string)args[0]!);
+                }
+
+                return null;
+            }
+        );
 
         ISwiftlyCore core = Core();
 
@@ -172,14 +189,15 @@ public sealed class FakeServer : IDisposable
             services,
             Environment
         );
-        GameDemos demos = new GameDemos(
+        Demos = new GameDemos(
             core,
             NullLogger<GameDemos>.Instance,
             gameServer,
             matchService,
             Environment
         );
-        Set(demos, "_rootDir", _gameDirectory);
+        Set(Demos, "_rootDir", _gameDirectory);
+        Voice = new VoiceCapture(core, VoiceLog, matchService, gameServer, Demos);
 
         Match = new MatchManager(
             NullLogger<MatchManager>.Instance,
@@ -187,7 +205,8 @@ public sealed class FakeServer : IDisposable
             events,
             gameServer,
             Backups,
-            demos,
+            Demos,
+            Voice,
             new KnifeSystem(
                 NullLogger<KnifeSystem>.Instance,
                 gameServer,
@@ -201,8 +220,8 @@ public sealed class FakeServer : IDisposable
             Timeouts,
             Surrender,
             matchService,
-            null!,
-            null!,
+            new RankSystem(core, NullLogger<RankSystem>.Instance, matchService),
+            new AvatarSystem(NullLogger<AvatarSystem>.Instance, core, Environment),
             core.Localizer
         );
 
@@ -241,13 +260,7 @@ public sealed class FakeServer : IDisposable
         Set(matchService, "_currentMatch", Match);
 
         // Already recording, as going live would name the demo after the engine's map.
-        File.Create(
-                (string)
-                    typeof(GameDemos)
-                        .GetMethod("GetLockFilePath", BindingFlags.NonPublic | BindingFlags.Instance)!
-                        .Invoke(demos, [Data.id])!
-            )
-            .Dispose();
+        File.Create(DemoLock).Dispose();
 
         Join(Player1, Team.CT);
         Join(Player2, Team.CT);
@@ -290,7 +303,46 @@ public sealed class FakeServer : IDisposable
         set => Rules.SetRef("CTTimeOutActive", value);
     }
 
+    public int ServerTick
+    {
+        set => Fake.From(_engine).SetRef("GlobalVars", new CGlobalVars { TickCount = value });
+    }
+
     private Fake Rules => Fake.From(_rules);
+
+    private string DemoLock =>
+        (string)
+            typeof(GameDemos)
+                .GetMethod("GetLockFilePath", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(Demos, [Data.id])!;
+
+    // Going live with a demo of our own.
+    public void GoLive()
+    {
+        File.Delete(DemoLock);
+        Match.UpdateMapStatus(eMapStatus.Live);
+        Tick();
+    }
+
+    // The api's answer, up to where the plugin needs the engine's map.
+    public void Refetch()
+    {
+        Data.match_maps = [];
+        Match.SetupMatch(Data);
+        Data.match_maps = [Map];
+    }
+
+    public int Slot(string steamId)
+    {
+        return _players.FindIndex(player => player.SteamID.ToString() == steamId);
+    }
+
+    public MatchMember Member(string steamId)
+    {
+        return Data
+            .lineup_1.lineup_players.Concat(Data.lineup_2.lineup_players)
+            .First(member => member.steam_id == steamId);
+    }
 
     public IPlayer Join(string steamId, Team team)
     {
@@ -580,19 +632,16 @@ public sealed class FakeServer : IDisposable
                 fake.On = (_, _) => localizer
             );
             core.Values["PlayerManager"] = Fake.Of<IPlayerManagerService>(fake =>
-                fake.On = (name, _) => name == "GetAllPlayers" ? _players.ToList() : null
-            );
-            core.Values["Engine"] = Fake.Of<IEngineService>(fake =>
                 fake.On = (name, args) =>
-                {
-                    if (name == "ExecuteCommand")
+                    name switch
                     {
-                        Execute((string)args[0]!);
+                        "GetAllPlayers" => _players.ToList(),
+                        "GetPlayer" => _players.ElementAtOrDefault((int)args[0]!),
+                        _ => null,
                     }
-
-                    return null;
-                }
             );
+            core.Values["Engine"] = _engine;
+            core.Values["NetMessage"] = Microphones;
             core.Values["Scheduler"] = Fake.Of<ISchedulerService>(fake => fake.On = Schedule);
         });
     }

@@ -118,6 +118,7 @@
   "captain.show": "[{0} Kaptajn] {1}{2}",
   "captain.assigned": "{0} blev udpeget som kaptajn for {1}",
   "demos.recording": "Optager demo",
+  "voice.recorded": "Jeres teamvoice bliver optaget.",
   "player.join.help_hint": " Skriv {0}{1}help {2} for tilgængelige kommandoer",
   "player.join.ready_hint": " Skriv {0}{1}r{2} for at blive klar!",
   "player.join.link_discord": " Ikke på et hold? Log ind på {0} med din Discord-konto for at tage din plads, og bliv forbundet",

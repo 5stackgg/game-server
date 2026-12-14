@@ -118,6 +118,7 @@
   "captain.show": "[{0} القائد] {1}{2}",
   "captain.assigned": "تم تعيين {0} كقائد لـ {1}",
   "demos.recording": "تسجيل ديمو",
+  "voice.recorded": "يتم تسجيل الصوت الجماعي لفريقك.",
   "player.join.help_hint": " اكتب {0}{1}help {2} لعرض الأوامر المتاحة",
   "player.join.ready_hint": " اكتب {0}{1}r{2} للاستعداد!",
   "player.join.link_discord": " لست في فريق؟ سجّل الدخول إلى {0} بحساب Discord الخاص بك لتأخذ مقعدك، ثم ابقَ متصلاً",
