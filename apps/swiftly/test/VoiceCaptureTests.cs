@@ -717,6 +717,40 @@ public sealed class VoiceCaptureTests : IDisposable
         Assert.Equal(8, new FileInfo(VoicePath).Length);
     }
 
+    [Fact]
+    public async Task VoiceNothingTookForAWeek_GoesWhenAMapLoads()
+    {
+        await _server.Demos.MapLoaded();
+
+        string folder = Path.Join(_server.GameDirectory, "demos", "another-match", "map");
+        Directory.CreateDirectory(folder);
+        string Left(string name, int days)
+        {
+            string path = Path.Join(folder, name);
+            File.AppendAllText(path, "left over");
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-days));
+            return path;
+        }
+
+        string old = Left("old.voice", 8);
+        string[] kept = [Left("recent.voice", 6), Left("old.dem", 8)];
+        string open = Path.Join(folder, "open.voice");
+        VoiceFile recording = new(open, NullLogger.Instance, Task.CompletedTask);
+        Assert.True(SpinWait.SpinUntil(() => File.Exists(open) && new FileInfo(open).Length == 8, 30_000));
+        File.SetLastWriteTimeUtc(open, DateTime.UtcNow.AddDays(-8));
+
+        await _server.Demos.MapLoaded();
+
+        Assert.False(File.Exists(old));
+        Assert.All([.. kept, open], file => Assert.True(File.Exists(file)));
+
+        await recording.Close();
+        await _server.Demos.MapLoaded();
+
+        Assert.False(File.Exists(open));
+        Assert.All(kept, file => Assert.True(File.Exists(file)));
+    }
+
     // Its demo, its voice, and what an earlier server left of the same map.
     private async Task<string[]> PlayedMap()
     {

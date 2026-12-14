@@ -25,6 +25,7 @@ public class GameDemos
     private readonly ILogger<GameDemos> _logger;
     private string _rootDir = "/opt";
 
+    private static readonly TimeSpan VoiceKept = TimeSpan.FromDays(7);
     private readonly TimeSpan _voiceUploadWait = TimeSpan.FromSeconds(60);
 
     // Without its extension. Null while this process has no demo recording.
@@ -84,9 +85,51 @@ public class GameDemos
     }
 
     // CS2 ends the recording with the map.
-    public void MapLoaded()
+    public Task MapLoaded()
     {
         Recording = null;
+
+        return Task.Run(DeleteOldVoice);
+    }
+
+    // What nothing took for a week goes, as on our own nodes. An open file is
+    // locked, and stays.
+    private void DeleteOldVoice()
+    {
+        DirectoryInfo demos = new($"{_rootDir}/demos");
+
+        if (!demos.Exists)
+        {
+            return;
+        }
+
+        FileInfo[] files = demos.GetFiles(
+            $"*{VoiceFile.Extension}",
+            new EnumerationOptions { RecurseSubdirectories = true }
+        );
+
+        foreach (FileInfo file in files)
+        {
+            if (DateTime.UtcNow - file.LastWriteTimeUtc <= VoiceKept)
+            {
+                continue;
+            }
+
+            try
+            {
+                using FileStream closed = file.Open(
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.None
+                );
+                file.Delete();
+                _logger.LogWarning("Deleted a voice file nothing took for a week: {File}", file);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "A voice file nothing took for a week stays: {File}", file);
+            }
+        }
     }
 
     public void Stop()
