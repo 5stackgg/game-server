@@ -30,6 +30,9 @@ public class PhaseTimerWiringTests
         // Outlives the phase on purpose: a leaver who is still gone when it runs
         // out is reported even once the map is over or back in warmup.
         "SurrenderSystem.SetupDisconnectTimer",
+        // The end of the map is when the voice file is finished and uploaded.
+        "VoiceFile.Write",
+        "GameDemos.UploadDemos",
         "TimerUtility.AddTimer",
         "TimerUtility.Repeat",
     };
