@@ -50,4 +50,11 @@ public partial class FiveStackPlugin
 
         match?.UpdateMapStatus(status);
     }
+
+    [ConsoleCommand("api_end_match", "Ends the game of a match that was ended on the website")]
+    [CommandHelper(whoCanExecute: CommandUsage.SERVER_ONLY)]
+    public void OnApiEndMatch(CCSPlayerController? player, CommandInfo command)
+    {
+        command.ReplyToCommand(EndMatchFromApi(command.ArgByIndex(1), command.ArgByIndex(2)));
+    }
 }

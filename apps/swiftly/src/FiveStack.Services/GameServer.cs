@@ -133,6 +133,13 @@ public class GameServer
         }
     }
 
+    public void ShowCenter(IPlayer player, IEnumerable<PlayerLine> lines)
+    {
+        ILocalizer localizer = LocalizerFor(player);
+
+        player.SendCenter(string.Join("\n", lines.Select(line => Render(localizer, line))));
+    }
+
     public static string Render(ILocalizer localizer, PlayerLine line)
     {
         return localizer[line.Key, line.Args.Select(arg => RenderArg(localizer, arg)).ToArray()];

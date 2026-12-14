@@ -161,7 +161,7 @@ public class OfflineWiringTests
         );
         Assert.Contains("EndGameForSurrender(match, lineupId);", surrender);
 
-        string end = Method(surrenders, "private void EndGameForSurrender(");
+        string end = Method(surrenders, "public void EndGameForSurrender(");
 
         Assert.Contains("RoundEndReason.TerroristsSurrender", end);
         Assert.Contains("RoundEndReason.CTsSurrender", end);
@@ -176,7 +176,7 @@ public class OfflineWiringTests
     public void AnOfflineSurrenderUnpausesTheGameItEnds()
     {
         string surrenders = Service("SurrenderSystem");
-        string end = Method(surrenders, "private void EndGameForSurrender(");
+        string end = Method(surrenders, "public void EndGameForSurrender(");
         int unpaused = At(end, "_gameServer.SendCommands([\"mp_unpause_match\"]);");
 
         Assert.True(
@@ -254,12 +254,9 @@ public class OfflineWiringTests
         );
         Assert.Contains("match.AnnounceOfflineMatchOver();", progression);
 
-        string announce = Method(events, "private void AnnounceMapConclusion(");
+        string announce = Method(events, "private void AnnounceOfflineMapConclusion(");
 
-        Assert.True(
-            At(announce, "if (_environmentService.IsOfflineMode())")
-                < At(announce, "int mapsToWin")
-        );
+        Assert.Contains("if (!_environmentService.IsOfflineMode())", announce);
         Assert.Contains("OfflineMatchState.NextMap(matchData, currentMap)", announce);
     }
 

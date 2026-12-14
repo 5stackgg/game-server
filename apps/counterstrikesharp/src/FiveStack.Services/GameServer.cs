@@ -111,6 +111,11 @@ public class GameServer
         return _localizer.ForPlayer(player, key, args);
     }
 
+    public void ShowCenter(CCSPlayerController player, IEnumerable<PlayerLine> lines)
+    {
+        player.PrintToCenter(string.Join("\n", lines.Select(line => Localize(player, line))));
+    }
+
     public string Localize(CCSPlayerController? player, PlayerLine line)
     {
         return Localize(

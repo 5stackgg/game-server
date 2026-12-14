@@ -117,4 +117,18 @@ public class MatchPhaseUtilityTests
     {
         Assert.Equal(over, MatchPhaseUtility.MatchOver(gamePhase));
     }
+
+    [Theory]
+    [InlineData(eMapStatus.Knife, true)]
+    [InlineData(eMapStatus.Live, true)]
+    [InlineData(eMapStatus.Overtime, true)]
+    [InlineData(eMapStatus.Paused, true)]
+    [InlineData(eMapStatus.Warmup, false)]
+    [InlineData(eMapStatus.WaitingForTV, false)]
+    [InlineData(eMapStatus.Finished, false)]
+    [InlineData(eMapStatus.Surrendered, false)]
+    public void Only_A_Map_Being_Played_Is_Cut_Short(eMapStatus status, bool cutShort)
+    {
+        Assert.Equal(cutShort, MatchPhaseUtility.CanBeCutShort(status));
+    }
 }

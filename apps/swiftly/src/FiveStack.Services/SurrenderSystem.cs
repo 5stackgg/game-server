@@ -697,10 +697,10 @@ public class SurrenderSystem
 
     private const float SurrenderRoundRestartDelay = 5f;
 
-    // Online the api ends the match and stops the server. Offline the round is
-    // ended the way CS2's own surrender vote ends it, which ends the game with
-    // the surrendering side beaten.
-    private void EndGameForSurrender(MatchManager match, Guid winningLineupId)
+    // Online the api ends the match and stops the server. Offline, or when a
+    // winner was picked on the website, the round is ended the way CS2's own
+    // surrender vote ends it, which ends the game with the other side beaten.
+    public void EndGameForSurrender(MatchManager match, Guid winningLineupId)
     {
         // A roster pause never ends itself offline, so the vote mostly passes in
         // one. A paused round may never restart, and a surrendered map has no
