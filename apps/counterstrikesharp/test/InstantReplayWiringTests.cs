@@ -186,4 +186,19 @@ public class InstantReplayWiringTests
     {
         Assert.Contains("{ \"tick\", ", Code("FiveStack.Events", "PlayerKills.cs"));
     }
+
+    [Fact]
+    public void ARoundEndIsSentUnderTheRoundThatWentLive()
+    {
+        Before(
+            Method(Code("FiveStack.Events", "RoundStart.cs"), "public HookResult OnRoundFreezeEnd("),
+            "_liveRound = (mapId.Value, round);",
+            "\"roundLive\""
+        );
+
+        string ended = Method(Code("FiveStack.Events", "RoundEnd.cs"), "public HookResult OnRoundEnd(");
+        Before(ended, "_liveRound = null;", "HoldsRoundResults()");
+        Before(ended, "#SFUI_Notice_Game_Commencing", "\"roundEnd\"");
+        Assert.Contains("live.Value.Round", ended);
+    }
 }

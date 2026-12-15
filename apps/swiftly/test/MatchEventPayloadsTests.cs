@@ -184,4 +184,52 @@ public class MatchEventPayloadsTests
         Assert.Equal("end", sent.GetProperty("state").GetString());
         Assert.Equal(JsonValueKind.Null, sent.GetProperty("seconds").ValueKind);
     }
+
+    [Fact]
+    public void ARoundEndSaysWhenTheNextRoundCanGoLiveAtTheSoonest()
+    {
+        JsonElement sent = Sent(MatchEventPayloads.RoundEnd(At, Map, 7, 90_000, 7, 20));
+
+        Assert.Equal(Map.ToString(), sent.GetProperty("match_map_id").GetString());
+        Assert.Equal(7, sent.GetProperty("round").GetInt32());
+        Assert.Equal(90_000, sent.GetProperty("tick").GetInt32());
+        Assert.Equal(27_000, sent.GetProperty("next_live_ms").GetInt32());
+        Assert.Equal(
+            7_500,
+            Sent(MatchEventPayloads.RoundEnd(At, Map, 7, 90_000, 2.5, 5))
+                .GetProperty("next_live_ms")
+                .GetInt32()
+        );
+    }
+
+    [Theory]
+    [InlineData(null, 20.0)]
+    [InlineData(7.0, null)]
+    public void ARoundEndLeavesTheNextLiveOutWithoutBothSettings(double? delay, double? freeze)
+    {
+        Assert.False(
+            MatchEventPayloads.RoundEnd(At, Map, 7, 90_000, delay, freeze).ContainsKey("next_live_ms")
+        );
+    }
+
+    [Theory]
+    [InlineData("7", 7.0)]
+    [InlineData("7.5", 7.5)]
+    [InlineData("0", 0.0)]
+    public void ASettingIsReadAsSeconds(string value, double seconds)
+    {
+        Assert.Equal(seconds, MatchEventPayloads.Seconds(value));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("seven")]
+    [InlineData("-1")]
+    [InlineData("NaN")]
+    [InlineData("Infinity")]
+    public void ASettingThatIsNotSecondsIsNone(string? value)
+    {
+        Assert.Null(MatchEventPayloads.Seconds(value));
+    }
 }
