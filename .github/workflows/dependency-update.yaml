@@ -1,14 +1,14 @@
 name: Check Dependency Releases
 
 on:
+  # Started on a schedule by the Worker in 5stackgg/scheduler, because
+  # GitHub's own schedule trigger runs hours late or not at all.
   workflow_dispatch:
     inputs:
       swiftly_beta:
         description: "Move SwiftlyS2 to its newest beta; scheduled runs then follow its betas until that version's stable release ships"
         type: boolean
         default: false
-  schedule:
-    - cron: "23 * * * *"
 
 concurrency:
   group: dependency-update
