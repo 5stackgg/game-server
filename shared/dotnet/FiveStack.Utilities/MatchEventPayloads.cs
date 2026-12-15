@@ -1,3 +1,4 @@
+using System.Globalization;
 using FiveStack.Enums;
 
 namespace FiveStack.Utilities
@@ -43,6 +44,48 @@ namespace FiveStack.Utilities
                 { "round", round },
                 { "tick", tick },
             };
+        }
+
+        // The next round goes live no sooner than the round restart delay and the freeze
+        // time after a round ends, so the api knows how long a replay after it may run.
+        public static Dictionary<string, object> RoundEnd(
+            DateTime time,
+            Guid mapId,
+            int round,
+            int tick,
+            double? restartDelaySeconds,
+            double? freezeSeconds
+        )
+        {
+            var data = new Dictionary<string, object>
+            {
+                { "time", time },
+                { "match_map_id", mapId },
+                { "round", round },
+                { "tick", tick },
+            };
+
+            if (restartDelaySeconds >= 0 && freezeSeconds >= 0)
+            {
+                double seconds = restartDelaySeconds.Value + freezeSeconds.Value;
+                data["next_live_ms"] = (int)Math.Round(seconds * 1000);
+            }
+
+            return data;
+        }
+
+        public static double? Seconds(string? value)
+        {
+            return double.TryParse(
+                    value,
+                    NumberStyles.Float,
+                    CultureInfo.InvariantCulture,
+                    out double parsed
+                )
+                && double.IsFinite(parsed)
+                && parsed >= 0
+                ? parsed
+                : null;
         }
 
         public static Dictionary<string, object> TimeoutStarted(

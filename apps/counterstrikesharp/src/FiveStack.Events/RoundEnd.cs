@@ -1,5 +1,7 @@
+using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Attributes.Registration;
+using CounterStrikeSharp.API.Modules.Cvars;
 using CounterStrikeSharp.API.Modules.Utils;
 using FiveStack.Entities;
 using FiveStack.Enums;
@@ -57,6 +59,9 @@ public partial class FiveStackPlugin
     [GameEventHandler]
     public HookResult OnRoundEnd(EventRoundEnd @event, GameEventInfo info)
     {
+        (Guid MapId, int Round)? live = _liveRound;
+        _liveRound = null;
+
         if (_gameBackupRounds.HoldsRoundResults())
         {
             _logger.LogInformation(
@@ -72,6 +77,21 @@ public partial class FiveStackPlugin
             // IsKnife() guard still blocks capture during knife→live transitions.
             _logger.LogInformation("OnRoundEnd ignored (Game_Commencing): not a real round end");
             return HookResult.Continue;
+        }
+
+        if (live != null)
+        {
+            _matchEvents.PublishGameEvent(
+                "roundEnd",
+                MatchEventPayloads.RoundEnd(
+                    DateTime.Now,
+                    live.Value.MapId,
+                    live.Value.Round,
+                    Server.TickCount,
+                    ConVarSeconds("mp_round_restart_delay"),
+                    ConVarSeconds("mp_freezetime")
+                )
+            );
         }
 
         switch (@event.Message)
@@ -267,6 +287,29 @@ public partial class FiveStackPlugin
         );
 
         _matchEvents.PendingRoundResult = null;
+    }
+
+    // Read by its own type: a float read as an int is a number in the billions.
+    private double? ConVarSeconds(string name)
+    {
+        try
+        {
+            ConVar? conVar = ConVar.Find(name);
+
+            double? value = conVar?.Type switch
+            {
+                ConVarType.Int32 => conVar.GetPrimitiveValue<int>(),
+                ConVarType.Float32 => conVar.GetPrimitiveValue<float>(),
+                _ => null,
+            };
+
+            return value >= 0 ? value : null;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, $"Could not read {name}");
+            return null;
+        }
     }
 
     private static int ScoreForSide(MatchEvents.RoundResultSnapshot snap, CsTeam side)

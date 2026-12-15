@@ -12,6 +12,9 @@ public partial class FiveStackPlugin
 {
     private readonly Dictionary<ulong, int> _cashEarnedAtRoundStart = new();
 
+    // The round that went live, so its end is sent under the round number the api has for it.
+    private (Guid MapId, int Round)? _liveRound;
+
     [GameEventHandler]
     public HookResult OnRoundStart(EventRoundStart @event, GameEventInfo info)
     {
@@ -137,14 +140,11 @@ public partial class FiveStackPlugin
             && MatchUtility.Rules()?.WarmupPeriod != true
         )
         {
+            int round = _gameServer.GetCurrentRound();
+            _liveRound = (mapId.Value, round);
             _matchEvents.PublishGameEvent(
                 "roundLive",
-                MatchEventPayloads.RoundLive(
-                    DateTime.Now,
-                    mapId.Value,
-                    _gameServer.GetCurrentRound(),
-                    Server.TickCount
-                )
+                MatchEventPayloads.RoundLive(DateTime.Now, mapId.Value, round, Server.TickCount)
             );
         }
 

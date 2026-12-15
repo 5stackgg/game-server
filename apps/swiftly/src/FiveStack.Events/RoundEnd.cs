@@ -58,6 +58,9 @@ public partial class FiveStackPlugin
     [GameEventHandler(HookMode.Post)]
     public HookResult OnRoundEnd(EventRoundEnd @event)
     {
+        (Guid MapId, int Round)? live = _liveRound;
+        _liveRound = null;
+
         if (_gameBackupRounds.HoldsRoundResults())
         {
             _logger.LogInformation(
@@ -70,6 +73,21 @@ public partial class FiveStackPlugin
         {
             _logger.LogInformation("OnRoundEnd ignored (Game_Commencing): not a real round end");
             return HookResult.Continue;
+        }
+
+        if (live != null)
+        {
+            _matchEvents.PublishGameEvent(
+                "roundEnd",
+                MatchEventPayloads.RoundEnd(
+                    DateTime.Now,
+                    live.Value.MapId,
+                    live.Value.Round,
+                    _core.Engine.GlobalVars.TickCount,
+                    ConVarSeconds("mp_round_restart_delay"),
+                    ConVarSeconds("mp_freezetime")
+                )
+            );
         }
 
         switch (@event.Message)
@@ -274,6 +292,20 @@ public partial class FiveStackPlugin
         );
 
         _matchEvents.PendingRoundResult = null;
+    }
+
+    // Read as text: asking for a number of the wrong type throws.
+    private double? ConVarSeconds(string name)
+    {
+        try
+        {
+            return MatchEventPayloads.Seconds(_core.ConVar.FindAsString(name)?.ValueAsString);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, $"Could not read {name}");
+            return null;
+        }
     }
 
     private static int ScoreForSide(MatchEvents.RoundResultSnapshot snap, Team side)
