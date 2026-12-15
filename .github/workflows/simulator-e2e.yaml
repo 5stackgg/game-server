@@ -5,7 +5,7 @@ name: Simulator e2e
 # simulator rather than on every PR; run only by hand, it once broke unnoticed
 # for two weeks.
 on:
-  # Started on a schedule by the Worker in 5stack-arc/scheduler, because
+  # Started on a schedule by the Worker in 5stackgg/scheduler, because
   # GitHub's own schedule trigger runs hours late or not at all.
   workflow_dispatch:
   pull_request:
