@@ -1,7 +1,7 @@
 name: Check Dependency Releases
 
 on:
-  # Started on a schedule by the Worker in 5stack-arc/scheduler, because
+  # Started on a schedule by the Worker in 5stackgg/scheduler, because
   # GitHub's own schedule trigger runs hours late or not at all.
   workflow_dispatch:
     inputs:
