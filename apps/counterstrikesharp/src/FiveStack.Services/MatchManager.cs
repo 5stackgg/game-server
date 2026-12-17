@@ -949,6 +949,23 @@ public class MatchManager
             return;
         }
 
+        // Taken back into play on the server it ended on. CS2 has no game left there
+        // to restore a round into.
+        if (
+            _currentMapStatus == eMapStatus.Unknown
+            && RoundRestoreGateUtility.IsInPlay(
+                MatchUtility.MapStatusStringToEnum(_currentMap.status)
+            )
+            && MatchPhaseUtility.MatchOver(MatchUtility.Rules()?.GamePhase)
+        )
+        {
+            _logger.LogInformation(
+                $"The game on {_currentMap.map.name} is over, loading the map again (match {_matchData.id})"
+            );
+            ChangeMap(_currentMap.map);
+            return;
+        }
+
         bool wasAlreadySetup = _configuredMapId == _currentMap.id;
         _activeMapId = _currentMap.id;
         _backUpManagement.ForgetOtherMaps(_activeMapId);

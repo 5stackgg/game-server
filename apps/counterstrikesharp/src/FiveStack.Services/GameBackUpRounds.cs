@@ -105,10 +105,26 @@ public class GameBackUpRounds
         }
 
         int round = _restore.HeldRound!.Value;
+        bool decided = _restore.HeldDecided;
         (int connectedPlayers, int expectedPlayers) = RosterCount();
 
         if (connectedPlayers < expectedPlayers)
         {
+            if (decided)
+            {
+                _gameServer.MessageEach(
+                    HudDestination.Alert,
+                    viewer =>
+                        _gameServer.Localize(
+                            viewer,
+                            "backup.refused.reconnect",
+                            connectedPlayers,
+                            expectedPlayers
+                        )
+                );
+                return;
+            }
+
             _gameServer.MessageEach(
                 HudDestination.Alert,
                 viewer =>
@@ -124,13 +140,38 @@ public class GameBackUpRounds
         }
 
         _restore.ReleaseHold();
-        RequestRestoreBackupRound(round, null, true, recovering: true);
+
+        if (decided)
+        {
+            FinishRestore(round);
+        }
+        else
+        {
+            RequestRestoreBackupRound(round, null, true, recovering: true);
+        }
 
         // Refused for another reason: keep holding for the next player.
         if (!_restore.InProgress && HoldStaysOn(round))
         {
-            _restore.Hold(round, ActiveMapId());
+            _restore.Hold(round, ActiveMapId(), decided);
         }
+    }
+
+    // A team that liked the old result would turn a vote down, and that plays the
+    // map again from 0-0. A load that then fails is put to a vote.
+    private void FinishRestore(int round)
+    {
+        PlayerLine? refusal = RestoreRefusal(round);
+        if (refusal != null)
+        {
+            _logger.LogWarning($"Restore round {round} refused: {refusal.English}");
+            TellBlocked(refusal);
+            return;
+        }
+
+        _matchEvents.ClearPendingRoundResult();
+        OweLoad(round);
+        SendRestoreRoundToBackend(round);
     }
 
     public bool CheckForBackupRestore(eMapStatus status)
@@ -195,14 +236,18 @@ public class GameBackUpRounds
         _logger.LogInformation(
             $"Backup round {highestNumber} is ahead of current round {totalRoundsPlayed}, holding the match for a restore vote"
         );
-        HoldForRestore(highestNumber);
+        HoldForRestore(
+            highestNumber,
+            !_environmentService.IsOfflineMode()
+                && RoundRestoreGateUtility.AlreadyDecided(matchMap.rounds, highestNumber)
+        );
 
         return false;
     }
 
-    private void HoldForRestore(int round)
+    private void HoldForRestore(int round, bool decided = false)
     {
-        _restore.Hold(round, ActiveMapId());
+        _restore.Hold(round, ActiveMapId(), decided);
         SetBackupWriting(false);
         _gameServer.SendCommands(["mp_pause_match"]);
         OfferPendingRestore();

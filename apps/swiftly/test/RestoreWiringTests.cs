@@ -275,7 +275,7 @@ public class RestoreWiringTests
         MatchCollection holds = Regex.Matches(Backups(), @"_restore\.Hold\(([^;]*)\);");
 
         Assert.Equal(3, holds.Count);
-        Assert.All(holds.Select(hold => hold.Groups[1].Value), hold => Assert.EndsWith("ActiveMapId()", hold));
+        Assert.All(holds.Select(hold => hold.Groups[1].Value), hold => Assert.Contains(", ActiveMapId()", hold));
     }
 
     [Fact]

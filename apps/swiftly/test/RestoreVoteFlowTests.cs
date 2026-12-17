@@ -13,7 +13,7 @@ public class RestoreVoteFlowTests : IDisposable
     private const string Spectator = "76561198000000009";
     private const float VoteSeconds = 30;
 
-    private readonly FakeServer _server = new();
+    private FakeServer _server = new();
 
     public void Dispose()
     {
@@ -624,6 +624,84 @@ public class RestoreVoteFlowTests : IDisposable
         _server.Tick();
 
         Assert.True(_server.Restore.Voting);
+    }
+
+    // A fresh server given a map whose round 24 an organizer took back after the match.
+    private void ComeBackToRound23(string? undone = "2026-12-17", string? missing = null)
+    {
+        _server.Dispose();
+        _server = new FakeServer(eMapStatus.Unknown);
+        _server.RoundsPlayed = 0;
+        _server.Map.status = eMapStatus.Paused.ToString();
+        _server.Map.rounds = Enumerable
+            .Range(0, 24)
+            .Select(round => new BackupRound { round = round, backup_file = $"round {round}" })
+            .Append(new BackupRound { round = 24, deleted_at = undone })
+            .Where(backup => undone != null || backup.round < 24)
+            .ToArray();
+
+        if (missing != null)
+        {
+            _server.Leave(missing);
+        }
+
+        _server.Match.UpdateMapStatus(eMapStatus.Paused);
+        _server.Tick();
+    }
+
+    private void AssertLoads23()
+    {
+        Assert.Equal("23", Assert.Single(_server.Published("restoreRound"))["round"].ToString());
+        Assert.Equal(23, _server.Restore.OwedRound);
+        Assert.Null(_server.Backups.restoreRoundVote);
+    }
+
+    [Fact]
+    public void A_Round_An_Organizer_Took_Back_Loads_Without_A_Vote()
+    {
+        ComeBackToRound23();
+
+        AssertLoads23();
+        Assert.Equal(eMapStatus.Paused, _server.Match.GetCurrentMapStatus());
+    }
+
+    [Fact]
+    public void It_Waits_For_Every_Player_And_Says_So()
+    {
+        ComeBackToRound23(missing: FakeServer.Player4);
+
+        List<string> told = _server.Told(_server.Player(FakeServer.Player1));
+        Assert.Empty(_server.Published("restoreRound"));
+        Assert.Equal(23, _server.Restore.HeldRound);
+        Assert.Contains(" backup.refused.reconnect", told);
+        Assert.DoesNotContain(" backup.waiting_for_vote", told);
+
+        _server.Join(FakeServer.Player4, Team.T);
+        _server.Backups.OfferPendingRestore();
+        _server.Tick();
+
+        AssertLoads23();
+    }
+
+    // Sent over and over, a round that never loads would never let go.
+    [Fact]
+    public void One_That_Never_Loads_Goes_To_A_Vote()
+    {
+        ComeBackToRound23();
+
+        _server.Elapse(RoundRestoreState.OwedSeconds);
+
+        Assert.True(_server.Restore.Voting);
+        Assert.Single(_server.Published("restoreRound"));
+    }
+
+    [Fact]
+    public void A_Server_That_Only_Crashed_Still_Asks()
+    {
+        ComeBackToRound23(undone: null);
+
+        Assert.True(_server.Restore.Voting);
+        Assert.Empty(_server.Published("restoreRound"));
     }
 
     // Failing, it plays the map again from 0-0.

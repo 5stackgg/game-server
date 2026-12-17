@@ -200,6 +200,11 @@ namespace FiveStack.Utilities
                 return refusal;
             }
 
+            if (restore.HeldDecided)
+            {
+                return WaitingToReconnect(connectedPlayers, expectedPlayers);
+            }
+
             return new PlayerLine(
                 "backup.waiting_for_vote",
                 [connectedPlayers, expectedPlayers, StartOfRound(held)],
@@ -350,6 +355,13 @@ namespace FiveStack.Utilities
             return !string.IsNullOrEmpty(
                 rounds.LastOrDefault(backup => backup.round == round)?.deleted_at
             );
+        }
+
+        // The api keeps the rounds a restore undid until the next round is played, so
+        // any past this one mean going back to it was decided and never happened.
+        public static bool AlreadyDecided(IEnumerable<BackupRound> rounds, int round)
+        {
+            return rounds.Any(backup => backup.round > round && IsUndone(rounds, backup.round));
         }
 
         // The newest round a server that reloaded mid-map can offer: the higher of
