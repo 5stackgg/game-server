@@ -107,6 +107,7 @@ namespace FiveStack.Utilities
         public void StartVote(bool recovering = false, Guid? map = null)
         {
             End();
+            HeldDecided = false;
             _voting = true;
             _recoveryVote = recovering;
             _map = map;

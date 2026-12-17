@@ -137,7 +137,7 @@ public class RestoreWiringTests
 
         Assert.Contains("ReplayMap(", declined);
         Assert.DoesNotContain("ReplayMap", Method(Backups(), "private void OwedLoadTimedOut(int owing)"));
-        Assert.DoesNotContain("ReplayMap", Method(Backups(), "private void ReturnToHold(int round)"));
+        Assert.DoesNotContain("ReplayMap", Method(Backups(), "private void ReturnToHold(int round, bool decided = false)"));
         Assert.DoesNotContain("ReplayMap", Method(Backups(), "public void RestoreRound(int round)"));
     }
 
@@ -195,14 +195,14 @@ public class RestoreWiringTests
     [Fact]
     public void EveryHoldThatComesBackAsksWhereItBelongs()
     {
-        string hold = Method(Backups(), "private void ReturnToHold(int round)");
+        string hold = Method(Backups(), "private void ReturnToHold(int round, bool decided = false)");
         string offer = Method(Backups(), "public void OfferPendingRestore()");
         string vote = Method(Backups(), "public void RequestRestoreBackupRound(");
 
         Assert.True(
             hold.IndexOf("HoldStaysOn(round)", StringComparison.Ordinal) >= 0
                 && hold.IndexOf("HoldStaysOn(round)", StringComparison.Ordinal)
-                    < hold.IndexOf("HoldForRestore(round);", StringComparison.Ordinal),
+                    < hold.IndexOf("HoldForRestore(round, decided);", StringComparison.Ordinal),
             "a hold comes back for a round that can't load"
         );
         Assert.Matches(@"HoldStaysOn\(round\)\s*\)\s*\{\s*_restore\.Hold\(", offer);

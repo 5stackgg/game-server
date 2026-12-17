@@ -683,6 +683,50 @@ public class RestoreVoteFlowTests : IDisposable
         AssertLoads23();
     }
 
+    [Fact]
+    public void A_Player_Leaving_Before_It_Loads_Is_Waited_For_And_No_Vote_Opens()
+    {
+        ComeBackToRound23();
+        AssertLoads23();
+
+        _server.Leave(FakeServer.Player4);
+        _server.Backups.RestoreRound(23);
+        _server.Tick();
+
+        Assert.Equal(23, _server.Restore.HeldRound);
+        Assert.Null(_server.Backups.restoreRoundVote);
+        Assert.Empty(_server.Published("restoreRound"));
+
+        _server.Join(FakeServer.Player4, Team.T);
+        _server.Backups.OfferPendingRestore();
+        _server.Tick();
+
+        AssertLoads23();
+    }
+
+    // Going live starts the demo and sets the rounds a map is played to.
+    [Fact]
+    public void A_Server_That_Takes_A_Map_Over_In_Overtime_Goes_Live_On_It_Once()
+    {
+        int WentLive() => _server.Commands.Count(command => command.StartsWith("exec 5stack."));
+        _server.PausedFor(ePauseReason.Restore);
+        _server.Overtime = 1;
+
+        _server.Match.ResumeMatch();
+        _server.Tick();
+
+        Assert.Equal(eMapStatus.Overtime, _server.Match.GetCurrentMapStatus());
+        int execs = WentLive();
+        Assert.True(execs > 0, "the map never went live");
+
+        _server.PausedFor(ePauseReason.Admin);
+        _server.Match.ResumeMatch();
+        _server.Tick();
+
+        Assert.Equal(eMapStatus.Overtime, _server.Match.GetCurrentMapStatus());
+        Assert.Equal(execs, WentLive());
+    }
+
     // Sent over and over, a round that never loads would never let go.
     [Fact]
     public void One_That_Never_Loads_Goes_To_A_Vote()

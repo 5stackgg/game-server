@@ -46,7 +46,7 @@ public class RestoreParityTests
     [Theory]
     [InlineData("private void HoldForRestore(int round, bool decided = false)")]
     [InlineData("private bool HoldStaysOn(int round)")]
-    [InlineData("private void ReturnToHold(int round)")]
+    [InlineData("private void ReturnToHold(int round, bool decided = false)")]
     [InlineData("private void ReturnOwedToHold()")]
     [InlineData("private void FailLoad()")]
     [InlineData("private void OweLoad(int round)")]

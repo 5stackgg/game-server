@@ -82,6 +82,22 @@ public class MapChangeWiringTests
         );
     }
 
+    // Going live starts the demo and sets the rounds a map is played to.
+    [Fact]
+    public void AServerThatTakesAMapOverInOvertimeGoesLiveOnItOnce()
+    {
+        string manager = Code("FiveStack.Services", "MatchManager.cs");
+
+        Assert.Matches(
+            @"case eMapStatus\.Overtime:\s*if \(_currentMapStatus != eMapStatus\.Live && _liveMapId != currentMap\?\.id\)\s*\{\s*StartLive\(\);\s*\}\s*break;",
+            Method(manager, "public void UpdateMapStatus(")
+        );
+        Assert.Contains(
+            "_liveMapId = GetCurrentMap()?.id;",
+            Method(manager, "private void StartLive()")
+        );
+    }
+
     [Fact]
     public void AnyMapLoadEndsTheChangeInFlight()
     {

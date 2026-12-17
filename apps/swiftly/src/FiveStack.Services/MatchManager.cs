@@ -25,6 +25,9 @@ public class MatchManager
     // instead means every map the plugin itself loads is already "active"
     // before setup runs, so maps 2+ silently skip their cfg.
     private Guid? _configuredMapId;
+
+    // The map this server went live on.
+    private Guid? _liveMapId;
     private CancellationTokenSource? _resumeMessageTimer;
     private CancellationTokenSource? _playcastWindowTimer;
     private int _phaseGeneration;
@@ -682,6 +685,13 @@ public class MatchManager
                 }
 
                 StartLive();
+                break;
+            case eMapStatus.Overtime:
+                // A server that takes a map over in overtime never saw it go live.
+                if (_currentMapStatus != eMapStatus.Live && _liveMapId != currentMap?.id)
+                {
+                    StartLive();
+                }
                 break;
             case eMapStatus.WaitingForTV:
                 _surrenderSystem.EndVote();
@@ -1525,6 +1535,26 @@ public class MatchManager
         }
     }
 
+    // A server that takes a map over loads its round before it goes live.
+    public void SetRoundLimitsForLoad()
+    {
+        if (_liveMapId != GetCurrentMap()?.id)
+        {
+            SetRoundLimits();
+        }
+    }
+
+    private void SetRoundLimits()
+    {
+        if (_matchData == null)
+        {
+            return;
+        }
+
+        SetConVar("mp_maxrounds", _matchData.options.MaxRounds());
+        SetConVar("mp_overtime_enable", _matchData.options.OvertimeEnabled());
+    }
+
     private void StartLive()
     {
         knifeSystem.Reset();
@@ -1535,13 +1565,13 @@ public class MatchManager
         }
 
         _logger.LogInformation("Starting Live Match");
+        _liveMapId = GetCurrentMap()?.id;
 
         SetConVar("sv_disable_teamselect_menu", true);
 
         // mp_backup_round_auto is enabled in _backUpManagement.Setup().
 
-        SetConVar("mp_maxrounds", _matchData.options.MaxRounds());
-        SetConVar("mp_overtime_enable", _matchData.options.OvertimeEnabled());
+        SetRoundLimits();
         SetConVar("mp_halftime_pausematch", false);
 
         _gameServer.SendCommands(MatchConfigExecCommands());
@@ -2105,6 +2135,7 @@ public class MatchManager
         _currentMapStatus = eMapStatus.Unknown;
         _pauseReason = null;
         _configuredMapId = null;
+        _liveMapId = null;
 
         gameEnded = false;
 

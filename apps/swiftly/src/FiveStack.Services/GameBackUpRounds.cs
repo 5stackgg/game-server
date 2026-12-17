@@ -335,15 +335,15 @@ public class GameBackUpRounds
 
     // A load that is owed and not coming goes back to the hold, and never to a
     // replay: only players deciding that gives up rounds the backend recorded.
-    private void ReturnToHold(int round)
+    private void ReturnToHold(int round, bool decided = false)
     {
         if (!HoldStaysOn(round))
         {
             return;
         }
 
-        _logger.LogWarning($"Round {round} was not restored, holding the match for another vote");
-        HoldForRestore(round);
+        _logger.LogWarning($"Round {round} was not restored, holding the match for it again");
+        HoldForRestore(round, decided);
     }
 
     // False once the hold has moved to another round or ended.
@@ -379,11 +379,13 @@ public class GameBackUpRounds
         return false;
     }
 
+    // Refused before anything loaded, like a player leaving meanwhile, so a round
+    // already decided still is.
     private void ReturnOwedToHold()
     {
         if (_restore.FailedLoad() is int round)
         {
-            ReturnToHold(round);
+            ReturnToHold(round, _restore.HeldDecided);
         }
     }
 
@@ -1059,6 +1061,7 @@ public class GameBackUpRounds
                     }
                 );
 
+                _matchService.GetCurrentMatch()?.SetRoundLimitsForLoad();
                 _gameServer.SendCommands(
                     [$"mp_backup_restore_load_file {backupRoundFileName}"]
                 );
