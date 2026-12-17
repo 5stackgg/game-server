@@ -895,7 +895,11 @@ public class GameBackUpRounds
                 );
 
             _matchService.GetCurrentMatch()?.SetRoundLimitsForLoad();
-            _gameServer.SendCommands([$"mp_backup_restore_load_file {backupRoundFileName}"]);
+            // CS2 acts on mp_restartgame up to a second late, so one sent while the
+            // match was set up would land on the loaded round and play from 0-0.
+            _gameServer.SendCommands(
+                ["mp_restartgame 0", $"mp_backup_restore_load_file {backupRoundFileName}"]
+            );
             _matchService.GetCurrentMatch()?.timeoutSystem.GiveBackBreaks(round);
             _matchService.GetCurrentMatch()?.timeoutSystem.EndBreakFor(ePauseReason.Restore);
             _matchService.GetCurrentMatch()?.PauseMatch(ePauseReason.Restore);

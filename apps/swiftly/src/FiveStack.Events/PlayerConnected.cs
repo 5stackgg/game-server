@@ -168,7 +168,11 @@ public partial class FiveStackPlugin
             return HookResult.Continue;
         }
 
-        if (MatchUtility.PlayerCount() == 1 && match.IsWarmup())
+        if (
+            MatchUtility.PlayerCount() == 1
+            && match.IsWarmup()
+            && !_gameBackupRounds.IsResettingRound()
+        )
         {
             _gameServer.SendCommands(["mp_warmup_start"]);
         }
