@@ -58,6 +58,21 @@ public class RestoreWiringTests
     }
 
     [Fact]
+    public void MovingAPlayerToTheirSideForALoadDoesNotStartWarmupAgain()
+    {
+        Match warmup = Regex.Match(
+            Method(
+                Code("FiveStack.Events", "PlayerConnected.cs"),
+                "public HookResult OnPlayerJoinTeam("
+            ),
+            @"if \(([^{]*)\)\s*\{\s*_gameServer\.SendCommands\(\[""mp_warmup_start""\]\);"
+        );
+
+        Assert.True(warmup.Success, "joining a team no longer starts warmup");
+        Assert.Contains("!_gameBackupRounds.IsResettingRound()", warmup.Groups[1].Value);
+    }
+
+    [Fact]
     public void AnOrganizerRestoreIsOnlyRefusedForAVoteOrALoadAsOnMain()
     {
         string refusal = Method(Backups(), "public PlayerLine? RestoreRefusal(int round, bool staff = false)");

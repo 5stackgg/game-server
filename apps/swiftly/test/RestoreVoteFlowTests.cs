@@ -897,6 +897,21 @@ public class RestoreVoteFlowTests : IDisposable
         WaitForTheLoad();
     }
 
+    [Fact]
+    public void A_Load_Cancels_A_Restart_That_Is_Still_To_Come()
+    {
+        _server.Commands.Add("mp_restartgame 1");
+
+        Loaded(3);
+
+        int load = _server.Commands.FindIndex(command =>
+            command.StartsWith("mp_backup_restore_load_file")
+        );
+        string last = _server.Commands.Take(load).Last(command => command.StartsWith("mp_restartgame"));
+
+        Assert.Equal("mp_restartgame 0", last);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
