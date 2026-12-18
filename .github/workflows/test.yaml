@@ -25,6 +25,9 @@ jobs:
       - name: Test crash reports
         run: bash shared/scripts/test/crash-report.test.sh
 
+      - name: Test launch secrets
+        run: bash shared/scripts/test/launch-secrets.test.sh
+
       - name: Test server launch
         run: bash shared/scripts/test/server-launch.test.sh
 
