@@ -31,6 +31,9 @@ jobs:
       - name: Test CS:GO setup
         run: bash shared/scripts/test/setup-csgo.test.sh
 
+      - name: Test CS:GO ranked TV
+        run: bash shared/scripts/test/csgo-ranked-tv.test.sh
+
       - name: Test read-only game files
         run: bash shared/scripts/test/read-only-base.test.sh
 

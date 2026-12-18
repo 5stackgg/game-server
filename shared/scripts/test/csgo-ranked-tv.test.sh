@@ -1,0 +1,128 @@
+#!/bin/bash
+# A Ranked CS:GO server records its demos with GOTV, which only starts if
+# tv_enable is on as a map loads: runs setup-csgo.sh with the image's own cfgs
+# and checks the server cfg CS:GO execs on every map load.
+# Run: bash shared/scripts/test/csgo-ranked-tv.test.sh
+
+set -u
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+
+failures=0
+
+fail() {
+  echo "  FAIL: $1" >&2
+  failures=$((failures + 1))
+}
+
+root="$(mktemp -d)"
+trap 'rm -rf "$root"' EXIT
+
+setup() {
+  local workdir="$root/$1" left="$2"
+  shift 2
+
+  mkdir -p \
+    "$workdir/base/csgo/cfg" \
+    "$workdir/base/bin/linuxsteamrt64" \
+    "$workdir/instance" \
+    "$workdir/opt/csgo-sourcemod/cfg" \
+    "$workdir/opt/csgo-sourcemod/addons" \
+    "$workdir/opt/csgo-metamod/addons" \
+    "$workdir/opt/csgo-no-lobby-reservation/addons" \
+    "$workdir/opt/server-cfg"
+
+  cp -R "$REPO_DIR/shared/cfg/." "$workdir/opt/server-cfg"
+  sed "s#/opt/#${workdir}/opt/#g" "$REPO_DIR/shared/scripts/setup-csgo.sh" > "$workdir/setup-csgo.sh"
+  cp "$REPO_DIR/shared/scripts/util.sh" "$workdir/util.sh"
+
+  if [ -n "$left" ]; then
+    mkdir -p "$workdir/opt/custom-plugins/cfg"
+    cp "$REPO_DIR/shared/cfg/$left" "$workdir/opt/custom-plugins/cfg/server.cfg"
+  fi
+
+  env -i PATH="$PATH" \
+    BASE_SERVER_DIR="$workdir/base" \
+    INSTANCE_SERVER_DIR="$workdir/instance" \
+    "$@" \
+    bash "$workdir/setup-csgo.sh" > /dev/null 2>&1
+}
+
+runs() {
+  local cfg_dir="$1" file="$1/${2%.cfg}.cfg" depth="${3:-0}" line command value
+
+  if [ "$depth" -gt 8 ] || [ ! -f "$file" ]; then
+    return
+  fi
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%%//*}"
+    line="${line//$'\r'/}"
+    line="${line//\"/}"
+    read -r command value <<< "$line"
+
+    if [ -z "$command" ]; then
+      continue
+    fi
+
+    if [ "$command" = "exec" ]; then
+      runs "$cfg_dir" "$value" $((depth + 1))
+    else
+      echo "$command $value"
+    fi
+  done < "$file"
+}
+
+value_after() {
+  awk -v cvar="$2" '$1 == cvar { value = $2 } END { print value }' <<< "$1"
+}
+
+check_tv_kept() {
+  local label="$1" cfg_dir="$2" cfg="$3" commands tv hibernate
+
+  if [ ! -f "$cfg_dir/$cfg" ]; then
+    fail "$label: the server has no $cfg"
+    return
+  fi
+
+  commands="$(runs "$cfg_dir" "$cfg")"
+  tv="$(value_after "$commands" tv_enable)"
+  hibernate="$(value_after "$commands" sv_hibernate_when_empty)"
+
+  if [ "$tv" != "1" ]; then
+    fail "$label: $cfg leaves tv_enable at '$tv', not 1"
+  fi
+
+  if awk '$1 == "tv_enable" && $2 == "0"' <<< "$commands" | grep -q .; then
+    fail "$label: $cfg runs tv_enable 0"
+  fi
+
+  if [ "$hibernate" != "0" ]; then
+    fail "$label: $cfg leaves sv_hibernate_when_empty at '$hibernate', not 0"
+  fi
+}
+
+echo "A Ranked CS:GO server keeps GOTV on and hibernation off on every map load"
+setup ranked "" SERVER_TYPE=Ranked
+check_tv_kept "server.cfg" "$root/ranked/instance/csgo/cfg" server.cfg
+
+echo "The api's +servercfgfile 5stack-rcon.cfg loads a cfg that keeps them"
+check_tv_kept "5stack-rcon.cfg" "$root/ranked/instance/csgo/cfg" 5stack-rcon.cfg
+
+echo "A Ranked CS:GO server keeps GOTV on when an earlier boot left it public.server.cfg"
+setup ranked-after-public public.server.cfg SERVER_TYPE=Ranked
+check_tv_kept "server.cfg left by an earlier boot" "$root/ranked-after-public/instance/csgo/cfg" server.cfg
+
+echo "A community CS:GO server still runs public.server.cfg"
+setup community "" SERVER_TYPE=Casual
+if ! cmp -s "$root/community/instance/csgo/cfg/server.cfg" "$REPO_DIR/shared/cfg/public.server.cfg"; then
+  fail "a community CS:GO server's server.cfg is not public.server.cfg"
+fi
+
+if [ "$failures" -gt 0 ]; then
+  echo "$failures failure(s)" >&2
+  exit 1
+fi
+
+echo "all passed"
