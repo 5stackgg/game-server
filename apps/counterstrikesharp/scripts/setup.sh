@@ -33,7 +33,7 @@ create_directories "$INSTANCE_SERVER_DIR" "${make_directories[@]}"
 cp -R "$BASE_SERVER_DIR/game/csgo/cfg" "$INSTANCE_SERVER_DIR/game/csgo"
 rm "$INSTANCE_SERVER_DIR/game/csgo/cfg/server.cfg"
 
-if [ ! -d "$BASE_SERVER_DIR/game/bin/linuxsteamrt64/steamapps" ]; then
+if base_server_writable && [ ! -d "$BASE_SERVER_DIR/game/bin/linuxsteamrt64/steamapps" ]; then
     mkdir -p "$BASE_SERVER_DIR/game/bin/linuxsteamrt64/steamapps"
 fi
 
@@ -135,6 +135,7 @@ if [ "${AUTOLOAD_PLUGINS:-false}" = "true" ]; then
 fi
 
 create_symlinks "$BASE_SERVER_DIR" "$INSTANCE_SERVER_DIR"
+private_steamapps "$INSTANCE_SERVER_DIR/game/bin/linuxsteamrt64/steamapps"
 
 if [ "${INSTALL_5STACK_PLUGIN:-false}" = "true" ]; then
   echo "---Install 5Stack---"
