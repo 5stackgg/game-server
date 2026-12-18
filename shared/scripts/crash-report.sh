@@ -10,6 +10,10 @@ CRASH_REPORTS_KEPT=10
 
 CONSOLE_TAIL_LINES=2000
 
+# Secrets shorter than this, in bytes, are left in a report: scrubbing them
+# would blank bytes that only happen to match.
+SECRET_MIN_LENGTH=6
+
 # Where the engine's crash handler writes minidumps, inside the container.
 MINIDUMP_DIR="/tmp/dumps"
 
@@ -150,8 +154,10 @@ write_crash_report() (
   local report
   report="$(date -u -d "@${crashed_at}" +%Y%m%dT%H%M%SZ)"
   local report_dir="${CRASH_REPORTS_DIR}/${server}/${report}"
+  local unfinished=".${report}"
 
-  if ! enter_crash_reports "$server" || ! mkdir -- "$report" || ! enter_report_folder "$report"; then
+  if ! enter_crash_reports "$server" || ! remove_unfinished_reports || [ -e "$report" ] || [ -L "$report" ] ||
+    ! mkdir -- "$unfinished" || ! enter_report_folder "$unfinished"; then
     echo "---Server exited with status ${status}; unable to save a crash report to ${report_dir}---"
     return 1
   fi
@@ -199,10 +205,21 @@ write_crash_report() (
     echo "game_id=${GAME_ID:-}"
     echo "game_version=${game_version}"
     echo "enabled_plugins=${ENABLED_PLUGINS:-}"
-    echo "launch_params=$(redact_passwords "${EXTRA_GAME_PARAMS:-}")"
+    echo "launch_params=$(redact_launch_params "${EXTRA_GAME_PARAMS:-}")"
     echo "minidumps=${minidumps}"
     echo "console_saved=${console_saved}"
   } > crash.txt
+
+  if ! scrub_secrets; then
+    enter_crash_reports "$server" && rm -rf -- "$unfinished"
+    echo "---Server exited with status ${status}; unable to scrub secrets out of a crash report, so none was saved to ${report_dir}---"
+    return 1
+  fi
+
+  if ! enter_crash_reports "$server" || [ -e "$report" ] || [ -L "$report" ] || ! mv -T -- "$unfinished" "$report"; then
+    echo "---Server exited with status ${status}; unable to save a crash report to ${report_dir}---"
+    return 1
+  fi
 
   prune_crash_reports "${CRASH_REPORTS_DIR}/${server}"
 
@@ -220,8 +237,204 @@ game_version() {
   done
 }
 
-redact_passwords() {
-  printf '%s' "$1" | sed -E 's/(\+[a-z_]*password)( +)[^ ]+/\1\2<redacted>/g'
+redact_launch_params() {
+  local launch_words launch_secrets
+
+  read_launch_params "$1"
+  printf '%s' "${launch_words[*]}"
+}
+
+# Split as server.sh splits EXTRA_GAME_PARAMS. The engine gives a + command
+# every word up to the next + or - argument, so a secret followed by another
+# argument has no value, and a quoted one runs to its closing quote.
+read_launch_params() {
+  local words=()
+  local value=()
+  local word
+  local state=""
+
+  launch_words=()
+  launch_secrets=()
+
+  read -rd '' -a words <<< "$1"
+
+  for word in "${words[@]}"; do
+    case "$state" in
+      first)
+        if [[ "$word" != [+-]* ]]; then
+          launch_words+=("<redacted>")
+          value=("$word")
+          state="$(launch_value_state "$word")"
+          continue
+        fi
+        ;;
+      quoted)
+        value+=("$word")
+        if [[ "$word" == *\" ]]; then
+          state=rest
+        fi
+        continue
+        ;;
+      rest)
+        if [[ "$word" != [+-]* ]]; then
+          value+=("$word")
+          continue
+        fi
+        add_launch_secret "${value[@]}"
+        ;;
+    esac
+
+    state=""
+
+    if [[ "$word" == *=?* ]] && secret_launch_param "${word%%=*}"; then
+      launch_words+=("${word%%=*}=<redacted>")
+      value=("${word#*=}")
+      state="$(launch_value_state "${word#*=}")"
+      continue
+    fi
+
+    launch_words+=("$word")
+
+    if secret_launch_param "${word%%=*}"; then
+      state=first
+    fi
+  done
+
+  if [ "$state" = quoted ] || [ "$state" = rest ]; then
+    add_launch_secret "${value[@]}"
+  fi
+}
+
+launch_value_state() {
+  if [[ "$1" == \"* && "$1" != ?*\" ]]; then
+    echo quoted
+  else
+    echo rest
+  fi
+}
+
+# Each word as the server's command line holds it, and the whole value as the
+# engine joins it, with and without its quotes.
+add_launch_secret() {
+  local joined="$*"
+
+  launch_secrets+=("$@" "$joined")
+  joined="${joined#\"}"
+  launch_secrets+=("${joined%\"}")
+}
+
+secret_launch_param() {
+  case "${1,,}" in
+    [+-]*password* | [+-]*token* | [+-]*key* | [+-]*secret* | [+-]*steamaccount*) return 0 ;;
+  esac
+
+  return 1
+}
+
+secret_values() {
+  local launch_words launch_secrets
+  local name
+
+  read_launch_params "${EXTRA_GAME_PARAMS:-}"
+  printf '%s\0' "${launch_secrets[@]}"
+
+  for name in $(compgen -e); do
+    case "${name^^}" in
+      *PASSWORD* | *TOKEN* | *KEY* | *SECRET*) printf '%s\0' "${!name-}" ;;
+    esac
+  done
+}
+
+# Each secret is overwritten by as many Xs, so a minidump keeps its layout.
+scrub_secrets() {
+  secret_values | perl -e '
+    use strict;
+    use Fcntl qw(O_RDONLY O_RDWR O_NOFOLLOW);
+    use IO::Handle;
+
+    my $min = shift @ARGV;
+    my %seen;
+    my @secrets = do { local $/ = "\0"; binmode STDIN; map { chomp; $_ } <STDIN> };
+    @secrets = grep { length($_) >= $min && !$seen{$_}++ } @secrets;
+
+    my $name = qr/[A-Za-z0-9_]*(?:password|token|key|secret|steamaccount)[A-Za-z0-9_]*(?![A-Za-z0-9_])/i;
+    my @named = (
+      qr/(?<![A-Za-z0-9_])[+-]$name\0(?![+-]|<redacted>)(?|"([^"]*)"(?=\0)|([^\0]*)(?=\0))/,
+      qr/(?<![A-Za-z0-9_])[+-]$name(?:[ \t]+(?![+-])|=)(?!<redacted>)(?|"([^"\0\n]*)"|([^\s\0"]+))/,
+      qr/(?<![A-Za-z0-9_+-])"?(?=[A-Za-z0-9]*_)$name"?(?:[ \t]*=[ \t]*|[ \t]+(?![+-]))(?!<redacted>)(?|"([^"\0\n]*)"|([^\s\0";]+))/,
+      qr/(?<![A-Za-z0-9_+-])$name=(?!<redacted>)([^\0\n]*)/,
+      qr{/matches/server-log/[^/\s"\0]+/[^/\s"\0]+/([^/\s"\0]+)},
+    );
+    my $failed = 0;
+
+    opendir(my $dir, ".") or exit 1;
+    for my $entry (readdir $dir) {
+      next if -l $entry || !-f _;
+      my $file;
+      if (!sysopen($file, $entry, O_RDWR | O_NOFOLLOW) || !-f $file) {
+        $failed = 1;
+        next;
+      }
+
+      my $data = "";
+      my $read;
+      while ($read = sysread($file, $data, 1 << 20, length $data)) {}
+      if (!defined $read) {
+        $failed = 1;
+        next;
+      }
+
+      my @hits;
+      for my $secret (@secrets) {
+        my $at = 0;
+        while (($at = index($data, $secret, $at)) >= 0) {
+          push @hits, [$at, length $secret];
+          $at++;
+        }
+      }
+      for my $pattern (@named) {
+        while ($data =~ /$pattern/g) {
+          push @hits, [$-[1], $+[1] - $-[1]];
+        }
+      }
+
+      if (@hits) {
+        for my $hit (@hits) {
+          my $value = substr($data, $hit->[0], $hit->[1]);
+          $value =~ tr/\0/X/c;
+          substr($data, $hit->[0], $hit->[1]) = $value;
+        }
+        my $written = 0;
+        if (sysseek($file, 0, 0)) {
+          while ($written < length $data) {
+            my $wrote = syswrite($file, $data, length($data) - $written, $written);
+            last if !$wrote;
+            $written += $wrote;
+          }
+        }
+        $failed = 1 if $written != length $data;
+      }
+
+      $file->sync or $failed = 1;
+      close($file) or $failed = 1;
+    }
+
+    my $here;
+    sysopen($here, ".", O_RDONLY) && $here->sync or $failed = 1;
+    exit $failed;
+  ' "$SECRET_MIN_LENGTH"
+}
+
+# A report is written under a dot-name and renamed once it is scrubbed, so one
+# left by a kill mid-way is never listed, pruned as a report, or shipped.
+remove_unfinished_reports() {
+  local folder
+
+  for folder in .*; do
+    if [[ "$folder" =~ ^\.[0-9]{8}T[0-9]{6}Z$ ]] && [ -d "$folder" ] && [ ! -L "$folder" ]; then
+      rm -rf -- "$folder" || return 1
+    fi
+  done
 }
 
 # Every game pod on the node shares this volume, so any folder on the way to a
