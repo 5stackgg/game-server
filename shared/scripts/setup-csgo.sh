@@ -53,7 +53,13 @@ if [ ! -d "/opt/custom-plugins/cfg" ]; then
   mkdir -p "/opt/custom-plugins/cfg"
 fi
 
-if [ ! -e "/opt/custom-plugins/cfg/server.cfg" ]; then
+# Into the instance, not the server's folder, where an earlier boot may have left public.server.cfg.
+if [ "$SERVER_TYPE" = "Ranked" ]; then
+  cp "/opt/server-cfg/ranked.server.cfg" "$INSTANCE_SERVER_DIR/csgo/cfg/server.cfg"
+  if [ "$HIBERNATE_WHEN_EMPTY" = "true" ] && [ -z "$MATCH_ID" ]; then
+    sed -i 's/^sv_hibernate_when_empty.*/sv_hibernate_when_empty 1/' "$INSTANCE_SERVER_DIR/csgo/cfg/server.cfg"
+  fi
+elif [ ! -e "/opt/custom-plugins/cfg/server.cfg" ]; then
   cp "/opt/server-cfg/public.server.cfg" "/opt/custom-plugins/cfg/server.cfg"
 fi
 
