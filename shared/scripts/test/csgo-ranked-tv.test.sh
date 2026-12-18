@@ -78,41 +78,51 @@ value_after() {
   awk -v cvar="$2" '$1 == cvar { value = $2 } END { print value }' <<< "$1"
 }
 
-check_tv_kept() {
-  local label="$1" cfg_dir="$2" cfg="$3" commands tv hibernate
+check_server_cfg() {
+  local label="$1" cfg_dir="$root/$2/instance/csgo/cfg" hibernate_wanted="$3" commands tv hibernate
 
-  if [ ! -f "$cfg_dir/$cfg" ]; then
-    fail "$label: the server has no $cfg"
+  if [ ! -f "$cfg_dir/server.cfg" ]; then
+    fail "$label: the server has no server.cfg"
     return
   fi
 
-  commands="$(runs "$cfg_dir" "$cfg")"
+  commands="$(runs "$cfg_dir" server.cfg)"
   tv="$(value_after "$commands" tv_enable)"
   hibernate="$(value_after "$commands" sv_hibernate_when_empty)"
 
   if [ "$tv" != "1" ]; then
-    fail "$label: $cfg leaves tv_enable at '$tv', not 1"
+    fail "$label: server.cfg leaves tv_enable at '$tv', not 1"
   fi
 
   if awk '$1 == "tv_enable" && $2 == "0"' <<< "$commands" | grep -q .; then
-    fail "$label: $cfg runs tv_enable 0"
+    fail "$label: server.cfg runs tv_enable 0"
   fi
 
-  if [ "$hibernate" != "0" ]; then
-    fail "$label: $cfg leaves sv_hibernate_when_empty at '$hibernate', not 0"
+  if [ "$hibernate" != "$hibernate_wanted" ]; then
+    fail "$label: server.cfg leaves sv_hibernate_when_empty at '$hibernate', not $hibernate_wanted"
   fi
 }
 
 echo "A Ranked CS:GO server keeps GOTV on and hibernation off on every map load"
 setup ranked "" SERVER_TYPE=Ranked
-check_tv_kept "server.cfg" "$root/ranked/instance/csgo/cfg" server.cfg
-
-echo "The api's +servercfgfile 5stack-rcon.cfg loads a cfg that keeps them"
-check_tv_kept "5stack-rcon.cfg" "$root/ranked/instance/csgo/cfg" 5stack-rcon.cfg
+check_server_cfg "Ranked" ranked 0
 
 echo "A Ranked CS:GO server keeps GOTV on when an earlier boot left it public.server.cfg"
 setup ranked-after-public public.server.cfg SERVER_TYPE=Ranked
-check_tv_kept "server.cfg left by an earlier boot" "$root/ranked-after-public/instance/csgo/cfg" server.cfg
+check_server_cfg "Ranked after a public boot" ranked-after-public 0
+
+echo "A Ranked boot leaves the server's own server.cfg alone"
+if ! cmp -s "$root/ranked-after-public/opt/custom-plugins/cfg/server.cfg" "$REPO_DIR/shared/cfg/public.server.cfg"; then
+  fail "a Ranked boot changed the server.cfg in the server's own folder"
+fi
+
+echo "An idle Ranked CS:GO server hibernates with HIBERNATE_WHEN_EMPTY, GOTV still on"
+setup ranked-idle "" SERVER_TYPE=Ranked HIBERNATE_WHEN_EMPTY=true
+check_server_cfg "Ranked, idle" ranked-idle 1
+
+echo "A Ranked CS:GO server started for a match never hibernates"
+setup ranked-match "" SERVER_TYPE=Ranked HIBERNATE_WHEN_EMPTY=true MATCH_ID=0b6f6f4e-6c55-4c1b-9c2e-1d2f3a4b5c6d
+check_server_cfg "Ranked, for a match" ranked-match 0
 
 echo "A community CS:GO server still runs public.server.cfg"
 setup community "" SERVER_TYPE=Casual

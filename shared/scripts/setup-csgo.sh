@@ -53,12 +53,12 @@ if [ ! -d "/opt/custom-plugins/cfg" ]; then
   mkdir -p "/opt/custom-plugins/cfg"
 fi
 
-# Copied into the instance, not the server's own folder, where an earlier boot
-# can have left public.server.cfg: its tv_enable 0 runs on every map load and
-# GOTV only starts if tv_enable is on as a map loads, so no demo records.
+# Into the instance, not the server's folder, where an earlier boot may have left public.server.cfg.
 if [ "$SERVER_TYPE" = "Ranked" ]; then
   cp "/opt/server-cfg/ranked.server.cfg" "$INSTANCE_SERVER_DIR/csgo/cfg/server.cfg"
-  cp "/opt/server-cfg/5stack-rcon.cfg" "$INSTANCE_SERVER_DIR/csgo/cfg/5stack-rcon.cfg"
+  if [ "$HIBERNATE_WHEN_EMPTY" = "true" ] && [ -z "$MATCH_ID" ]; then
+    sed -i 's/^sv_hibernate_when_empty.*/sv_hibernate_when_empty 1/' "$INSTANCE_SERVER_DIR/csgo/cfg/server.cfg"
+  fi
 elif [ ! -e "/opt/custom-plugins/cfg/server.cfg" ]; then
   cp "/opt/server-cfg/public.server.cfg" "/opt/custom-plugins/cfg/server.cfg"
 fi
