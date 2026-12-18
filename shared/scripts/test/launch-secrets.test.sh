@@ -1,6 +1,6 @@
 #!/bin/bash
-# Tests that the secrets on a game server's launch line stay out of its crash
-# reports and container log.
+# Tests that a crash report never carries a secret the game server was started
+# with, in its own record, the console or a minidump.
 # Run: bash shared/scripts/test/launch-secrets.test.sh
 
 set -u
@@ -11,9 +11,11 @@ source "${SCRIPT_DIR}/../crash-report.sh"
 
 failures=0
 workdir=""
+report_dir=""
 
 LAUNCH_PARAMS="-maxplayers_override 13 +tv_enable 1 +sv_hibernate_when_empty 0 +sv_setsteamaccount ABC123 +map de_inferno +game_type 0 +game_mode 1 +sv_password hunter2 +tv_password tvpass1 +rcon_password rconpass1"
-SECRETS=(ABC123 hunter2 tvpass1 rconpass1)
+SECRETS=(ABC123 hunter2 tvpass1 rconpass1 apipass1 dbpassword1)
+DUMP="d5e1c3a2-0000-0000-0000-000000000000.dmp"
 
 fail() {
   echo "  FAIL: $1" >&2
@@ -46,6 +48,36 @@ assert_no_secrets() {
   done
 }
 
+assert_report_clean() {
+  local secret
+  local file
+
+  if [ ! -f "$report_dir/crash.txt" ]; then
+    fail "no crash report was saved"
+    return
+  fi
+
+  for secret in "$@"; do
+    for file in "$report_dir"/*; do
+      if grep -qaF -- "$secret" "$file"; then
+        fail "$secret reached the report's ${file##*/}"
+      fi
+    done
+  done
+}
+
+assert_holds() {
+  local file="$1"
+  shift
+  local secret
+
+  for secret in "$@"; do
+    if ! grep -qaF -- "$secret" "$file"; then
+      fail "the minidump as the server wrote it does not hold $secret, so the test proves nothing"
+    fi
+  done
+}
+
 setup() {
   workdir="$(mktemp -d)"
 
@@ -62,14 +94,35 @@ teardown() {
   rm -rf "$workdir"
 }
 
-reported_launch_params() {
-  EXTRA_GAME_PARAMS="$1" write_crash_report 1 "$(date -u +%s)" "" "$workdir/none" "$workdir/none" > /dev/null
-  sed -n '/^launch_params=/,/^minidumps=/{/^minidumps=/d;s/^launch_params=//;p;}' "$CRASH_REPORTS_DIR"/*/*/crash.txt
-  rm -rf "$CRASH_REPORTS_DIR"
+only_report() {
+  local reports=("$CRASH_REPORTS_DIR/$SERVER_ID"/*/)
+  echo "${reports[0]%/}"
 }
 
-# Runs an image's server.sh as the container does, with the real crash reporter
-# keeping its reports in the workdir, and a game server that crashes at once.
+# Saves a report for a server started with these params, beside a minidump
+# holding them both as its command line does, a word at a time, and whole.
+report_for() {
+  local params="$1"
+  local words=()
+
+  read -rd '' -a words <<< "$params"
+  {
+    printf 'MDMP'
+    printf '%s\0' "${words[@]}"
+    printf '%s\0' "$params"
+  } > "$MINIDUMP_DIR/$DUMP"
+  EXTRA_GAME_PARAMS="$params" write_crash_report 1 "$(date -u +%s)" "" "$workdir/none" "$workdir/none" > /dev/null
+  report_dir="$(only_report)"
+}
+
+reported_launch_params() {
+  sed -n '/^launch_params=/,/^minidumps=/{/^minidumps=/d;s/^launch_params=//;p;}' "$report_dir/crash.txt"
+}
+
+# Runs an image's server.sh as the container does, with the real crash
+# reporter keeping its reports in the workdir. The game server prints its
+# command line as CounterStrikeSharp does, then crashes leaving a minidump
+# that holds its command line and environment, as Breakpad's does.
 crash_through_server_sh() {
   local server_sh="$1"
   local game_id="$2"
@@ -87,7 +140,9 @@ EOF
     cat > "$INSTANCE_SERVER_DIR/$binary" << EOF
 #!/bin/bash
 printf '%s\n' "\$@" > "$workdir/launched"
-echo "Initializing Steam libraries for secure Internet server"
+echo "Initializing with command line: \$*"
+{ printf 'MDMP'; cat /proc/\$\$/cmdline /proc/\$\$/environ; } > "$workdir/dumps/$DUMP"
+cp "$workdir/dumps/$DUMP" "$workdir/dump-as-written"
 exit 1
 EOF
     chmod +x "$INSTANCE_SERVER_DIR/$binary"
@@ -102,6 +157,8 @@ EOF
     SERVER_PORT=27015 \
     TV_PORT=27020 \
     RCON_PASSWORD=rconpass1 \
+    SERVER_API_PASSWORD=apipass1 \
+    PLUGIN_DATABASE_PASSWORD_RANKS=dbpassword1 \
     EXTRA_GAME_PARAMS="$LAUNCH_PARAMS" \
     bash "$workdir/server.sh" 2>&1
 }
@@ -114,63 +171,151 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
   name="${server_sh#"$REPO_DIR"/}"
 
   for game_id in 740 730; do
-    echo "$name keeps the Steam token and passwords out of a $game_id crash report and the container log"
+    echo "$name keeps the Steam token and passwords out of a $game_id crash report"
     setup
     output="$(crash_through_server_sh "$server_sh" "$game_id")"
     assert_equals "$(arg_after "$workdir/launched" "+sv_setsteamaccount")" "ABC123" \
       "the server was not started with its Steam token"
     assert_equals "$(arg_after "$workdir/launched" "+rcon_password")" "rconpass1" \
       "the server was not started with its RCON password"
-    report="$(cat "$CRASH_REPORTS_DIR/$SERVER_ID"/*/* 2> /dev/null)"
-    assert_contains "$report" "launch_params=" "no crash report was saved"
-    assert_contains "$report" "+sv_setsteamaccount <redacted> +map de_inferno" \
+    assert_holds "$workdir/dump-as-written" "${SECRETS[@]}"
+    report_dir="$(only_report)"
+    assert_contains "$(cat "$report_dir/crash.txt" 2> /dev/null)" "+sv_setsteamaccount <redacted> +map de_inferno" \
       "the report does not show where the Steam token was"
-    assert_no_secrets "$report" "the crash report" "${SECRETS[@]}"
-    assert_no_secrets "$output" "the container log" "${SECRETS[@]}"
+    assert_contains "$(cat "$report_dir/console.log" 2> /dev/null)" "Initializing with command line: " \
+      "the console was not saved"
+    assert_equals "$(wc -c < "$report_dir/$DUMP" 2> /dev/null)" "$(wc -c < "$workdir/dump-as-written")" \
+      "scrubbing changed the minidump's size"
+    assert_equals "$(head -c 4 "$report_dir/$DUMP" 2> /dev/null)" "MDMP" "scrubbing broke the minidump's header"
+    assert_report_clean "${SECRETS[@]}"
+    assert_no_secrets "$(printf '%s\n' "$output" | grep -v '^Initializing with command line: ')" \
+      "what the scripts print" "${SECRETS[@]}"
     teardown
   done
 done
 
 echo "the crash report keeps every launch param but the secrets"
 setup
-assert_equals "$(reported_launch_params "$LAUNCH_PARAMS")" \
+report_for "$LAUNCH_PARAMS"
+assert_equals "$(reported_launch_params)" \
   "-maxplayers_override 13 +tv_enable 1 +sv_hibernate_when_empty 0 +sv_setsteamaccount <redacted> +map de_inferno +game_type 0 +game_mode 1 +sv_password <redacted> +tv_password <redacted> +rcon_password <redacted>" \
   "the launch params were not redacted to just their secrets"
+assert_report_clean ABC123 hunter2 tvpass1 rconpass1
 teardown
 
 echo "the crash report redacts a secret whatever the case of its name"
 setup
-launch_params="$(reported_launch_params "+SV_SetSteamAccount ABC123 +Sv_Password hunter2 +map de_inferno")"
-assert_no_secrets "$launch_params" "the crash report" ABC123 hunter2
-assert_contains "$launch_params" "+map de_inferno" "the map was redacted too"
+report_for "+SV_SetSteamAccount ABC123 +Sv_Password hunter2 +map de_inferno"
+assert_contains "$(reported_launch_params)" "+map de_inferno" "the map was redacted too"
+assert_report_clean ABC123 hunter2
 teardown
 
 echo "the crash report redacts a secret split from its name by a tab or a newline"
 setup
-launch_params="$(reported_launch_params "$(printf '+sv_setsteamaccount\tABC123 +sv_password\nhunter2 +map de_inferno')")"
-assert_no_secrets "$launch_params" "the crash report" ABC123 hunter2
-assert_contains "$launch_params" "+map de_inferno" "the map was redacted too"
+report_for "$(printf '+sv_setsteamaccount\tABC123 +sv_password\nhunter2 +map de_inferno')"
+assert_contains "$(reported_launch_params)" "+map de_inferno" "the map was redacted too"
+assert_report_clean ABC123 hunter2
 teardown
 
 echo "the crash report redacts all of a quoted secret with spaces in it"
 setup
-assert_equals "$(reported_launch_params '+sv_password "hunter 2 xyzzy" +map de_inferno')" \
-  "+sv_password <redacted> +map de_inferno" "a quoted secret was not redacted whole"
+report_for '+sv_password "hunter2 xyzzy1" +map de_inferno'
+assert_equals "$(reported_launch_params)" "+sv_password <redacted> +map de_inferno" \
+  "a quoted secret was not redacted whole"
+assert_report_clean hunter2 xyzzy1
+teardown
+
+echo "the crash report redacts all of a quoted secret with a flag-like word in it"
+setup
+report_for '+sv_password "hunter2 -xyzzy1" +map de_inferno'
+assert_equals "$(reported_launch_params)" "+sv_password <redacted> +map de_inferno" \
+  "a quoted secret holding ' -word' was not redacted whole"
+assert_report_clean hunter2 xyzzy1
+teardown
+
+echo "the crash report redacts a secret given as name=value"
+setup
+report_for "+sv_password=hunter2 +sv_setsteamaccount=ABC123 +map de_inferno"
+assert_equals "$(reported_launch_params)" "+sv_password=<redacted> +sv_setsteamaccount=<redacted> +map de_inferno" \
+  "a name=value secret was not redacted"
+assert_report_clean hunter2 ABC123
 teardown
 
 echo "the crash report redacts a secret that starts like a flag"
 setup
-assert_equals "$(reported_launch_params "+sv_password -hunter2 -tickrate 128")" \
-  "+sv_password <redacted> -tickrate 128" "a secret starting with - was not redacted"
-assert_equals "$(reported_launch_params "+sv_setsteamaccount +ABC123 +map de_inferno")" \
-  "+sv_setsteamaccount <redacted> +map de_inferno" "a secret starting with + was not redacted"
+report_for "+sv_password -hunter2 -tickrate 128"
+assert_equals "$(reported_launch_params)" "+sv_password <redacted> -tickrate 128" \
+  "a secret starting with - was not redacted"
+assert_report_clean hunter2
+teardown
+setup
+report_for "+sv_setsteamaccount +ABC123 +map de_inferno"
+assert_equals "$(reported_launch_params)" "+sv_setsteamaccount <redacted> +map de_inferno" \
+  "a secret starting with + was not redacted"
+assert_report_clean ABC123
 teardown
 
 echo "the crash report redacts any token, key or secret by its name"
 setup
-launch_params="$(reported_launch_params "-authkey webkey1 +sv_login_token logintoken1 +plugin_api_key apikey1 +sv_secret secret1 +map de_inferno")"
-assert_no_secrets "$launch_params" "the crash report" webkey1 logintoken1 apikey1 secret1
-assert_contains "$launch_params" "+map de_inferno" "the map was redacted too"
+report_for "-authkey webkey1 +sv_login_token logintoken1 +plugin_api_key apikey1 +sv_secret secret1 +map de_inferno"
+assert_contains "$(reported_launch_params)" "+map de_inferno" "the map was redacted too"
+assert_report_clean webkey1 logintoken1 apikey1 secret1
+teardown
+
+echo "the crash report scrubs the environment's secrets out of every file, byte for byte"
+setup
+export RCON_PASSWORD=rconpass1 SERVER_API_PASSWORD=apipass1 PLUGIN_DATABASE_PASSWORD_RANKS=dbpassword1
+export STEAM_WEB_API_KEY=steamkey1 SOME_TOKEN=sometoken1 PLUGIN_SECRET=pluginsecret1
+env_secrets=(rconpass1 apipass1 dbpassword1 steamkey1 sometoken1 pluginsecret1)
+{
+  printf 'MDMP'
+  env | tr '\n' '\0'
+} > "$MINIDUMP_DIR/$DUMP"
+size="$(wc -c < "$MINIDUMP_DIR/$DUMP")"
+printf 'rcon_password rconpass1\napi apipass1\n' > "$workdir/console"
+EXTRA_GAME_PARAMS="+map de_inferno" write_crash_report 1 "$(date -u +%s)" "" "$workdir/console" "$workdir/none" > /dev/null
+report_dir="$(only_report)"
+assert_report_clean "${env_secrets[@]}"
+assert_equals "$(wc -c < "$report_dir/$DUMP")" "$size" "scrubbing changed the minidump's size"
+assert_contains "$(cat "$report_dir/console.log")" "rcon_password XXXXXXXXX" \
+  "a secret was not overwritten by as many Xs"
+assert_contains "$(tr '\0' '\n' < "$report_dir/$DUMP")" "SERVER_ID=$SERVER_ID" "scrubbing blanked what is not a secret"
+unset RCON_PASSWORD SERVER_API_PASSWORD PLUGIN_DATABASE_PASSWORD_RANKS STEAM_WEB_API_KEY SOME_TOKEN PLUGIN_SECRET
+teardown
+
+echo "the crash report leaves values too short to scrub safely"
+setup
+export RCON_PASSWORD=12345
+printf 'listening on port 12345\n' > "$workdir/console"
+EXTRA_GAME_PARAMS="+sv_password abc +map de_inferno" write_crash_report 1 "$(date -u +%s)" "" "$workdir/console" "$workdir/none" > /dev/null
+report_dir="$(only_report)"
+assert_equals "$(cat "$report_dir/console.log")" "listening on port 12345" "a short value blanked bytes that only matched it"
+assert_equals "$(reported_launch_params)" "+sv_password <redacted> +map de_inferno" "a short secret was not redacted by its name"
+unset RCON_PASSWORD
+teardown
+
+echo "the crash report never scrubs through a symlink"
+setup
+export RCON_PASSWORD=rconpass1
+printf 'rconpass1' > "$workdir/elsewhere"
+ln -s "$workdir/elsewhere" "$MINIDUMP_DIR/linked.dmp"
+EXTRA_GAME_PARAMS="+map de_inferno" write_crash_report 1 "$(date -u +%s)" "" "$workdir/none" "$workdir/none" > /dev/null
+assert_equals "$(cat "$workdir/elsewhere")" "rconpass1" "scrubbing wrote through a symlink"
+unset RCON_PASSWORD
+teardown
+
+echo "the crash report is not kept when its secrets cannot be scrubbed"
+setup
+perl() {
+  return 1
+}
+printf 'MDMP+sv_setsteamaccount ABC123' > "$MINIDUMP_DIR/$DUMP"
+output="$(EXTRA_GAME_PARAMS="+sv_setsteamaccount ABC123 +map de_inferno" write_crash_report 1 "$(date -u +%s)" "" "$workdir/none" "$workdir/none")"
+unset -f perl
+if [ -n "$(ls -A "$CRASH_REPORTS_DIR/$SERVER_ID" 2> /dev/null)" ]; then
+  fail "a report that could not be scrubbed was kept"
+fi
+assert_contains "$output" "unable to scrub secrets" "the container log does not say why no report was saved"
 teardown
 
 if [ "$failures" -gt 0 ]; then
