@@ -42,4 +42,17 @@ public class HumanCheckWiringTests
         Assert.Contains("PlayerRoster.IsConnectedHuman(", body);
         Assert.Contains("Connected == PlayerConnectedState.Connected", body);
     }
+
+    [Theory]
+    [InlineData("player-management-sw", "public HookResult OnPlayerTeam(")]
+    [InlineData("player-management-css", "public HookResult OnPlayerTeam(")]
+    [InlineData("player-management-sw", "private void ReloadIdleMap()")]
+    [InlineData("player-management-css", "private void ReloadIdleMap()")]
+    public void APlayerLeavingOrStillLoadingCountsWhereConnectingDoesNotMatter(string app, string signature)
+    {
+        string body = Method(Code(app), signature);
+
+        Assert.DoesNotContain("IsHuman(", body);
+        Assert.DoesNotContain("Humans()", body);
+    }
 }
