@@ -345,11 +345,7 @@ secret_values() {
   done
 }
 
-# A minidump holds the server's command line and environment whole, so every
-# file of the report has each secret overwritten by as many Xs, which keeps a
-# dump's layout. Secrets are found by value, and at any length by the name in
-# front of them: a launch argument, a console command or RCON echo, an
-# environment variable, or the token in the server log's address.
+# Each secret is overwritten by as many Xs, so a minidump keeps its layout.
 scrub_secrets() {
   secret_values | perl -e '
     use strict;
@@ -365,7 +361,7 @@ scrub_secrets() {
     my @named = (
       qr/(?<![A-Za-z0-9_])[+-]$name\0(?![+-]|<redacted>)(?|"([^"]*)"(?=\0)|([^\0]*)(?=\0))/,
       qr/(?<![A-Za-z0-9_])[+-]$name(?:[ \t]+(?![+-])|=)(?!<redacted>)(?|"([^"\0\n]*)"|([^\s\0"]+))/,
-      qr/(?<![A-Za-z0-9_+-])"?(?=[A-Za-z0-9]*_)$name"?(?:[ \t]*=[ \t]*|[ \t]+)(?!<redacted>)(?|"([^"\0\n]*)"|([^\s\0";]+))/,
+      qr/(?<![A-Za-z0-9_+-])"?(?=[A-Za-z0-9]*_)$name"?(?:[ \t]*=[ \t]*|[ \t]+(?![+-]))(?!<redacted>)(?|"([^"\0\n]*)"|([^\s\0";]+))/,
       qr/(?<![A-Za-z0-9_+-])$name=(?!<redacted>)([^\0\n]*)/,
       qr{/matches/server-log/[^/\s"\0]+/[^/\s"\0]+/([^/\s"\0]+)},
     );

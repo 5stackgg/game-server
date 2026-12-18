@@ -105,8 +105,8 @@ report_for() {
 
   read -rd '' -a words <<< "$params"
   {
-    printf 'MDMP'
-    printf '%s\0' "${words[@]}"
+    printf 'MDMP\0'
+    printf '%s\0' /opt/instance/game/bin/linuxsteamrt64/cs2 "${words[@]}"
     printf '%s\0' "$params"
   } > "$MINIDUMP_DIR/$DUMP"
   EXTRA_GAME_PARAMS="$params" write_crash_report 1 "$(date -u +%s)" "" "$workdir/none" "$workdir/none" > /dev/null
@@ -240,9 +240,16 @@ setup
 report_for "+sv_password +map de_inferno -tickrate 128"
 assert_equals "$(reported_launch_params)" "+sv_password +map de_inferno -tickrate 128" \
   "the argument after an empty secret was redacted"
-if [ "$(grep -caF -- "de_inferno" "$report_dir/$DUMP")" = "0" ]; then
-  fail "the map after an empty secret was scrubbed out of the minidump"
-fi
+assert_contains "$(tr '\0' '\n' < "$report_dir/$DUMP")" $'/cs2\n+sv_password\n+map\nde_inferno\n' \
+  "the argument after an empty secret was scrubbed out of the minidump"
+teardown
+
+echo "the crash report leaves the argument after a word that only holds a secret's name"
+setup
+report_for "+map de_monkey +game_type 0"
+assert_equals "$(reported_launch_params)" "+map de_monkey +game_type 0" "the argument after de_monkey was redacted"
+assert_contains "$(tr '\0' '\n' < "$report_dir/$DUMP")" $'\n+map de_monkey +game_type 0' \
+  "the argument after de_monkey was scrubbed out of the minidump"
 teardown
 
 echo "the crash report redacts any token, key or secret by its name"
@@ -316,6 +323,16 @@ for blanked in "+sv_password X +tv_password X +rcon_password X +sv_setsteamaccou
 done
 assert_contains "$console" 'mp_teamname_1 "Team 1"' "scrubbing blanked a command that is not a secret"
 unset RCON_PASSWORD SERVER_API_PASSWORD
+teardown
+
+echo "the crash report scrubs a whole environment secret, whatever its name or value holds"
+setup
+printf 'MDMP\0TOKEN=ab cd\0APIKEY=k1\0RCON_PASSWORD=x;y\0SERVER_API_PASSWORD=a"b\0SERVER_TYPE=Ranked\0' > "$MINIDUMP_DIR/$DUMP"
+EXTRA_GAME_PARAMS="+map de_inferno" write_crash_report 1 "$(date -u +%s)" "" "$workdir/none" "$workdir/none" > /dev/null
+report_dir="$(only_report)"
+assert_contains "$(tr '\0' '\n' < "$report_dir/$DUMP" 2> /dev/null)" \
+  $'\nTOKEN=XXXXX\nAPIKEY=XX\nRCON_PASSWORD=XXX\nSERVER_API_PASSWORD=XXX\nSERVER_TYPE=Ranked' \
+  "an environment secret was not scrubbed whole"
 teardown
 
 echo "the crash report scrubs the token out of the server log's address"
