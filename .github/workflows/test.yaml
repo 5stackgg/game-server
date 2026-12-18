@@ -19,6 +19,9 @@ jobs:
       - name: Test setup flags
         run: bash shared/scripts/test/setup-flags.test.sh
 
+      - name: Test RCON only
+        run: bash shared/scripts/test/rcon-only.test.sh
+
       - name: Test crash reports
         run: bash shared/scripts/test/crash-report.test.sh
 
@@ -27,6 +30,9 @@ jobs:
 
       - name: Test CS:GO setup
         run: bash shared/scripts/test/setup-csgo.test.sh
+
+      - name: Test read-only game files
+        run: bash shared/scripts/test/read-only-base.test.sh
 
       - name: Test game updates
         run: bash shared/scripts/test/update.test.sh
