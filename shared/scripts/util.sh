@@ -9,6 +9,12 @@ create_directories() {
   done
 }
 
+# A dedicated server mounts the node's game files read-only. [ -w ] reports a
+# read-only mount even to root, who would pass it on a chmod'd directory.
+base_server_writable() {
+  [ -w "$BASE_SERVER_DIR" ]
+}
+
 create_symlinks() {
   local source_path="$1"
   local destination_path="$2"
@@ -25,9 +31,64 @@ create_symlinks() {
       if [ ! -e "$destination_file" ]; then
         ln -s "$file" "$destination_file"
       fi
+
+      # Descending into a link writes through it. On a read-only base a link
+      # back to the base already holds everything, and one onto the node's
+      # read-only plugins becomes a real directory of links first.
+      if ! base_server_writable; then
+        if [ "$destination_file" -ef "$file" ]; then
+          continue
+        fi
+
+        if node_plugins_link "$destination_file"; then
+          local node_dir
+          node_dir="$(readlink -f "$destination_file")"
+          rm "$destination_file"
+          mkdir "$destination_file"
+          link_tree "$node_dir" "$destination_file"
+        fi
+      fi
+
       create_symlinks "$file" "$destination_file"
     fi
   done
+}
+
+node_plugins_link() {
+  local dir="$1"
+  local node="${NODE_PLUGINS_DIR:-/opt/node-plugins}"
+
+  if [ ! -L "$dir" ] || [ ! -d "$dir" ] || [ ! -d "$node" ]; then
+    return 1
+  fi
+
+  case "$(readlink -f "$dir")/" in
+    "$(readlink -f "$node")/"*) return 0 ;;
+  esac
+
+  return 1
+}
+
+# Workshop maps download into steamapps, so a server on a read-only base keeps
+# its own, in its own folder when it has one so they survive a restart.
+private_steamapps() {
+  local steamapps="$1"
+  local own="${CUSTOM_PLUGINS_DIR:-/opt/custom-plugins}"
+
+  if base_server_writable; then
+    return 0
+  fi
+
+  if [ -L "$steamapps" ]; then
+    rm "$steamapps"
+  fi
+
+  if [ -d "$own" ] && mkdir -p "$own/.steamapps"; then
+    ln -s "$own/.steamapps" "$steamapps"
+    return 0
+  fi
+
+  mkdir -p "$steamapps"
 }
 
 
@@ -509,8 +570,8 @@ link_plugins() {
     return 0
   fi
 
-  # The index describes the directory; it is not a plugin file itself.
-  LINK_TREE_SKIP="|.5stack-plugins|"
+  # Neither the index nor a dedicated server's workshop maps are plugin files.
+  LINK_TREE_SKIP="|.5stack-plugins|.steamapps|"
 
   local file
   while IFS= read -r file; do
