@@ -298,7 +298,9 @@ echo "---Check swiftlys2 Install---"
 gameinfo_path="${INSTANCE_SERVER_DIR}/game/csgo/gameinfo.gi"
 new_line="                        Game    csgo/addons/swiftlys2"
 
-if ! grep -qFx "$new_line" "$gameinfo_path"; then
+if [ "$RCON_ONLY" = "true" ]; then
+    echo "---RCON only: no plugin loads, 5Stack runs the match over RCON---"
+elif ! grep -qFx "$new_line" "$gameinfo_path"; then
     echo "---Adding swiftlys2 Loader ---"
     line_number=$(awk '/Game_LowViolence/{print NR; exit}' "$gameinfo_path")
     sed -i "${line_number}a\\$new_line" "$gameinfo_path"
@@ -307,6 +309,9 @@ fi
 metamod_wanted="false"
 if [ "$ENABLE_CSS_COMPAT" = "true" ] || [ "$ENABLE_METAMOD" = "true" ]; then
     metamod_wanted="true"
+fi
+if [ "$RCON_ONLY" = "true" ]; then
+    metamod_wanted="false"
 fi
 
 place_metamod_loader "$gameinfo_path" "$new_line" "$metamod_wanted"
