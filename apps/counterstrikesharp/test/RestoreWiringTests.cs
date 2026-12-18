@@ -69,6 +69,30 @@ public class RestoreWiringTests
     }
 
     [Fact]
+    public void MovingAPlayerToTheirSideForALoadDoesNotStartWarmupAgain()
+    {
+        Match warmup = Regex.Match(
+            Method(
+                Code("FiveStack.Events", "PlayerConnected.cs"),
+                "public HookResult OnPlayerJoinTeam("
+            ),
+            @"if \(([^{]*)\)\s*\{\s*_gameServer\.SendCommands\(\[""mp_warmup_start""\]\);"
+        );
+
+        Assert.True(warmup.Success, "joining a team no longer starts warmup");
+        Assert.Contains("!_gameBackupRounds.IsResettingRound()", warmup.Groups[1].Value);
+    }
+
+    [Fact]
+    public void ALoadCancelsARestartThatIsStillToCome()
+    {
+        Assert.Matches(
+            @"""mp_restartgame 0"",\s*\$""mp_backup_restore_load_file",
+            Method(Backups(), "public void RestoreRound(int round)")
+        );
+    }
+
+    [Fact]
     public void AnOrganizerRestoreIsOnlyRefusedForAVoteOrALoadAsOnMain()
     {
         string refusal = Method(Backups(), "public PlayerLine? RestoreRefusal(int round, bool staff = false)");
@@ -137,7 +161,7 @@ public class RestoreWiringTests
 
         Assert.Contains("ReplayMap(", declined);
         Assert.DoesNotContain("ReplayMap", Method(Backups(), "private void OwedLoadTimedOut(int owing)"));
-        Assert.DoesNotContain("ReplayMap", Method(Backups(), "private void ReturnToHold(int round)"));
+        Assert.DoesNotContain("ReplayMap", Method(Backups(), "private void ReturnToHold(int round, bool decided = false)"));
         Assert.DoesNotContain("ReplayMap", Method(Backups(), "public void RestoreRound(int round)"));
     }
 
@@ -195,14 +219,14 @@ public class RestoreWiringTests
     [Fact]
     public void EveryHoldThatComesBackAsksWhereItBelongs()
     {
-        string hold = Method(Backups(), "private void ReturnToHold(int round)");
+        string hold = Method(Backups(), "private void ReturnToHold(int round, bool decided = false)");
         string offer = Method(Backups(), "public void OfferPendingRestore()");
         string vote = Method(Backups(), "public void RequestRestoreBackupRound(");
 
         Assert.True(
             hold.IndexOf("HoldStaysOn(round)", StringComparison.Ordinal) >= 0
                 && hold.IndexOf("HoldStaysOn(round)", StringComparison.Ordinal)
-                    < hold.IndexOf("HoldForRestore(round);", StringComparison.Ordinal),
+                    < hold.IndexOf("HoldForRestore(round, decided);", StringComparison.Ordinal),
             "a hold comes back for a round that can't load"
         );
         Assert.Matches(@"HoldStaysOn\(round\)\s*\)\s*\{\s*_restore\.Hold\(", offer);
@@ -286,7 +310,7 @@ public class RestoreWiringTests
         MatchCollection holds = Regex.Matches(Backups(), @"_restore\.Hold\(([^;]*)\);");
 
         Assert.Equal(3, holds.Count);
-        Assert.All(holds.Select(hold => hold.Groups[1].Value), hold => Assert.EndsWith("ActiveMapId()", hold));
+        Assert.All(holds.Select(hold => hold.Groups[1].Value), hold => Assert.Contains(", ActiveMapId()", hold));
     }
 
     [Fact]

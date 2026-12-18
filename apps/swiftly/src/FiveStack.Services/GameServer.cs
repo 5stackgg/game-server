@@ -43,7 +43,7 @@ public class GameServer
     public void SendCommands(string[] commands)
     {
         // Trace who is triggering a game restart — it should not happen on reload.
-        if (commands.Any(command => command.Contains("mp_restartgame")))
+        if (commands.Any(command => command.Contains("mp_restartgame 1")))
         {
             _logger.LogWarning(
                 "SendCommands issuing mp_restartgame: [{Commands}]\n{StackTrace}",

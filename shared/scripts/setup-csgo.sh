@@ -18,7 +18,7 @@ create_directories "$INSTANCE_SERVER_DIR" "${make_directories[@]}"
 cp -R "$BASE_SERVER_DIR/csgo/cfg" "$INSTANCE_SERVER_DIR/csgo"
 rm -f "$INSTANCE_SERVER_DIR/csgo/cfg/server.cfg"
 
-if [ ! -d "$BASE_SERVER_DIR/bin/linuxsteamrt64/steamapps" ]; then
+if base_server_writable && [ ! -d "$BASE_SERVER_DIR/bin/linuxsteamrt64/steamapps" ]; then
     mkdir -p "$BASE_SERVER_DIR/bin/linuxsteamrt64/steamapps"
 fi
 
@@ -78,6 +78,7 @@ rm -f "${INSTANCE_SERVER_DIR}/csgo/addons/metamod_x64.vdf"
 
 echo "---Create Symbolic Links---"
 create_symlinks "$BASE_SERVER_DIR" "$INSTANCE_SERVER_DIR"
+private_steamapps "$INSTANCE_SERVER_DIR/bin/linuxsteamrt64/steamapps"
 
 # Update steam.inf with correct app ID (4465480), regardless of original appID
 STEAM_INF="${INSTANCE_SERVER_DIR}/csgo/steam.inf"
