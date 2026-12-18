@@ -314,7 +314,9 @@ public partial class PlayerManagementPlugin : BasePlugin, IPluginConfig<PlayerMa
     {
         float curTime = Server.CurrentTime;
 
-        if (!IdleMapReloadUtility.ShouldReload(curTime, Humans().Count, hasMatch: false))
+        int players = Utilities.GetPlayers().Count(IsHumanClient);
+
+        if (!IdleMapReloadUtility.ShouldReload(curTime, players, hasMatch: false))
         {
             return;
         }
@@ -662,7 +664,7 @@ public partial class PlayerManagementPlugin : BasePlugin, IPluginConfig<PlayerMa
         {
             CCSPlayerController? player = @event.Userid;
 
-            if (player != null && IsHuman(player) && @event.Team != @event.Oldteam)
+            if (player != null && IsHumanClient(player) && @event.Team != @event.Oldteam)
             {
                 _roster.LeftSide(SteamIdOf(player).ToString());
             }
@@ -1123,9 +1125,22 @@ public partial class PlayerManagementPlugin : BasePlugin, IPluginConfig<PlayerMa
         return player.IsValid && player.IsBot && !player.IsHLTV;
     }
 
-    private static bool IsHuman(CCSPlayerController player)
+    // Connected or not: a player leaving is no longer connected when their team
+    // goes, and leaving it leaves the side, and one still loading is about to play.
+    private static bool IsHumanClient(CCSPlayerController player)
     {
         return player.IsValid && !player.IsBot && !player.IsHLTV && SteamIdOf(player) != 0;
+    }
+
+    private static bool IsHuman(CCSPlayerController player)
+    {
+        return player.IsValid
+            && PlayerRoster.IsConnectedHuman(
+                player.IsHLTV,
+                player.Connected == PlayerConnectedState.Connected,
+                player.IsBot,
+                SteamIdOf(player)
+            );
     }
 
     // Before Steam verifies a player only the id they claim is known. Enforcing
