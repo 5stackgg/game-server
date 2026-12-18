@@ -26,6 +26,9 @@ public class MatchManager
     // instead means every map the plugin itself loads is already "active"
     // before setup runs, so maps 2+ silently skip their cfg.
     private Guid? _configuredMapId;
+
+    // The map this server went live on.
+    private Guid? _liveMapId;
     private Timer? _resumeMessageTimer;
     private Timer? _playcastWindowTimer;
     private int _phaseGeneration;
@@ -683,6 +686,13 @@ public class MatchManager
 
                 StartLive();
                 break;
+            case eMapStatus.Overtime:
+                // A server that takes a map over in overtime never saw it go live.
+                if (_currentMapStatus != eMapStatus.Live && _liveMapId != currentMap?.id)
+                {
+                    StartLive();
+                }
+                break;
             case eMapStatus.WaitingForTV:
                 // GameEnd.cs owns the demo lifecycle from here.
                 _surrenderSystem.EndVote();
@@ -944,6 +954,23 @@ public class MatchManager
         {
             _logger.LogInformation(
                 $"Map switch required: on {Server.MapName} / {currentWorkshopID}, need {_currentMap.map.name} / {_currentMap.map.workshop_map_id} (match {_matchData.id})"
+            );
+            ChangeMap(_currentMap.map);
+            return;
+        }
+
+        // Taken back into play on the server it ended on. CS2 has no game left there
+        // to restore a round into.
+        if (
+            _currentMapStatus == eMapStatus.Unknown
+            && RoundRestoreGateUtility.IsInPlay(
+                MatchUtility.MapStatusStringToEnum(_currentMap.status)
+            )
+            && MatchPhaseUtility.MatchOver(MatchUtility.Rules()?.GamePhase)
+        )
+        {
+            _logger.LogInformation(
+                $"The game on {_currentMap.map.name} is over, loading the map again (match {_matchData.id})"
             );
             ChangeMap(_currentMap.map);
             return;
@@ -1512,6 +1539,26 @@ public class MatchManager
         }
     }
 
+    // A server that takes a map over loads its round before it goes live.
+    public void SetRoundLimitsForLoad()
+    {
+        if (_liveMapId != GetCurrentMap()?.id)
+        {
+            SetRoundLimits();
+        }
+    }
+
+    private void SetRoundLimits()
+    {
+        if (_matchData == null)
+        {
+            return;
+        }
+
+        ConVar.Find("mp_maxrounds")?.SetValue(_matchData.options.MaxRounds());
+        ConVar.Find("mp_overtime_enable")?.SetValue(_matchData.options.OvertimeEnabled());
+    }
+
     private void StartLive()
     {
         knifeSystem.Reset();
@@ -1522,13 +1569,13 @@ public class MatchManager
         }
 
         _logger.LogInformation("Starting Live Match");
+        _liveMapId = GetCurrentMap()?.id;
 
         ConVar.Find("sv_disable_teamselect_menu")?.SetValue(true);
 
         _backUpManagement.SetBackupWriting(!_backUpManagement.IsHoldingForRestore());
 
-        ConVar.Find("mp_maxrounds")?.SetValue(_matchData.options.MaxRounds());
-        ConVar.Find("mp_overtime_enable")?.SetValue(_matchData.options.OvertimeEnabled());
+        SetRoundLimits();
         ConVar.Find("mp_halftime_pausematch")?.SetValue(false);
 
         _gameServer.SendCommands(MatchConfigExecCommands());
@@ -2091,6 +2138,7 @@ public class MatchManager
         _currentMapStatus = eMapStatus.Unknown;
         _pauseReason = null;
         _configuredMapId = null;
+        _liveMapId = null;
 
         gameEnded = false;
 

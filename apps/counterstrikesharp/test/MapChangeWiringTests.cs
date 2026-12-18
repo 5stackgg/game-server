@@ -62,6 +62,42 @@ public class MapChangeWiringTests
         );
     }
 
+    // Only a server that knows nothing of the map: the one that just ended it gets
+    // a status from before that too, and would cut its own demo short.
+    [Fact]
+    public void AMapBackInPlayOnAGameThatIsOverIsLoadedAgain()
+    {
+        string setup = Method(
+            Code("FiveStack.Services", "MatchManager.cs"),
+            "public void SetupMatch("
+        );
+
+        Assert.Matches(
+            @"if \(\s*_currentMapStatus == eMapStatus\.Unknown\s*&& RoundRestoreGateUtility\.IsInPlay\(\s*MatchUtility\.MapStatusStringToEnum\(_currentMap\.status\)\s*\)\s*&& MatchPhaseUtility\.MatchOver\(MatchUtility\.Rules\(\)\?\.GamePhase\)\s*\)\s*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*ChangeMap\(_currentMap\.map\);\s*return;\s*\}",
+            setup
+        );
+        Assert.True(
+            At(setup, "MatchPhaseUtility.MatchOver(") < At(setup, "_configuredMapId = _currentMap.id;"),
+            "the map is set up before it is loaded again"
+        );
+    }
+
+    // Going live starts the demo and sets the rounds a map is played to.
+    [Fact]
+    public void AServerThatTakesAMapOverInOvertimeGoesLiveOnItOnce()
+    {
+        string manager = Code("FiveStack.Services", "MatchManager.cs");
+
+        Assert.Matches(
+            @"case eMapStatus\.Overtime:\s*if \(_currentMapStatus != eMapStatus\.Live && _liveMapId != currentMap\?\.id\)\s*\{\s*StartLive\(\);\s*\}\s*break;",
+            Method(manager, "public void UpdateMapStatus(")
+        );
+        Assert.Contains(
+            "_liveMapId = GetCurrentMap()?.id;",
+            Method(manager, "private void StartLive()")
+        );
+    }
+
     [Fact]
     public void AnyMapLoadEndsTheChangeInFlight()
     {

@@ -44,9 +44,9 @@ public class RestoreParityTests
     }
 
     [Theory]
-    [InlineData("private void HoldForRestore(int round)")]
+    [InlineData("private void HoldForRestore(int round, bool decided = false)")]
     [InlineData("private bool HoldStaysOn(int round)")]
-    [InlineData("private void ReturnToHold(int round)")]
+    [InlineData("private void ReturnToHold(int round, bool decided = false)")]
     [InlineData("private void ReturnOwedToHold()")]
     [InlineData("private void FailLoad()")]
     [InlineData("private void OweLoad(int round)")]
@@ -58,6 +58,7 @@ public class RestoreParityTests
     [InlineData("public bool IsHoldingForRestore()")]
     [InlineData("public bool HoldsRoundResults()")]
     [InlineData("private bool RestoreRoundOffline(int round)")]
+    [InlineData("private void FinishRestore(int round)")]
     [InlineData("public bool IsPlayersVoteOpen()")]
     [InlineData("public bool AbandonPlayersVote()")]
     [InlineData("public bool IsLoadExpected()")]

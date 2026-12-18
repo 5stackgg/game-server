@@ -285,6 +285,11 @@ public sealed class FakeServer : IDisposable
         set => Rules.SetRef("TotalRoundsPlayed", value);
     }
 
+    public int Overtime
+    {
+        set => Rules.SetRef("OvertimePlaying", value);
+    }
+
     public bool TacticalTimeout
     {
         set => Rules.SetRef("CTTimeOutActive", value);

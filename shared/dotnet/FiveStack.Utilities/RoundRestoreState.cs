@@ -40,6 +40,9 @@ namespace FiveStack.Utilities
 
         public int? HeldRound { get; private set; }
 
+        // Held for a restore that was already voted for or ordered by staff.
+        public bool HeldDecided { get; private set; }
+
         public int? OwedRound => _owedRound;
 
         public bool LoadingBackup { get; private set; }
@@ -63,9 +66,10 @@ namespace FiveStack.Utilities
 
         public bool NeedsRestartMap => HeldRound == NothingToLoad;
 
-        public void Hold(int round, Guid? map = null)
+        public void Hold(int round, Guid? map = null, bool decided = false)
         {
             HeldRound = round;
+            HeldDecided = decided;
             _heldMap = map;
         }
 
@@ -103,6 +107,7 @@ namespace FiveStack.Utilities
         public void StartVote(bool recovering = false, Guid? map = null)
         {
             End();
+            HeldDecided = false;
             _voting = true;
             _recoveryVote = recovering;
             _map = map;

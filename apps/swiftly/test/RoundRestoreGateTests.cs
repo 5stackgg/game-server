@@ -263,6 +263,24 @@ public class RoundRestoreGateTests
         Assert.False(RoundRestoreGateUtility.IsUndone(rounds, 8));
     }
 
+    // Round 5 was gone back to with rounds 6 and 7 undone. Playing round 6 again
+    // deletes them, and a round is only ever undone past the one restored.
+    [Theory]
+    [InlineData(5, true)]
+    [InlineData(7, false)]
+    public void UndoneRoundsMeanTheRestoreWasDecided(int round, bool decided)
+    {
+        BackupRound[] rounds =
+        [
+            new() { round = 5, backup_file = "5" },
+            new() { round = 6, backup_file = "6", deleted_at = "2026-12-17" },
+            new() { round = 7, deleted_at = "2026-12-17" },
+        ];
+
+        Assert.Equal(decided, RoundRestoreGateUtility.AlreadyDecided(rounds, round));
+        Assert.False(RoundRestoreGateUtility.AlreadyDecided(rounds[..1], 5));
+    }
+
     [Fact]
     public void OffersTheBackendsNewestBackupOnAServerWithNone()
     {
