@@ -99,8 +99,6 @@ only_report() {
   echo "${reports[0]%/}"
 }
 
-# Saves a report for a server started with these params, beside a minidump
-# holding them both as its command line does, a word at a time, and whole.
 report_for() {
   local params="$1"
   local words=()
@@ -119,10 +117,6 @@ reported_launch_params() {
   sed -n '/^launch_params=/,/^minidumps=/{/^minidumps=/d;s/^launch_params=//;p;}' "$report_dir/crash.txt"
 }
 
-# Runs an image's server.sh as the container does, with the real crash
-# reporter keeping its reports in the workdir. The game server prints its
-# command line as CounterStrikeSharp does, then crashes leaving a minidump
-# that holds its command line and environment, as Breakpad's does.
 crash_through_server_sh() {
   local server_sh="$1"
   local game_id="$2"
@@ -241,18 +235,14 @@ assert_equals "$(reported_launch_params)" "+sv_password=<redacted> +sv_setsteama
 assert_report_clean hunter2 ABC123
 teardown
 
-echo "the crash report redacts a secret that starts like a flag"
+echo "the crash report takes a secret followed by another argument as empty"
 setup
-report_for "+sv_password -hunter2 -tickrate 128"
-assert_equals "$(reported_launch_params)" "+sv_password <redacted> -tickrate 128" \
-  "a secret starting with - was not redacted"
-assert_report_clean hunter2
-teardown
-setup
-report_for "+sv_setsteamaccount +ABC123 +map de_inferno"
-assert_equals "$(reported_launch_params)" "+sv_setsteamaccount <redacted> +map de_inferno" \
-  "a secret starting with + was not redacted"
-assert_report_clean ABC123
+report_for "+sv_password +map de_inferno -tickrate 128"
+assert_equals "$(reported_launch_params)" "+sv_password +map de_inferno -tickrate 128" \
+  "the argument after an empty secret was redacted"
+if [ "$(grep -caF -- "de_inferno" "$report_dir/$DUMP")" = "0" ]; then
+  fail "the map after an empty secret was scrubbed out of the minidump"
+fi
 teardown
 
 echo "the crash report redacts any token, key or secret by its name"
@@ -294,6 +284,72 @@ assert_equals "$(reported_launch_params)" "+sv_password <redacted> +map de_infer
 unset RCON_PASSWORD
 teardown
 
+echo "the crash report scrubs secrets of any length by the name in front of them"
+setup
+export RCON_PASSWORD=r SERVER_API_PASSWORD=a
+params="+sv_password p +tv_password t +rcon_password r +sv_setsteamaccount=g +map de_inferno"
+{
+  printf 'MDMP'
+  printf '%s\0' /opt/instance/srcds_linux -game csgo +sv_password p +tv_password t +rcon_password r +sv_setsteamaccount=g +map de_inferno
+  printf 'RCON_PASSWORD=r\0SERVER_API_PASSWORD=a\0EXTRA_GAME_PARAMS=%s\0SERVER_TYPE=Ranked\0' "$params"
+} > "$MINIDUMP_DIR/$DUMP"
+cat > "$workdir/console" << 'EOF'
+command line arguments:
+-game csgo +sv_password p +tv_password t +rcon_password r +sv_setsteamaccount=g +map de_inferno
+L 12/18/2026 - 19:20:35: rcon from "10.0.2.1:47805": command "mp_teamname_1 "Team 1";sv_password "p";tv_password "t";bot_kick"
+L 12/18/2026 - 19:20:36: rcon from "10.0.2.1:47805": command "rcon_password r;sv_setsteamaccount g"
+L 12/18/2026 - 19:20:37: "sv_password" = "p"
+EOF
+EXTRA_GAME_PARAMS="$params" write_crash_report 1 "$(date -u +%s)" "" "$workdir/console" "$workdir/none" > /dev/null
+report_dir="$(only_report)"
+dump="$(tr '\0' '\n' < "$report_dir/$DUMP" 2> /dev/null)"
+console="$(cat "$report_dir/console.log" 2> /dev/null)"
+for blanked in $'+sv_password\nX\n' $'+tv_password\nX\n' $'+rcon_password\nX\n' $'+sv_setsteamaccount=X\n' \
+  $'\nRCON_PASSWORD=X\n' $'\nSERVER_API_PASSWORD=X\n' \
+  "EXTRA_GAME_PARAMS=+sv_password X +tv_password X +rcon_password X +sv_setsteamaccount=X +map de_inferno"; do
+  assert_contains "$dump" "$blanked" "a short secret was not scrubbed out of the minidump"
+done
+assert_contains "$dump" "+map"$'\n'"de_inferno" "scrubbing blanked an argument that is not a secret"
+for blanked in "+sv_password X +tv_password X +rcon_password X +sv_setsteamaccount=X +map de_inferno" \
+  'sv_password "X";tv_password "X";bot_kick' 'command "rcon_password X;sv_setsteamaccount X"' '"sv_password" = "X"'; do
+  assert_contains "$console" "$blanked" "a short secret was not scrubbed out of the console"
+done
+assert_contains "$console" 'mp_teamname_1 "Team 1"' "scrubbing blanked a command that is not a secret"
+unset RCON_PASSWORD SERVER_API_PASSWORD
+teardown
+
+echo "the crash report scrubs the token out of the server log's address"
+setup
+printf 'rcon from "10.0.2.1:1": command "log on;logaddress_add_http "https://api.example.com/matches/server-log/%s/0b2d1c6e/4f1d0c9a8b7e6d5c""\n' "$SERVER_ID" > "$workdir/console"
+EXTRA_GAME_PARAMS="+map de_inferno" write_crash_report 1 "$(date -u +%s)" "" "$workdir/console" "$workdir/none" > /dev/null
+report_dir="$(only_report)"
+assert_contains "$(cat "$report_dir/console.log" 2> /dev/null)" \
+  "https://api.example.com/matches/server-log/$SERVER_ID/0b2d1c6e/XXXXXXXXXXXXXXXX\"" \
+  "the server log's token was not scrubbed"
+teardown
+
+echo "the crash report is only listed under its name once it is scrubbed"
+setup
+export RCON_PASSWORD=rconpass1
+mkdir -p "$CRASH_REPORTS_DIR/$SERVER_ID/.20261001T100000Z"
+printf 'rconpass1' > "$CRASH_REPORTS_DIR/$SERVER_ID/.20261001T100000Z/crash.txt"
+printf 'MDMP rconpass1' > "$MINIDUMP_DIR/$DUMP"
+perl() {
+  ls -A "$CRASH_REPORTS_DIR/$SERVER_ID" > "$workdir/while-scrubbing"
+  command perl "$@"
+}
+EXTRA_GAME_PARAMS="+map de_inferno" write_crash_report 1 "$(date -u +%s)" "" "$workdir/none" "$workdir/none" > /dev/null
+unset -f perl
+while_scrubbing="$(cat "$workdir/while-scrubbing" 2> /dev/null)"
+if [[ ! "$while_scrubbing" =~ ^\.[0-9]{8}T[0-9]{6}Z$ ]]; then
+  fail "the report was not alone under a dot-name while it was scrubbed: '$(printf '%s' "$while_scrubbing" | tr '\n' ' ')'"
+fi
+assert_equals "$(ls -A "$CRASH_REPORTS_DIR/$SERVER_ID" | grep -c .)" "1" "an unfinished report was left beside the report"
+report_dir="$(only_report)"
+assert_report_clean rconpass1
+unset RCON_PASSWORD
+teardown
+
 echo "the crash report never scrubs through a symlink"
 setup
 export RCON_PASSWORD=rconpass1
@@ -303,6 +359,21 @@ EXTRA_GAME_PARAMS="+map de_inferno" write_crash_report 1 "$(date -u +%s)" "" "$w
 assert_equals "$(cat "$workdir/elsewhere")" "rconpass1" "scrubbing wrote through a symlink"
 unset RCON_PASSWORD
 teardown
+
+echo "the crash report is not kept when a file of it cannot be scrubbed"
+if [ "$(id -u)" = "0" ]; then
+  echo "  skipped: root can write a read-only file"
+else
+  setup
+  printf 'MDMP+sv_setsteamaccount ABC123' > "$MINIDUMP_DIR/$DUMP"
+  chmod 0400 "$MINIDUMP_DIR/$DUMP"
+  output="$(EXTRA_GAME_PARAMS="+sv_setsteamaccount ABC123 +map de_inferno" write_crash_report 1 "$(date -u +%s)" "" "$workdir/none" "$workdir/none")"
+  if [ -n "$(ls -A "$CRASH_REPORTS_DIR/$SERVER_ID" 2> /dev/null)" ]; then
+    fail "a report with a file that could not be scrubbed was kept"
+  fi
+  assert_contains "$output" "unable to scrub secrets" "the container log does not say why no report was saved"
+  teardown
+fi
 
 echo "the crash report is not kept when its secrets cannot be scrubbed"
 setup
