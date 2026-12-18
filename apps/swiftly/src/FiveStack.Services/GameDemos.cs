@@ -70,6 +70,17 @@ public class GameDemos
 
         Directory.CreateDirectory(GetMatchDemoPath());
 
+        // The node connector removes an empty demo folder untouched for an hour, and
+        // tv_record writes nothing into a folder that has gone.
+        try
+        {
+            Directory.SetLastWriteTimeUtc(GetMatchDemoPath(), DateTime.UtcNow);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, $"Unable to mark {GetMatchDemoPath()} as changed now");
+        }
+
         string demoPath =
             $"{GetMatchDemoPath()}/{MatchUtility.GetSafeMatchPrefix(match)}_{DateTime.Now.ToString("yyyyMMdd-HHmm")}-{_core.Engine.GlobalVars.MapName}";
         _logger.LogInformation($"Recording demo to {demoPath}");
