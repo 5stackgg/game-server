@@ -19,6 +19,9 @@ jobs:
       - name: Test setup flags
         run: bash shared/scripts/test/setup-flags.test.sh
 
+      - name: Test RCON only
+        run: bash shared/scripts/test/rcon-only.test.sh
+
       - name: Test crash reports
         run: bash shared/scripts/test/crash-report.test.sh
 

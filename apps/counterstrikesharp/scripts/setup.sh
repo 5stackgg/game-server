@@ -183,7 +183,9 @@ echo "---Check Metamod Install---"
 gameinfo_path="${INSTANCE_SERVER_DIR}/game/csgo/gameinfo.gi"
 new_line="                        Game    csgo/addons/metamod"
 
-if ! grep -qFx "$new_line" "$gameinfo_path"; then
+if [ "$RCON_ONLY" = "true" ]; then
+    echo "---RCON only: no plugin loads, 5Stack runs the match over RCON---"
+elif ! grep -qFx "$new_line" "$gameinfo_path"; then
     echo "---Adding Metamod Loader ---"
     line_number=$(awk '/Game_LowViolence/{print NR; exit}' "$gameinfo_path")
     sed -i "${line_number}a\\$new_line" "$gameinfo_path"
