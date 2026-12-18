@@ -199,7 +199,7 @@ write_crash_report() (
     echo "game_id=${GAME_ID:-}"
     echo "game_version=${game_version}"
     echo "enabled_plugins=${ENABLED_PLUGINS:-}"
-    echo "launch_params=$(redact_passwords "${EXTRA_GAME_PARAMS:-}")"
+    echo "launch_params=$(redact_launch_params "${EXTRA_GAME_PARAMS:-}")"
     echo "minidumps=${minidumps}"
     echo "console_saved=${console_saved}"
   } > crash.txt
@@ -220,8 +220,48 @@ game_version() {
   done
 }
 
-redact_passwords() {
-  printf '%s' "$1" | sed -E 's/(\+[a-z_]*password)( +)[^ ]+/\1\2<redacted>/g'
+# Split as server.sh splits EXTRA_GAME_PARAMS. The engine gives a + command
+# every word up to the next + or - argument, so a secret's first word is
+# redacted whatever it starts with, and the rest of a quoted one with it.
+redact_launch_params() {
+  local words=()
+  local redacted=()
+  local word
+  local value=""
+
+  read -rd '' -a words <<< "$1"
+
+  for word in "${words[@]}"; do
+    case "$value" in
+      first)
+        redacted+=("<redacted>")
+        value=rest
+        continue
+        ;;
+      rest)
+        if [[ "$word" != [+-]* ]]; then
+          continue
+        fi
+        ;;
+    esac
+
+    value=""
+    redacted+=("$word")
+
+    if secret_launch_param "$word"; then
+      value=first
+    fi
+  done
+
+  printf '%s' "${redacted[*]}"
+}
+
+secret_launch_param() {
+  case "${1,,}" in
+    [+-]*password* | [+-]*token* | [+-]*key* | [+-]*secret* | [+-]*steamaccount*) return 0 ;;
+  esac
+
+  return 1
 }
 
 # Every game pod on the node shares this volume, so any folder on the way to a
