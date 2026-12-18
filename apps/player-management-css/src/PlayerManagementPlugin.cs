@@ -1125,7 +1125,13 @@ public partial class PlayerManagementPlugin : BasePlugin, IPluginConfig<PlayerMa
 
     private static bool IsHuman(CCSPlayerController player)
     {
-        return player.IsValid && !player.IsBot && !player.IsHLTV && SteamIdOf(player) != 0;
+        return player.IsValid
+            && PlayerRoster.IsConnectedHuman(
+                player.IsHLTV,
+                player.Connected == PlayerConnectedState.Connected,
+                player.IsBot,
+                SteamIdOf(player)
+            );
     }
 
     // Before Steam verifies a player only the id they claim is known. Enforcing
