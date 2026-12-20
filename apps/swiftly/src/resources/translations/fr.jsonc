@@ -118,6 +118,7 @@
   "captain.show": "[{0} Capitaine] {1}{2}",
   "captain.assigned": "{0} a été nommé capitaine de {1}",
   "demos.recording": "Enregistrement de la démo",
+  "voice.recorded": "Le chat vocal de votre équipe est enregistré.",
   "player.join.help_hint": " Tapez {0}{1}help {2} pour les commandes disponibles",
   "player.join.ready_hint": " Tapez {0}{1}r{2} pour être prêt !",
   "player.join.link_discord": " Pas dans une équipe ? Connecte-toi sur {0} avec ton compte Discord pour prendre ta place, puis reste connecté",

@@ -40,6 +40,7 @@ public class MatchManager
     private readonly MatchEvents _matchEvents;
     private readonly GameServer _gameServer;
     private readonly GameDemos _gameDemos;
+    private readonly VoiceCapture _voiceCapture;
     private readonly ILogger<MatchManager> _logger;
     private readonly GameBackUpRounds _backUpManagement;
     private readonly SurrenderSystem _surrenderSystem;
@@ -66,6 +67,7 @@ public class MatchManager
         GameServer gameServer,
         GameBackUpRounds backUpManagement,
         GameDemos gameDemos,
+        VoiceCapture voiceCapture,
         KnifeSystem KnifeSystem,
         ReadySystem ReadySystem,
         CaptainSystem CaptainSystem,
@@ -81,6 +83,7 @@ public class MatchManager
         _logger = logger;
         _core = core;
         _gameDemos = gameDemos;
+        _voiceCapture = voiceCapture;
         _matchEvents = matchEvents;
         _gameServer = gameServer;
         knifeSystem = KnifeSystem;
@@ -725,6 +728,7 @@ public class MatchManager
         _matchEvents.PublishMapStatus(status, winningLineupId, replay, sent);
         eMapStatus previousStatus = _currentMapStatus;
         _currentMapStatus = status;
+        _voiceCapture.Refresh();
 
         if (_environmentService.IsOfflineMode() && currentMap != null)
         {
@@ -893,6 +897,8 @@ public class MatchManager
         }
 
         _logger.LogInformation($"Setup Match {_matchData.id}");
+
+        _voiceCapture.Refresh();
 
         StartPlayerNameCheck();
 
@@ -1581,6 +1587,7 @@ public class MatchManager
         _core.Scheduler.NextTick(() =>
         {
             _gameDemos.Start();
+            _voiceCapture.DemoStarted();
             _backUpManagement.Setup();
 
             _core.Scheduler.NextTick(() =>
@@ -2139,6 +2146,7 @@ public class MatchManager
 
         gameEnded = false;
 
+        _voiceCapture.Refresh();
         captainSystem.Reset();
         knifeSystem.Reset();
         _surrenderSystem.EndVote();

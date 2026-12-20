@@ -300,7 +300,7 @@ public partial class FiveStackPlugin
 
                         try
                         {
-                            await _gameDemos.UploadDemos();
+                            await _gameDemos.UploadDemos(_voiceCapture.Stop());
                             _logger.LogInformation(
                                 "Demo upload finished (match={MatchId})",
                                 expectedMatchId

@@ -118,6 +118,7 @@
   "captain.show": "[{0} Kapten] {1}{2}",
   "captain.assigned": "{0} utsågs till kapten för {1}",
   "demos.recording": "Spelar in demo",
+  "voice.recorded": "Ert lags röstchatt spelas in.",
   "player.join.help_hint": " Skriv {0}{1}help {2} för tillgängliga kommandon",
   "player.join.ready_hint": " Skriv {0}{1}r{2} för att bli redo!",
   "player.join.link_discord": " Inte i ett lag? Logga in på {0} med ditt Discord-konto för att ta din plats och förbli ansluten",

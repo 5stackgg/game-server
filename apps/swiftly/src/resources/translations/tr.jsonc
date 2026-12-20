@@ -117,6 +117,7 @@
   "captain.show": "[{0} Kaptan] {1}{2}",
   "captain.assigned": "{0}, {1} için kaptan olarak atandı",
   "demos.recording": "Demo kaydediliyor",
+  "voice.recorded": "Takımının sesli sohbeti kaydediliyor.",
   "player.join.help_hint": " Kullanılabilir komutlar için {0}{1}help {2} yazın",
   "player.join.ready_hint": " Hazır olmak için {0}{1}r{2} yazın!",
   "player.join.link_discord": " Bir takımda değil misin? Yerini almak için {0} adresinde Discord hesabınla giriş yap, ardından bağlı kal",

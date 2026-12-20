@@ -118,6 +118,7 @@
   "captain.show": "[{0} Captain] {1}{2}",
   "captain.assigned": "{0} was assigned captain for the {1}",
   "demos.recording": "Recording Demo",
+  "voice.recorded": "Your team voice is being recorded.",
   "player.join.help_hint": " Type {0}{1}help {2} for available commands",
   "player.join.ready_hint": " Type {0}{1}r{2} to ready up!",
   "player.join.link_discord": " Not on a team? Log in at {0} with your Discord account to take your seat, then stay connected",
