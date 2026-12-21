@@ -34,9 +34,6 @@ public class PracticeDiscovery
     private const int OwnerAskEveryTicks = 64 * 10;
     private const int OwnerAsks = 3;
 
-    // Asking twice for the same respawn restarts it.
-    private const int OwnerReviveEveryTicks = 16;
-
     // Every fourth tick of a flight is kept for its path.
     private const int PathEveryTicks = 4;
     private const int MaxPathPoints = 256;
@@ -72,7 +69,7 @@ public class PracticeDiscovery
     private int _lastRelease;
     private int _ownerAsks;
     private int _ownerAskedTick;
-    private int _ownerRevivedTick;
+    private readonly OwnerRevival _ownerRevival = new();
 
     public PracticeDiscovery(
         ISwiftlyCore core,
@@ -161,6 +158,7 @@ public class PracticeDiscovery
         _smoke = null;
         _done = null;
         _ownerAsks = 0;
+        _ownerRevival.Alive();
     }
 
     public void OnTick()
@@ -345,6 +343,7 @@ public class PracticeDiscovery
             return;
         }
 
+        _ownerRevival.Alive();
         _lastRelease = _tick;
         DiscoveryThrow throwing = _releasing.Dequeue();
         uint? index = _emitter.Emit(_job!.utility_type, throwing.seed, owner);
@@ -377,10 +376,14 @@ public class PracticeDiscovery
             return false;
         }
 
-        if (_tick - _ownerRevivedTick >= OwnerReviveEveryTicks)
+        switch (_ownerRevival.Next(_tick))
         {
-            _ownerRevivedTick = _tick;
-            dead.Respawn();
+            case eOwnerRevival.Respawn:
+                dead.Respawn();
+                break;
+            case eOwnerRevival.GiveUp:
+                Finish("the bot that throws the grenades could not be revived");
+                break;
         }
 
         return true;
