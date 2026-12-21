@@ -859,7 +859,7 @@ public class RenderDirector
     private void Landed(Take take, IPlayer player, Vec3 at)
     {
         take.Landing = at;
-        (take.BloomEye, take.BloomLook) = BloomVantage(at, take);
+        FindBloom(take);
 
         Tell(
             take,
@@ -904,32 +904,42 @@ public class RenderDirector
         MoveCamera(take);
     }
 
-    // The first vantage a trace says sees the cloud unobstructed; failing
-    // that, whichever got furthest before something was in the way.
-    private (Vec3 eye, Vec3 look) BloomVantage(Vec3 landing, Take take)
+    // Glides to where the bloom is filmed from. The street a burst over the
+    // roofs is filmed from can be behind a building: then it cuts there.
+    private void FindBloom(Take take)
     {
-        (Vec3 eye, Vec3 look) best = default;
-        float bestReach = -1f;
+        (take.BloomEye, take.BloomLook) = RenderDirectorUtility.BloomVantage(
+            take.Lineup.utility_type,
+            take.Landing!.Value,
+            take.Feet,
+            take.Direction,
+            _replay.CameraClear,
+            _replay.FloorUnder
+        );
 
-        foreach ((Vec3 eye, Vec3 look) in RenderDirectorUtility.BloomCandidates(landing, take.Feet, take.Direction))
+        bool cut =
+            take.Detached
+            && RenderDirectorUtility.BurstsInTheAir(take.Lineup.utility_type)
+            && !RenderDirectorUtility.Reaches(
+                take.Eye,
+                take.BloomEye,
+                _replay.CameraClear(take.Eye, take.BloomEye)
+            );
+
+        if (cut)
         {
-            Vec3 clear = _replay.CameraClear(look, eye);
-            float reach = (clear - look).Length();
-            float want = (eye - look).Length();
-
-            if (reach >= want * 0.97f)
-            {
-                return (clear, look);
-            }
-
-            if (reach > bestReach)
-            {
-                bestReach = reach;
-                best = (clear, look);
-            }
+            take.Eye = take.BloomEye;
+            take.Look = take.BloomLook;
         }
 
-        return best;
+        _logger.LogInformation(
+            "filming the {utility} from {x},{y},{z} (cut: {cut})",
+            take.Lineup.utility_type,
+            take.BloomEye.x,
+            take.BloomEye.y,
+            take.BloomEye.z,
+            cut
+        );
     }
 
     private bool ViewThroughCamera(Take take, CCSPlayerPawn pawn)

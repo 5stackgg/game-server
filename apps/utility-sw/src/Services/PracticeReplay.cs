@@ -716,6 +716,27 @@ public partial class PracticeReplay
 
     private const float CameraWallMargin = 12f;
 
+    public float? FloorUnder(Vec3 point)
+    {
+        try
+        {
+            var trace = _core.Trace.TraceShapeLine(
+                new Vector(point.x, point.y, point.z),
+                new Vector(point.x, point.y, point.z - FloorRange),
+                SkipMarkersAndPlayers()
+            );
+
+            return trace.DidHit && !trace.StartInSolid ? trace.EndPos.Z : null;
+        }
+        catch (Exception error)
+        {
+            _logger.LogWarning(error, "unable to look for the floor under a render camera");
+            return null;
+        }
+    }
+
+    private const float FloorRange = 2048f;
+
     // A point this close to where the trace stopped is the thing that was
     // being looked for, not something in front of it.
     private const float SeenWithinUnits = 24f;
