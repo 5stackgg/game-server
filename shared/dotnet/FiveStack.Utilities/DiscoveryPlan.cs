@@ -11,6 +11,8 @@ public enum eDiscoveryThrow
     Refine,
     // A quarter of a degree off a hit, to measure how forgiving it is.
     Probe,
+    // The verified throw once more, left to bloom so its smoke can be read.
+    Record,
 }
 
 // One grenade the plan wants thrown.
@@ -78,6 +80,7 @@ public class DiscoveryPlan
         public int grenades;
         public float forgiveness;
         public DiscoveryOutcome? outcome;
+        public bool recording;
     }
 
     private readonly DiscoveryJob _job;
@@ -130,7 +133,7 @@ public class DiscoveryPlan
         };
     }
 
-    public bool Done => _tracks.All(track => track.state == eState.Done);
+    public bool Done => _tracks.All(track => track.state == eState.Done && !track.recording);
 
     // Whether the budget is spent. What is still in the air lands and is
     // counted; nothing new is thrown.
@@ -165,6 +168,12 @@ public class DiscoveryPlan
     {
         Track track = _tracks[thrown.track];
 
+        if (thrown.kind == eDiscoveryThrow.Record)
+        {
+            track.recording = false;
+            return;
+        }
+
         if (track.state == eState.Done)
         {
             return;
@@ -197,6 +206,7 @@ public class DiscoveryPlan
                 if (track.outstanding == 0)
                 {
                     Finish(track, verified: true);
+                    StartRecording(thrown.track, track);
                 }
                 break;
         }
@@ -216,6 +226,8 @@ public class DiscoveryPlan
     {
         foreach (Track track in _tracks)
         {
+            track.recording = false;
+
             if (track.state == eState.Done)
             {
                 continue;
@@ -289,6 +301,31 @@ public class DiscoveryPlan
         Queue(index, eDiscoveryThrow.Probe, track.best.pitch - AimJitter, track.best.yaw);
         Queue(index, eDiscoveryThrow.Probe, track.best.pitch, track.best.yaw + AimJitter);
         Queue(index, eDiscoveryThrow.Probe, track.best.pitch, track.best.yaw - AimJitter);
+    }
+
+    private void StartRecording(int index, Track track)
+    {
+        if (!_job.record_smoke || _job.utility_type != "Smoke")
+        {
+            return;
+        }
+
+        track.recording = true;
+        _ready.Enqueue(
+            new DiscoveryThrow
+            {
+                track = index,
+                kind = eDiscoveryThrow.Record,
+                pitch = track.best.pitch,
+                yaw = track.best.yaw,
+                seed = track.best.seed,
+            }
+        );
+    }
+
+    public string ResultId(DiscoveryThrow thrown)
+    {
+        return _tracks[thrown.track].candidate.result_id;
     }
 
     private void Keep(Track track, DiscoveryThrow thrown, DiscoveryLanding landing, float distance)

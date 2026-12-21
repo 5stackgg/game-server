@@ -528,7 +528,17 @@ public class UtilityApiClient
     {
         string body = JsonSerializer.Serialize(new { outcomes }, PracticeJson.Options);
 
-        return await SendText(HttpMethod.Post, $"/utility/discovery/{Uri.EscapeDataString(id)}/results", body)
+        return await SendUntilTaken($"/utility/discovery/{Uri.EscapeDataString(id)}/results", body);
+    }
+
+    public async Task<bool> DiscoverySmoke(string id, string resultId, SmokeVoxelPayload smoke)
+    {
+        string body = JsonSerializer.Serialize(
+            new { result_id = resultId, smoke_voxels = smoke },
+            PracticeJson.Options
+        );
+
+        return await SendText(HttpMethod.Post, $"/utility/discovery/{Uri.EscapeDataString(id)}/smoke", body)
             != null;
     }
 
@@ -536,8 +546,7 @@ public class UtilityApiClient
     {
         string body = JsonSerializer.Serialize(new { error }, PracticeJson.Options);
 
-        return await SendText(HttpMethod.Post, $"/utility/discovery/{Uri.EscapeDataString(id)}/done", body)
-            != null;
+        return await SendUntilTaken($"/utility/discovery/{Uri.EscapeDataString(id)}/done", body);
     }
 
     public async Task<bool> Delete(string id, string steamId)
@@ -1051,6 +1060,30 @@ public class UtilityApiClient
 
         // An answer the caller expects and handles, logged at Debug only.
         public Func<int, string, bool>? Expected { get; init; }
+    }
+
+    // The panel ignores a report it already has, so one lost on the way there or
+    // back is safe to send again.
+    private async Task<bool> SendUntilTaken(string path, string body)
+    {
+        foreach (int wait in new[] { 0, 2, 5, 10 })
+        {
+            await Task.Delay(TimeSpan.FromSeconds(wait));
+
+            var outcome = new SendOutcome();
+
+            if (await SendText(HttpMethod.Post, path, body, outcome) != null)
+            {
+                return true;
+            }
+
+            if (outcome.Rejected)
+            {
+                return false;
+            }
+        }
+
+        return false;
     }
 
     private async Task<string?> SendText(

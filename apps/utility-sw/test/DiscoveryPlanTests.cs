@@ -178,6 +178,59 @@ public class DiscoveryPlanTests
     }
 
     [Fact]
+    public void AVerifiedSmokeIsThrownOnceMoreForItsCloud()
+    {
+        DiscoveryJob job = Job(Candidate("a", -40f, 0f));
+        job.record_smoke = true;
+        var plan = new DiscoveryPlan(job);
+
+        foreach (DiscoveryThrow thrown in plan.Next(1).Concat(plan.Next(32)).ToList())
+        {
+            plan.Observe(thrown, Fly(thrown, -40f, 20f));
+        }
+        foreach (DiscoveryThrow thrown in plan.Next(32))
+        {
+            plan.Observe(thrown, Fly(thrown, -40f, 20f));
+        }
+
+        DiscoveryOutcome outcome = Assert.Single(plan.TakeFinished());
+        Assert.Equal("verified", outcome.status);
+        Assert.False(plan.Done);
+
+        DiscoveryThrow record = Assert.Single(plan.Next(32));
+        Assert.Equal(eDiscoveryThrow.Record, record.kind);
+        Assert.Equal(outcome.initial_velocity, record.seed.velocity);
+        Assert.Equal("a", plan.ResultId(record));
+
+        plan.Observe(record, new DiscoveryLanding { landed = true, position = Target });
+
+        Assert.True(plan.Done);
+        Assert.Empty(plan.TakeFinished());
+    }
+
+    [Theory]
+    [InlineData("Flash", true, -40f)]
+    [InlineData("Smoke", false, -40f)]
+    [InlineData("Smoke", true, -60f)]
+    public void OnlyASmokeThatLandedIsRecorded(string utilityType, bool recordSmoke, float pitch)
+    {
+        DiscoveryJob job = Job(Candidate("a", pitch, 0f));
+        job.utility_type = utilityType;
+        job.record_smoke = recordSmoke;
+        var plan = new DiscoveryPlan(job);
+        var kinds = new List<eDiscoveryThrow>();
+
+        Run(plan, thrown =>
+        {
+            kinds.Add(thrown.kind);
+            return Fly(thrown, -40f, 30f);
+        });
+
+        Assert.DoesNotContain(eDiscoveryThrow.Record, kinds);
+        Assert.True(plan.Done);
+    }
+
+    [Fact]
     public void NeverThrowsMoreThanTheJobAllows()
     {
         DiscoveryJob job = Job(Enumerable.Range(0, 50).Select(i => Candidate($"c{i}", -40f, 0f)).ToArray());
