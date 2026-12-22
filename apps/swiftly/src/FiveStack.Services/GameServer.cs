@@ -161,6 +161,13 @@ public class GameServer
         return GetTotalRoundsPlayed() + 1;
     }
 
+    // The round an event belongs to. GetCurrentRound is the next round from the
+    // moment this one ends.
+    public int GetPlayedRound()
+    {
+        return RoundUtility.Played(GetTotalRoundsPlayed(), IsRoundOver());
+    }
+
     public int GetTotalRoundsPlayed()
     {
         return MatchUtility.Rules()?.TotalRoundsPlayed ?? 0;
