@@ -72,6 +72,8 @@ public partial class UtilityPracticePlugin
                 bool started = _discovery.Start(
                     job,
                     outcomes => posted = posted.ContinueWith(_ => _api.DiscoveryResults(id, outcomes)).Unwrap(),
+                    (result, smoke) =>
+                        posted = posted.ContinueWith(_ => _api.DiscoverySmoke(id, result, smoke)).Unwrap(),
                     error => posted = posted.ContinueWith(_ => _api.DiscoveryDone(id, error)).Unwrap()
                 );
 

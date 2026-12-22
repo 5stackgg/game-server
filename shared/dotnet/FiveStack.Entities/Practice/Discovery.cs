@@ -15,6 +15,10 @@ public class DiscoveryJob
     // server for longer than a discovery is worth.
     public int max_grenades { get; set; } = 400;
     public int max_seconds { get; set; } = 240;
+
+    // Whether a smoke that lands is thrown once more and left to bloom, so
+    // the panel gets the cloud the game made of it.
+    public bool record_smoke { get; set; }
 }
 
 // One proposed throw: where to stand, what to do and where to aim.
