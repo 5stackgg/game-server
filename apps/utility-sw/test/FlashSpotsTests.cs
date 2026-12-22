@@ -132,13 +132,13 @@ public class FlashSpotsTests
             (float x, float y) = FlashSpots.OnScreen(view, bot.Feet + new Vec3(0f, 0f, FlashSpots.BodyHeight));
 
             // Half a time wide, and a time tall.
-            Assert.InRange(x, 0.342f + 0.034f, 0.658f - 0.034f);
+            Assert.InRange(x, 0.342f + 0.029f, 0.658f - 0.029f);
             Assert.InRange(y, 0.07f, 1f);
         });
     }
 
     [Fact]
-    public void ThreeBotsAndTheBurstAreInOnePicture()
+    public void BotsUnderTheBurstAreInOnePictureWithIt()
     {
         var burst = new Vec3(0f, 0f, 260f);
         FlashSpots.View view = Vantage(
@@ -149,8 +149,23 @@ public class FlashSpotsTests
             Blinded(3, 0f, -80f, 1f)
         )!.Value;
 
-        Assert.Equal(3, view.Bots.Count);
+        Assert.InRange(view.Bots.Count, 3, 4);
         Assert.True(view.ShowsBurst);
+        ShownWhole(view);
+    }
+
+    // Everywhere it reaches is what somebody wants to know.
+    [Fact]
+    public void EveryoneAcrossASiteIsShownUpToEight()
+    {
+        FlashSpots.Blinded[] site = Enumerable
+            .Range(0, 12)
+            .Select(i => Blinded(i, -300f + ((i % 4) * 200f), -300f + ((i / 4) * 300f), 3f))
+            .ToArray();
+        FlashSpots.View view = Vantage(new Vec3(0f, 0f, 2500f), site)!.Value;
+
+        Assert.InRange(view.Bots.Count, 6, FlashSpots.MostShown);
+        Assert.True(view.Bots.Max(one => view.Bots.Max(other => (one.Feet - other.Feet).Length())) > 500f);
         ShownWhole(view);
     }
 
@@ -199,7 +214,7 @@ public class FlashSpotsTests
             Blinded(2, 200f, -550f, 2f)
         )!.Value;
 
-        Assert.All(view.Bots, bot => Assert.InRange((bot.Feet - view.Eye).Length(), 260f, 720f));
+        Assert.All(view.Bots, bot => Assert.InRange((bot.Feet - view.Eye).Length(), 260f, 1100f));
         ShownWhole(view);
     }
 
@@ -282,7 +297,7 @@ public class FlashSpotsTests
 
         Assert.InRange(view.Eye.x, -700f, 700f);
         Assert.InRange(view.Eye.y, -700f, 700f);
-        Assert.InRange(view.Eye.z, 150f, 360f);
+        Assert.InRange(view.Eye.z, 150f, 440f);
     }
 
     [Fact]

@@ -7,8 +7,8 @@ namespace FiveStack.Utilities;
 // kept, and where the camera goes to show them.
 public static class FlashSpots
 {
-    public const int MostTried = 12;
-    public const int MostShown = 3;
+    public const int MostTried = 24;
+    public const int MostShown = 8;
 
     // Less than this is a flicker, not somebody who can be pushed.
     public const float ShortestBlind = 1f;
@@ -27,13 +27,18 @@ public static class FlashSpots
 
     // The middle of the picture. A short keeps only the middle third of it, and
     // a time is wider than the body under it.
-    public const float HalfAcross = 16f;
+    public const float HalfAcross = 19.5f;
     public const float HalfUp = 31f;
-    private const float BurstAcross = 21f;
+    private const float BurstAcross = 30f;
 
     // The time over a head, in degrees: taller than it looks, as it has a gap.
     private const float LabelUp = 9f;
-    private const float LabelsApart = 11f;
+    private const float LabelsApart = 9.5f;
+
+    // Eight in a huddle say no more than three do: where it reaches is the
+    // question, so each one counts for more in a place of its own.
+    private const float OwnPlace = 280f;
+    private const float OwnPlaceShown = 14f;
 
     // From higher up the ground between them reads as a place. Past this it is a
     // map, and nobody plays from there.
@@ -41,14 +46,14 @@ public static class FlashSpots
     private const float GroundShown = 9f;
 
     private const float TooClose = 260f;
-    private const float TooFar = 720f;
+    private const float TooFar = 1100f;
     private const float FullSize = 420f;
-    private const float FloorBelow = 420f;
-    private const float PairWithin = 700f;
-    private const int MostCentres = 8;
+    private const float FloorBelow = 520f;
+    private const float PairWithin = 1000f;
+    private const int MostCentres = 4;
 
-    private static readonly float[] Distances = { 320f, 420f, 520f, 640f };
-    private static readonly float[] Heights = { 180f, 260f, 340f };
+    private static readonly float[] Distances = { 340f, 480f, 640f, 820f };
+    private static readonly float[] Heights = { 200f, 300f, 420f };
 
     public readonly record struct Blinded(int Bot, Vec3 Feet, float Yaw, float Seconds);
 
@@ -126,9 +131,9 @@ public static class FlashSpots
     }
 
     /// <summary>
-    /// The view that best explains the flash: the most of those it blinds, up to
-    /// three, the burst over them and the ground between, from somewhere a little
-    /// above it. Null when none of them can be shown.
+    /// The view that best explains the flash: the most of those it blinds, over
+    /// the most ground, with the burst over them when that fits too, from
+    /// somewhere above it. Null when none of them can be shown.
     /// </summary>
     public static View? Vantage(
         IReadOnlyList<Blinded> readings,
@@ -147,7 +152,7 @@ public static class FlashSpots
         {
             foreach (float distance in Distances)
             {
-                for (int bearing = 0; bearing < 360; bearing += 20)
+                for (int bearing = 0; bearing < 360; bearing += 24)
                 {
                     Vec3 beside = centre + (RenderDirectorUtility.Forward(0f, bearing) * distance);
 
@@ -205,9 +210,16 @@ public static class FlashSpots
         return best;
     }
 
-    // Each of the longest blinded, and halfway between two who fit one picture.
+    // Each of the longest blinded, and halfway between two who fit one picture:
+    // those nearest the middle of everybody.
     private static IEnumerable<Vec3> Centres(IReadOnlyList<Blinded> bots)
     {
+        if (bots.Count == 0)
+        {
+            return Array.Empty<Vec3>();
+        }
+
+        Vec3 middle = bots.Aggregate(new Vec3(0f, 0f, 0f), (sum, bot) => sum + bot.Feet) * (1f / bots.Count);
         IEnumerable<Vec3> alone = bots.Select(bot => bot.Feet);
         IEnumerable<Vec3> pairs = bots.SelectMany(
             (one, place) =>
@@ -216,7 +228,7 @@ public static class FlashSpots
                     .Select(other => (one.Feet + other.Feet) * 0.5f)
         );
 
-        return alone.Take(MostCentres).Concat(pairs.Take(MostCentres * 2));
+        return alone.Take(MostCentres).Concat(pairs.OrderBy(pair => (pair - middle).Length()).Take(MostCentres * 2));
     }
 
     private static bool InReach(Vec3 eye, Blinded bot)
@@ -266,6 +278,7 @@ public static class FlashSpots
             float score =
                 shown.Sum(Worth)
                 + (framed.Value.withBurst ? 10f : 0f)
+                + shown.Sum(one => OwnPlaceShown * Alone(one, shown))
                 + (GroundShown * MathF.Min(1f, shown.Average(one => one.Pitch) / SeenFromAbove));
 
             if (best == null || score > best.Value.score)
@@ -277,6 +290,17 @@ public static class FlashSpots
         }
 
         return best;
+    }
+
+    private static float Alone(Seen one, List<Seen> shown)
+    {
+        float nearest = shown
+            .Where(other => other != one)
+            .Select(other => (one.Bot.Feet - other.Bot.Feet).Length())
+            .DefaultIfEmpty(OwnPlace)
+            .Min();
+
+        return MathF.Min(1f, nearest / OwnPlace);
     }
 
     private static Seen From(Vec3 eye, Blinded bot)

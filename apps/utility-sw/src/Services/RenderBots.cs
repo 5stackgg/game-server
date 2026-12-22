@@ -41,8 +41,9 @@ public class RenderBots
     private const uint FadeIn = 0x0001;
     private const uint FadePurge = 0x0010;
     private const int GlowRange = 6000;
-    private const float WhiteAfterSeconds = 0.06f;
     private const float FollowedSeconds = 0.4f;
+
+    public static readonly int WhiteAfterTicks = RenderDirectorUtility.Ticks(0.06f);
 
     private const string StandStill =
         "sv_cheats 1;bot_quota_mode normal;bot_join_after_player 0;bot_zombie 1;bot_stop 1;bot_freeze 1;"
@@ -554,7 +555,7 @@ public class RenderBots
     public void Burst(IPlayer player)
     {
         _whiteFor = player;
-        _whiteAt = _tick + RenderDirectorUtility.Ticks(WhiteAfterSeconds);
+        _whiteAt = _tick + WhiteAfterTicks;
     }
 
     private void WhiteOut(IPlayer player)

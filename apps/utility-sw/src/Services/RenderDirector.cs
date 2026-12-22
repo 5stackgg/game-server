@@ -1021,7 +1021,7 @@ public class RenderDirector
             }
         }
 
-        if (take.BotView is FlashSpots.View view && take.Tick >= _bots.CutAt)
+        if (take.BotView is FlashSpots.View { ShowsBurst: true } view && take.Tick >= _bots.CutAt)
         {
             WatchTheBots(take, view);
             FrameBloom(take);
@@ -1112,7 +1112,7 @@ public class RenderDirector
         take.Chase?.Flew(at);
         FindBloom(take);
 
-        if (take.OnTheBots)
+        if (take.BotView != null)
         {
             _bots.Burst(player);
         }
@@ -1133,7 +1133,17 @@ public class RenderDirector
 
     private void Bloom(Take take, IPlayer player)
     {
-        FrameBloom(take);
+        // A burst the bots' view leaves out is followed until it goes off. The
+        // white hides the cut, and clears on everybody it caught.
+        if (take.BotView is FlashSpots.View view && take.Tick > RenderBots.WhiteAfterTicks)
+        {
+            WatchTheBots(take, view);
+        }
+
+        if (take.BotView == null || take.OnTheBots)
+        {
+            FrameBloom(take);
+        }
 
         bool bots = take.BotView != null;
         float still = bots
@@ -1171,9 +1181,8 @@ public class RenderDirector
     {
         Vec3 landing = take.Landing!.Value;
 
-        if (take.BotView is FlashSpots.View view)
+        if (take.BotView != null)
         {
-            WatchTheBots(take, view);
             return;
         }
 
