@@ -59,7 +59,7 @@ public class RenderBots
     private readonly List<Placed> _placed = new();
     private readonly Dictionary<int, int> _respawned = new();
     private readonly Queue<Placed> _toStand = new();
-    private readonly Queue<Placed> _toLight = new();
+    private readonly Queue<Placed> _toDress = new();
     private readonly List<CDynamicProp> _glows = new();
 
     private FlashRehearsal? _rehearsal;
@@ -237,7 +237,7 @@ public class RenderBots
     }
 
     /// <summary>
-    /// Every tick of the take. One bot stood or one label written in each, so
+    /// Every tick of the take. One bot stood or dressed in each, so
     /// no frame of the film waits for all of them.
     /// </summary>
     public void Tick()
@@ -261,6 +261,7 @@ public class RenderBots
             foreach (Placed placed in _placed)
             {
                 _toStand.Enqueue(placed);
+                _toDress.Enqueue(placed);
             }
         }
 
@@ -268,9 +269,9 @@ public class RenderBots
         {
             Stand(next, _filming ? next.Spot : next.Waits);
         }
-        else if (_toLight.TryDequeue(out Placed? blinded))
+        else if (_toDress.TryDequeue(out Placed? bare))
         {
-            Light(blinded);
+            Dress(bare);
         }
 
         if (_whiteFor != null && _tick >= _whiteAt)
@@ -417,7 +418,7 @@ public class RenderBots
         {
             placed.Seconds = seconds;
             placed.BlindedAt = _tick;
-            _toLight.Enqueue(placed);
+            Light(placed);
 
             return _view == null || seconds < FlashSpots.ShortestBlind
                 ? null
@@ -482,6 +483,12 @@ public class RenderBots
         if (!Hide())
         {
             GiveUp("a bot would be seen waiting");
+            return;
+        }
+
+        foreach (Placed placed in _placed)
+        {
+            _toDress.Enqueue(placed);
         }
     }
 
@@ -577,12 +584,13 @@ public class RenderBots
     }
 
     // A player's own model shows no glow. A copy of it that follows theirs
-    // does, through a second one: glowing hides the one that is followed.
-    private void Light(Placed placed)
+    // does, through a second one: glowing hides the one that is followed. Both
+    // are made while nothing is filmed, and only lit once it is blind.
+    private void Dress(Placed placed)
     {
         CCSPlayerPawn? pawn = Find(placed.Bot)?.PlayerPawn;
 
-        if (!_filming || placed.Seconds < FlashSpots.ShortestBlind || pawn == null || !pawn.IsValid)
+        if (pawn == null || !pawn.IsValid)
         {
             return;
         }
@@ -608,19 +616,36 @@ public class RenderBots
             relay.RenderModeUpdated();
             glow.Render = new Color(1, 1, 1, 1);
             glow.RenderUpdated();
-            glow.Glow.GlowType = 3;
-            glow.Glow.GlowColorOverride = new Color(255, 255, 255, 255);
             glow.Glow.GlowRange = GlowRange;
             glow.Glow.GlowRangeMin = 0;
             glow.Glow.GlowTeam = -1;
             glow.Glow.EligibleForScreenHighlight = true;
-            glow.Glow.Glowing = true;
             placed.Glow = glow;
         }
         catch (Exception error)
         {
-            _logger.LogWarning(error, "unable to light up a blinded bot");
+            _logger.LogWarning(error, "unable to make the glow of a bot");
         }
+    }
+
+    private static void Light(Placed placed)
+    {
+        if (placed.Glow == null || !placed.Glow.IsValid || placed.Seconds < FlashSpots.ShortestBlind)
+        {
+            return;
+        }
+
+        Shine(placed.Glow, 3, 1f);
+    }
+
+    // Field by field: the engine cannot send the glow as a whole, and says so
+    // at length in the middle of the take.
+    private static void Shine(CDynamicProp glow, int type, float strength)
+    {
+        glow.Glow.GlowType = type;
+        glow.Glow.GlowTypeUpdated();
+        glow.Glow.GlowColorOverride = new Color(255, 255, 255, (int)(255f * strength));
+        glow.Glow.GlowColorOverrideUpdated();
     }
 
     private CDynamicProp? Copy(string model, CEntityInstance of)
@@ -648,7 +673,7 @@ public class RenderBots
     {
         foreach (Placed placed in _placed)
         {
-            if (placed.Glow == null || !placed.Glow.IsValid)
+            if (!_filming || placed.BlindedAt == 0 || placed.Glow == null || !placed.Glow.IsValid)
             {
                 continue;
             }
@@ -658,15 +683,12 @@ public class RenderBots
 
             if (left <= 0f)
             {
-                placed.Glow.Glow.Glowing = false;
-                placed.Glow.Glow.GlowType = 0;
-                placed.Glow.GlowUpdated();
+                Shine(placed.Glow, 0, 0f);
                 placed.Glow = null;
                 continue;
             }
 
-            placed.Glow.Glow.GlowColorOverride = new Color(255, 255, 255, (int)(255f * left));
-            placed.Glow.GlowUpdated();
+            Shine(placed.Glow, 3, left);
         }
     }
 
@@ -687,7 +709,7 @@ public class RenderBots
         _placed.Clear();
         _respawned.Clear();
         _toStand.Clear();
-        _toLight.Clear();
+        _toDress.Clear();
         _tick = 0;
         _roundWait = 0;
         _nonePlaced = 0;
