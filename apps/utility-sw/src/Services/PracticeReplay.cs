@@ -693,24 +693,48 @@ public partial class PracticeReplay
     // a wall.
     public Vec3 CameraClear(Vec3 subject, Vec3 eye)
     {
+        return RenderDirectorUtility.Unobstructed(subject, eye, CameraHit(subject, eye, 0f), CameraWallMargin);
+    }
+
+    /// <summary>
+    /// Where a camera this wide (half its width, 0 for a line) is stopped on the
+    /// way from one point to another, or null when the way is clear.
+    /// </summary>
+    public Vec3? CameraHit(Vec3 from, Vec3 to, float half)
+    {
         try
         {
-            var trace = _core.Trace.TraceShapeLine(
-                new Vector(subject.x, subject.y, subject.z),
-                new Vector(eye.x, eye.y, eye.z),
-                SkipMarkersAndPlayers()
-            );
+            var start = new Vector(from.x, from.y, from.z);
+            var end = new Vector(to.x, to.y, to.z);
 
-            Vec3? hit = trace.DidHit
+            if (half > 0f)
+            {
+                var body = new BBox_t
+                {
+                    Mins = new Vector(-half, -half, -half),
+                    Maxs = new Vector(half, half, half),
+                };
+                var swept = _core.Trace.TracePlayerBBox(start, end, body, SkipMarkersAndPlayers());
+
+                // Already against a wall, a box says nothing about the way out.
+                if (!swept.StartInSolid)
+                {
+                    return swept.DidHit
+                        ? new Vec3(swept.EndPos.X, swept.EndPos.Y, swept.EndPos.Z)
+                        : null;
+                }
+            }
+
+            var trace = _core.Trace.TraceShapeLine(start, end, SkipMarkersAndPlayers());
+
+            return trace.DidHit
                 ? new Vec3(trace.EndPos.X, trace.EndPos.Y, trace.EndPos.Z)
                 : null;
-
-            return RenderDirectorUtility.Unobstructed(subject, eye, hit, CameraWallMargin);
         }
         catch (Exception error)
         {
             _logger.LogWarning(error, "unable to trace a render camera");
-            return eye;
+            return null;
         }
     }
 

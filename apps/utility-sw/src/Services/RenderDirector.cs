@@ -39,9 +39,6 @@ public class RenderDirector
     private const uint HideCrosshair = 1 << 8;
     private const uint HideRadar = 1 << 12;
 
-    private const float BloomEyeHalfLife = 0.45f;
-    private const float BloomLookHalfLife = 0.3f;
-
     // Whatever the take before left in the world or still in the air.
     private static readonly string[] UtilityClasses =
     {
@@ -78,21 +75,16 @@ public class RenderDirector
         public int ZoomTick = -1;
         public Vec3 Eye;
         public Vec3 Look;
-        public Vec3 DetachEye;
-        public Vec3 DetachLook;
-        public float Rise;
         public Vec3 BloomEye;
         public Vec3 BloomLook;
 
         public uint ProjectileIndex;
         public CBaseCSGrenadeProjectile? Projectile;
         public Vec3 ProjectileAt;
-        public readonly List<Vec3> Path = new();
-        public readonly List<float> PathArc = new();
+        public RenderChase? Chase;
         public Vec3 Direction = new Vec3(1f, 0f, 0f);
         public bool Detached;
         public int DetachTick;
-        public bool Settled;
         public Vec3? Landing;
     }
 
@@ -670,10 +662,7 @@ public class RenderDirector
         take.Projectile = projectile;
         take.ProjectileIndex = projectile.Index;
         take.ProjectileAt = seedAt;
-        take.Path.Clear();
-        take.PathArc.Clear();
-        take.Path.Add(seedAt);
-        take.PathArc.Add(0f);
+        take.Chase = new RenderChase(seedAt, _replay.CameraHit);
         take.Direction = RenderDirectorUtility.ChaseDirection(seedVelocity, take.Direction);
         take.Detached = false;
 
@@ -699,21 +688,23 @@ public class RenderDirector
     private void Follow(Take take, IPlayer player, CCSPlayerPawn pawn)
     {
         CBaseCSGrenadeProjectile? projectile = take.Projectile;
+        RenderChase chase = take.Chase!;
         Vec3 at = take.ProjectileAt;
+        bool bounced = false;
 
-        if (projectile != null && projectile.IsValid && projectile.AbsOrigin is Vector origin)
+        if (projectile != null && projectile.IsValid)
         {
-            at = new Vec3(origin.X, origin.Y, origin.Z);
+            bounced = projectile.Bounces > 0;
+
+            if (projectile.AbsOrigin is Vector origin)
+            {
+                at = new Vec3(origin.X, origin.Y, origin.Z);
+            }
         }
 
         Vec3 velocity = (at - take.ProjectileAt) * RenderDirectorUtility.TickRate;
         take.ProjectileAt = at;
-
-        if (!take.Settled)
-        {
-            take.PathArc.Add(take.PathArc[^1] + (at - take.Path[^1]).Length());
-            take.Path.Add(at);
-        }
+        chase.Flew(at);
         take.Direction = RenderDirectorUtility.Turn(
             take.Direction,
             RenderDirectorUtility.ChaseDirection(velocity, take.Direction),
@@ -736,10 +727,8 @@ public class RenderDirector
             QAngle eyes = pawn.EyeAngles;
             take.Eye = new Vec3(eyeOrigin.X, eyeOrigin.Y, eyeOrigin.Z + eyeHeight);
             take.Look = take.Eye + RenderDirectorUtility.Forward(eyes.X, eyes.Y) * 200f;
-            take.Rise = 0f;
-            take.DetachEye = take.Eye;
-            take.DetachLook = take.Look;
             take.DetachTick = take.Tick;
+            chase.Detach(take.Eye, take.Look);
 
             if (!ViewThroughCamera(take, pawn))
             {
@@ -751,49 +740,9 @@ public class RenderDirector
             Shot(take, player, "follow", "camera");
         }
 
-        // From the first bounce the grenade is rolling or settling, and a camera
-        // that keeps chasing its bearing scrapes along floors and walls. It stops
-        // where it is and only turns to keep the grenade in frame.
-        if (!take.Settled && projectile != null && projectile.IsValid && projectile.Bounces > 0)
-        {
-            take.Settled = true;
-        }
-
-        if (take.Settled)
-        {
-            take.Look = RenderDirectorUtility.Approach(take.Look, at, Dt, SettledLookHalfLife);
-            MoveCamera(take);
-
-            if (take.Tick > RenderDirectorUtility.Ticks(RenderDirectorUtility.FollowMaxSeconds))
-            {
-                Landed(take, player, at);
-            }
-            return;
-        }
-
-        float since = (take.Tick - take.DetachTick) * Dt;
-        Vec3 onPath = RenderDirectorUtility.PointAlong(
-            take.Path,
-            take.PathArc,
-            RenderDirectorUtility.ChaseArc(take.PathArc[^1], since)
-        );
-        float rise =
-            RenderDirectorUtility.ChaseHeight
-            * RenderDirectorUtility.Ease(since / RenderDirectorUtility.ChaseCatchUpSeconds);
-        Vec3 cleared = _replay.CameraClear(onPath, onPath + new Vec3(0f, 0f, rise));
-        take.Rise = RenderDirectorUtility
-            .Approach(
-                new Vec3(0f, 0f, take.Rise),
-                new Vec3(0f, 0f, MathF.Max(0f, cleared.z - onPath.z)),
-                Dt,
-                RenderDirectorUtility.ChaseRiseHalfLife
-            )
-            .z;
-        Vec3 chase = onPath + new Vec3(0f, 0f, take.Rise);
-        float handOff = RenderDirectorUtility.Ease(since / RenderDirectorUtility.DetachHandOffSeconds);
-
-        take.Eye = RenderDirectorUtility.Lerp(take.DetachEye, chase, handOff);
-        take.Look = RenderDirectorUtility.Lerp(take.DetachLook, at, handOff);
+        chase.Step((take.Tick - take.DetachTick) * Dt, bounced, Dt);
+        take.Eye = chase.Eye;
+        take.Look = chase.Look;
         MoveCamera(take);
 
         if (take.Tick > RenderDirectorUtility.Ticks(RenderDirectorUtility.FollowMaxSeconds))
@@ -801,8 +750,6 @@ public class RenderDirector
             Landed(take, player, at);
         }
     }
-
-    private const float SettledLookHalfLife = 0.12f;
 
     /// <summary>
     /// The lineup whose take threw this projectile, or null. Not tied to the
@@ -858,7 +805,19 @@ public class RenderDirector
 
     private void Landed(Take take, IPlayer player, Vec3 at)
     {
+        CCSPlayerPawn? pawn = player.PlayerPawn;
+
         take.Landing = at;
+
+        if (!take.Detached && pawn != null && pawn.IsValid)
+        {
+            take.Eye = Head(take);
+            take.Look = at;
+            take.Chase?.Detach(take.Eye, take.Look);
+            take.Detached = ViewThroughCamera(take, pawn);
+        }
+
+        take.Chase?.Flew(at);
         FindBloom(take);
 
         Tell(
@@ -870,15 +829,6 @@ public class RenderDirector
             ("y", at.y),
             ("z", at.z)
         );
-
-        CCSPlayerPawn? pawn = player.PlayerPawn;
-
-        if (!take.Detached && pawn != null && pawn.IsValid)
-        {
-            take.Eye = take.Feet + new Vec3(0f, 0f, RenderDirectorUtility.StandingEyeHeight);
-            take.Look = at;
-            take.Detached = ViewThroughCamera(take, pawn);
-        }
 
         Enter(take, eRenderBeat.Bloom);
     }
@@ -899,13 +849,17 @@ public class RenderDirector
 
     private void FrameBloom(Take take)
     {
-        take.Eye = RenderDirectorUtility.Approach(take.Eye, take.BloomEye, Dt, BloomEyeHalfLife);
-        take.Look = RenderDirectorUtility.Approach(take.Look, take.BloomLook, Dt, BloomLookHalfLife);
+        RenderChase chase = take.Chase!;
+
+        chase.Glide(take.BloomLook, Dt);
+        take.Eye = chase.Eye;
+        take.Look = chase.Look;
         MoveCamera(take);
     }
 
-    // Glides to where the bloom is filmed from. The street a burst over the
-    // roofs is filmed from can be behind a building: then it cuts there.
+    // Glides to where the bloom is filmed from, round whatever is in the way.
+    // The way round a building for a burst over it is above the roofs, where
+    // the map is not drawn: then it cuts there.
     private void FindBloom(Take take)
     {
         (take.BloomEye, take.BloomLook) = RenderDirectorUtility.BloomVantage(
@@ -917,19 +871,15 @@ public class RenderDirector
             _replay.FloorUnder
         );
 
-        bool cut =
-            take.Detached
-            && RenderDirectorUtility.BurstsInTheAir(take.Lineup.utility_type)
-            && !RenderDirectorUtility.Reaches(
-                take.Eye,
-                take.BloomEye,
-                _replay.CameraClear(take.Eye, take.BloomEye)
-            );
+        RenderChase chase = take.Chase!;
+        bool straight =
+            !RenderDirectorUtility.BurstsInTheAir(take.Lineup.utility_type)
+            || _replay.CameraHit(take.Eye, take.BloomEye, 0f) == null;
+        bool cut = !straight || !chase.GlideTo(take.BloomEye, take.BloomLook);
 
         if (cut)
         {
-            take.Eye = take.BloomEye;
-            take.Look = take.BloomLook;
+            chase.CutTo(take.BloomEye, take.BloomLook);
         }
 
         _logger.LogInformation(
