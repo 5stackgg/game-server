@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using FiveStack.Entities.Practice;
 using FiveStack.Utilities;
 using Microsoft.Extensions.Logging;
@@ -86,9 +89,18 @@ public class RenderDirector
         public bool Detached;
         public int DetachTick;
         public Vec3? Landing;
+
+        // The bloom's view for where the lineup lands, found before filming.
+        public (Vec3 landing, Vec3 eye, Vec3 look)? Planned;
+
+        public double SlowestMs;
+        public int SlowestAt;
+        public eRenderBeat SlowestBeat;
+        public int MostTraces;
     }
 
     private Take? _take;
+    private bool _warm;
 
     public RenderDirector(
         ISwiftlyCore core,
@@ -246,6 +258,81 @@ public class RenderDirector
             take.GoTicks++;
         }
 
+        eRenderBeat beat = take.Beat;
+        long started = Stopwatch.GetTimestamp();
+
+        Step(take, player, pawn);
+
+        if (beat is eRenderBeat.Follow or eRenderBeat.Bloom)
+        {
+            Count(take, beat, started);
+        }
+    }
+
+    private static void Count(Take take, eRenderBeat beat, long started)
+    {
+        double ms = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+
+        take.MostTraces = Math.Max(take.MostTraces, take.Chase?.Traces ?? 0);
+
+        if (ms > take.SlowestMs)
+        {
+            take.SlowestMs = ms;
+            take.SlowestAt = take.GoTicks;
+            take.SlowestBeat = beat;
+        }
+    }
+
+    private void SayWhatTheCameraCost(Take take)
+    {
+        _logger.LogInformation(
+            "camera cost for {lineup}: longest tick {ms}ms at t={at} ({beat}), at most {traces} chase traces in a tick",
+            take.Lineup.id,
+            take.SlowestMs.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
+            RenderDirectorUtility.Milliseconds(Math.Max(take.SlowestAt, 0)),
+            take.SlowestBeat,
+            take.MostTraces
+        );
+    }
+
+    // Everything the chase runs, compiled and run once before the first take:
+    // done at the first bounce instead, it held that frame up.
+    private void WarmUp(Vec3 at)
+    {
+        if (_warm)
+        {
+            return;
+        }
+
+        _warm = true;
+
+        try
+        {
+            foreach (
+                MethodInfo method in GetType()
+                    .GetMethods(
+                        BindingFlags.Instance
+                            | BindingFlags.Static
+                            | BindingFlags.Public
+                            | BindingFlags.NonPublic
+                            | BindingFlags.DeclaredOnly
+                    )
+                    .Where(method => !method.IsAbstract && !method.ContainsGenericParameters)
+            )
+            {
+                RuntimeHelpers.PrepareMethod(method.MethodHandle);
+            }
+
+            RenderChase.WarmUp(at, _replay.CameraHit);
+        }
+        catch (Exception error)
+        {
+            _logger.LogWarning(error, "unable to warm the render camera up");
+        }
+    }
+
+    private void Step(Take take, IPlayer player, CCSPlayerPawn pawn)
+    {
         StepZoom(take, pawn);
 
         switch (take.Beat)
@@ -314,6 +401,8 @@ public class RenderDirector
 
             ClearUtility();
             take.Cleared = true;
+            WarmUp(take.Feet + new Vec3(0f, 0f, RenderDirectorUtility.AboveHead));
+            PlanBloom(take);
         }
 
         if (take.Tick < SettleTicks)
@@ -806,6 +895,7 @@ public class RenderDirector
     private void Landed(Take take, IPlayer player, Vec3 at)
     {
         CCSPlayerPawn? pawn = player.PlayerPawn;
+        long started = Stopwatch.GetTimestamp();
 
         take.Landing = at;
 
@@ -831,6 +921,7 @@ public class RenderDirector
         );
 
         Enter(take, eRenderBeat.Bloom);
+        Count(take, eRenderBeat.Follow, started);
     }
 
     private void Bloom(Take take, IPlayer player)
@@ -842,6 +933,7 @@ public class RenderDirector
         if (take.Tick >= RenderDirectorUtility.Ticks(RenderDirectorUtility.BloomHoldSeconds(take.Lineup.utility_type)))
         {
             Tell(take, player, "done");
+            SayWhatTheCameraCost(take);
             take.Beat = eRenderBeat.Wrap;
             take.Tick = 0;
         }
@@ -862,14 +954,16 @@ public class RenderDirector
     // the map is not drawn: then it cuts there.
     private void FindBloom(Take take)
     {
-        (take.BloomEye, take.BloomLook) = RenderDirectorUtility.BloomVantage(
-            take.Lineup.utility_type,
-            take.Landing!.Value,
-            take.Feet,
-            take.Direction,
-            _replay.CameraClear,
-            _replay.FloorUnder
-        );
+        Vec3 landing = take.Landing!.Value;
+
+        if (take.Planned is var (planned, eye, look) && (landing - planned).Length() <= PlannedWithin)
+        {
+            (take.BloomEye, take.BloomLook) = (eye, look);
+        }
+        else
+        {
+            (take.BloomEye, take.BloomLook) = Vantage(take, landing);
+        }
 
         RenderChase chase = take.Chase!;
         bool straight =
@@ -889,6 +983,33 @@ public class RenderDirector
             take.BloomEye.y,
             take.BloomEye.z,
             cut
+        );
+    }
+
+    // Where the lineup lands is known before it is thrown, and looking for a
+    // view of it is dozens of traces: not something to do as it goes off.
+    private void PlanBloom(Take take)
+    {
+        Vec3 landing = take.Lineup.detonation_position;
+
+        if (landing.Length() > 0f)
+        {
+            (Vec3 eye, Vec3 look) = Vantage(take, landing);
+            take.Planned = (landing, eye, look);
+        }
+    }
+
+    private const float PlannedWithin = 4f;
+
+    private (Vec3 eye, Vec3 look) Vantage(Take take, Vec3 landing)
+    {
+        return RenderDirectorUtility.BloomVantage(
+            take.Lineup.utility_type,
+            landing,
+            take.Feet,
+            take.Direction,
+            _replay.CameraClear,
+            _replay.FloorUnder
         );
     }
 
@@ -1088,6 +1209,11 @@ public class RenderDirector
         fields.AddRange(detail);
 
         Tell(take, player, "error", fields.ToArray());
+
+        if (take.Chase != null)
+        {
+            SayWhatTheCameraCost(take);
+        }
     }
 
     /// <summary>
