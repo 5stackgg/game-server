@@ -118,7 +118,12 @@ public class RenderChase
         _arc.Add(_arc[^1] + moved);
         _path.Add(at);
         _traces = 0;
-        ExtendRoute(PointsPerTick);
+
+        // Once it is on its way to the bloom, or cut there, it goes nowhere else.
+        if (!_gliding)
+        {
+            ExtendRoute(PointsPerTick);
+        }
     }
 
     public void Detach(Vec3 eye, Vec3 look)

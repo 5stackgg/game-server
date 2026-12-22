@@ -35,6 +35,11 @@ public class RenderBots
     private const float SettledWithin = 24f;
     private const float OpeningShotHeight = 150f;
     private const int GlowSteps = 24;
+    private const float WhiteSeconds = 0.08f;
+    private const float WhiteFadeSeconds = 0.45f;
+    private const float FadeUnits = 512f;
+    private const uint FadeIn = 0x0001;
+    private const uint FadePurge = 0x0010;
     private const int GlowRange = 6000;
     private const int LayersPerTick = 6;
     private const float LabelFontSize = 120f;
@@ -435,7 +440,7 @@ public class RenderBots
             kept.Count,
             _view?.ShowsBurst == true ? "in the picture" : "not in the picture",
             _flight,
-            _view?.Eye
+            _view == null ? "nowhere" : $"{_view.Value.Eye.x:0},{_view.Value.Eye.y:0},{_view.Value.Eye.z:0}"
         );
 
         _placed.RemoveAll(placed => !kept.Contains(placed.Bot));
@@ -524,6 +529,26 @@ public class RenderBots
 
         bot.Teleport(new Vector(at.x, at.y, at.z + 1f), new QAngle(0, placed.Yaw, 0), new Vector(0, 0, 0));
         _placing.Unblock(pawn);
+    }
+
+    // The camera is stood beside somebody being blinded, so it is too, for a
+    // moment. Clear again well before the landing still is taken.
+    public void WhiteOut(IPlayer player)
+    {
+        try
+        {
+            using var fade = _core.NetMessage.Create<CUserMessageFade>();
+
+            fade.Duration = (uint)(WhiteFadeSeconds * FadeUnits);
+            fade.HoldTime = (uint)(WhiteSeconds * FadeUnits);
+            fade.Flags = FadeIn | FadePurge;
+            fade.Color = 0xFFFFFFFF;
+            fade.SendToPlayer(player.PlayerID);
+        }
+        catch (Exception error)
+        {
+            _logger.LogWarning(error, "unable to white the picture out");
+        }
     }
 
     public void LabelFor(Vec3 eye)

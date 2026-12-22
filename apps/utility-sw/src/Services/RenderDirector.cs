@@ -1098,6 +1098,11 @@ public class RenderDirector
         take.Chase?.Flew(at);
         FindBloom(take);
 
+        if (take.OnTheBots)
+        {
+            _bots.WhiteOut(player);
+        }
+
         Tell(
             take,
             player,

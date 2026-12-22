@@ -427,4 +427,29 @@ public class RenderChaseTests
 
         Assert.False(camera.GlideTo(new Vec3(900f, 0f, 200f), new Vec3(700f, 0f, 48f)));
     }
+
+    // The first film from beside the bots: half a second before the burst the
+    // camera was there, and then left them for the grenade.
+    [Fact]
+    public void ACameraThatCutAwayStaysWhileTheGrenadeIsStillFlying()
+    {
+        var chase = new RenderChase(new Vec3(0f, 0f, 100f), (_, _, _) => null);
+        var beside = new Vec3(900f, 200f, 72f);
+        var bot = new Vec3(1100f, 200f, 60f);
+
+        chase.Detach(new Vec3(0f, 0f, 64f), new Vec3(100f, 0f, 64f));
+        chase.CutTo(beside, bot);
+
+        for (int tick = 1; tick <= 128; tick++)
+        {
+            if (tick <= 32)
+            {
+                chase.Flew(new Vec3(tick * 10f, 0f, 100f + (tick * 10f)));
+            }
+
+            chase.Glide(bot, Dt);
+        }
+
+        Assert.True((chase.Eye - beside).Length() < 1f, $"it went to {chase.Eye.x},{chase.Eye.y},{chase.Eye.z}");
+    }
 }
