@@ -2624,15 +2624,36 @@ public partial class UtilityPracticePlugin : BasePlugin
     {
         "sv_grenade_trajectory_prac_pipreview 0",
         "sv_grenade_trajectory_prac_trailtime 0",
-        // What writes "Slow server frame" in red across a corner of the film.
-        "engine_frametime_warnings_enable 0",
     };
+
+    // What writes "Slow server frame" in red across a corner of the film. The
+    // console ignores both of these, so they are set on the cvars themselves.
+    private static readonly (string Name, string Value)[] FrameWarnings = new[]
+    {
+        ("engine_frametime_warnings_enable", "false"),
+        ("sv_long_frame_ms", "10000"),
+    };
+
+    private void HideFrameWarnings()
+    {
+        foreach ((string name, string value) in FrameWarnings)
+        {
+            try
+            {
+                Core.ConVar.FindAsString(name)?.SetInternalAsString(value);
+            }
+            catch (Exception error)
+            {
+                _logger.LogWarning(error, "unable to set {name}", name);
+            }
+        }
+    }
 
     // Said with every render server's log, so a film that still shows the
     // warning says whether the setting took.
     private void SayFrameWarnings()
     {
-        foreach (string name in new[] { "engine_frametime_warnings_enable", "sv_long_frame_ms" })
+        foreach ((string name, _) in FrameWarnings)
         {
             string value = "not found";
 
@@ -2735,6 +2756,7 @@ public partial class UtilityPracticePlugin : BasePlugin
         if (_config.RenderMode)
         {
             Core.Engine.ExecuteCommand(string.Join(";", RenderCfg));
+            HideFrameWarnings();
             Core.Scheduler.DelayBySeconds(1f, SayFrameWarnings);
         }
 
