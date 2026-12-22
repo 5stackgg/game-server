@@ -265,6 +265,33 @@ public class UtilityWireTests
     }
 
     [Fact]
+    public void FlashSpotsComeOutOfTheLibraryAndAreNotSavedBots()
+    {
+        LineupRecord lineup = JsonSerializer
+            .Deserialize<UtilityLibraryRow>(
+                "{\"id\":\"panel-id\",\"flash_spots\":[{\"x\":1,\"y\":2,\"z\":3,\"yaw\":4}]}",
+                PracticeJson.Options
+            )!
+            .ToLineup();
+
+        LineupBot spot = Assert.Single(lineup.flash_spots);
+
+        Assert.Equal((1f, 2f, 3f, 4f), (spot.x, spot.y, spot.z, spot.yaw));
+        Assert.Empty(lineup.bots);
+    }
+
+    [Fact]
+    public void AnOlderPanelSendsNoFlashSpots()
+    {
+        UtilityLibraryRow? row = JsonSerializer.Deserialize<UtilityLibraryRow>(
+            "{\"id\":\"panel-id\"}",
+            PracticeJson.Options
+        );
+
+        Assert.Empty(row!.ToLineup().flash_spots);
+    }
+
+    [Fact]
     public void ALibraryRowWithNoBotsHasAnEmptyList()
     {
         UtilityLibraryRow? row = JsonSerializer.Deserialize<UtilityLibraryRow>(

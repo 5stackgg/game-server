@@ -25,6 +25,7 @@ public class RenderDirector
     private readonly PracticeLibrary _library;
     private readonly PracticeSystem _system;
     private readonly SmokeVoxelRecorder _voxels;
+    private readonly RenderBots _bots;
 
     private const float Dt = 1f / RenderDirectorUtility.TickRate;
 
@@ -58,6 +59,8 @@ public class RenderDirector
         public int Tick;
         public int Attempts;
         public bool Cleared;
+        public bool Rehearsed;
+        public FlashSpots.View? BotView;
         public Vec3 Feet;
         public bool StillSent;
 
@@ -96,7 +99,8 @@ public class RenderDirector
         PracticeReplay replay,
         PracticeLibrary library,
         PracticeSystem system,
-        SmokeVoxelRecorder voxels
+        SmokeVoxelRecorder voxels,
+        RenderBots bots
     )
     {
         _core = core;
@@ -105,6 +109,14 @@ public class RenderDirector
         _library = library;
         _system = system;
         _voxels = voxels;
+        _bots = bots;
+    }
+
+    public bool HasBots => _bots.Active;
+
+    public void OnBotBlinded(IPlayer bot, float seconds)
+    {
+        _bots.OnBlinded(bot, seconds);
     }
 
     public void Stage(IPlayer player, string lineupId, bool refreshed = false)
@@ -314,6 +326,28 @@ public class RenderDirector
 
             ClearUtility();
             take.Cleared = true;
+            take.Rehearsed = !_bots.Start(player, take.Lineup);
+        }
+
+        if (!take.Rehearsed)
+        {
+            take.Tick = 0;
+
+            if (!_bots.Rehearse(player))
+            {
+                return;
+            }
+
+            take.Rehearsed = true;
+            take.BotView = _bots.FindView(take.Feet);
+            ClearUtility();
+
+            Vec3? again = _replay.Stage(player, take.Lineup);
+
+            if (again != null)
+            {
+                take.Feet = again.Value;
+            }
         }
 
         if (take.Tick < SettleTicks)
@@ -738,6 +772,12 @@ public class RenderDirector
 
             take.Detached = true;
             Shot(take, player, "follow", "camera");
+
+            // Seconds before it bursts, and only now that the eyes are done with.
+            if (take.BotView != null)
+            {
+                _bots.TakeTheirPlaces();
+            }
         }
 
         chase.Step((take.Tick - take.DetachTick) * Dt, bounced, Dt);
@@ -768,6 +808,8 @@ public class RenderDirector
     public void OnDetonated(uint entityIndex, Vec3 at)
     {
         Take? take = _take;
+
+        _bots.OnDetonated(entityIndex, at);
 
         if (take == null || take.Beat != eRenderBeat.Follow || take.ProjectileIndex != entityIndex)
         {
@@ -837,9 +879,17 @@ public class RenderDirector
     {
         FrameBloom(take);
 
-        Still(take, player, RenderDirectorUtility.LandingStillSeconds(take.Lineup.utility_type), "landing");
+        bool bots = take.BotView != null;
+        float still = bots
+            ? FlashSpots.StillSeconds
+            : RenderDirectorUtility.LandingStillSeconds(take.Lineup.utility_type);
+        float hold = bots
+            ? FlashSpots.HoldSeconds
+            : RenderDirectorUtility.BloomHoldSeconds(take.Lineup.utility_type);
 
-        if (take.Tick >= RenderDirectorUtility.Ticks(RenderDirectorUtility.BloomHoldSeconds(take.Lineup.utility_type)))
+        Still(take, player, still, "landing");
+
+        if (take.Tick >= RenderDirectorUtility.Ticks(hold))
         {
             Tell(take, player, "done");
             take.Beat = eRenderBeat.Wrap;
@@ -870,6 +920,13 @@ public class RenderDirector
             _replay.CameraClear,
             _replay.FloorUnder
         );
+
+        if (take.BotView is FlashSpots.View view)
+        {
+            take.BloomEye = view.Eye;
+            take.BloomLook = view.Look;
+            _bots.LabelFor(view.Eye);
+        }
 
         RenderChase chase = take.Chase!;
         bool straight =
@@ -1103,6 +1160,7 @@ public class RenderDirector
             return;
         }
 
+        _bots.Clear();
 
         IPlayer? player = _system.Find(take.SteamId);
         CCSPlayerPawn? pawn = player?.PlayerPawn;

@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using SwiftlyS2.Shared;
 using SwiftlyS2.Shared.Events;
 using SwiftlyS2.Shared.Players;
+using SwiftlyS2.Shared.ProtobufDefinitions;
 using SwiftlyS2.Shared.Plugins;
 using static SwiftlyS2.Shared.Helper;
 using SwiftlyS2.Shared.GameEventDefinitions;
@@ -46,12 +47,14 @@ public partial class UtilityPracticePlugin : BasePlugin
     private PracticeSolver _solver = null!;
     private PracticeDiscovery _discovery = null!;
     private RenderDirector _director = null!;
+    private BotPlacing _placing = null!;
     private SmokeVoxelRecorder _voxels = null!;
 
     private CancellationTokenSource? _secondTimer;
     private CancellationTokenSource? _refillTimer;
 
     private EventDelegates.OnTick? _tickHandler;
+    private Guid? _frameTimeHook;
     private EventDelegates.OnEntityCreated? _entityCreatedHandler;
     private EventDelegates.OnEntitySpawned? _entitySpawnedHandler;
     private readonly HashSet<ulong> _welcomed = new();
@@ -116,6 +119,8 @@ public partial class UtilityPracticePlugin : BasePlugin
             .AddSingleton<GrenadeEmitter>()
             .AddSingleton<PracticeSolver>()
             .AddSingleton<PracticeDiscovery>()
+            .AddSingleton<BotPlacing>()
+            .AddSingleton<RenderBots>()
             .AddSingleton<RenderDirector>()
             .AddSingleton<SmokeVoxelRecorder>()
             .AddSingleton<HudKit>()
@@ -139,6 +144,7 @@ public partial class UtilityPracticePlugin : BasePlugin
         _solver = _serviceProvider.GetRequiredService<PracticeSolver>();
         _discovery = _serviceProvider.GetRequiredService<PracticeDiscovery>();
         _director = _serviceProvider.GetRequiredService<RenderDirector>();
+        _placing = _serviceProvider.GetRequiredService<BotPlacing>();
         _voxels = _serviceProvider.GetRequiredService<SmokeVoxelRecorder>();
         _hud = ResolveHud();
         _prompt = _serviceProvider.GetRequiredService<HudPrompt>();
@@ -203,6 +209,13 @@ public partial class UtilityPracticePlugin : BasePlugin
 
         _tickHandler = OnGameTick;
         Core.Event.OnTick += _tickHandler;
+
+        // What the client writes as "Slow server frame" across a corner of the
+        // picture. Nobody plays on a render server to be told.
+        if (_config.RenderMode)
+        {
+            _frameTimeHook = Core.NetMessage.HookServerMessage<CUserMessageServerFrameTime>(_ => HookResult.Stop);
+        }
         WireKeys();
         WireAfk();
 
@@ -497,6 +510,11 @@ public partial class UtilityPracticePlugin : BasePlugin
             Core.Event.OnTick -= _tickHandler;
         }
 
+        if (_frameTimeHook != null)
+        {
+            Core.NetMessage.Unhook(_frameTimeHook.Value);
+        }
+
         if (_entityCreatedHandler != null)
         {
             Core.Event.OnEntityCreated -= _entityCreatedHandler;
@@ -706,7 +724,7 @@ public partial class UtilityPracticePlugin : BasePlugin
         string side = pawn.TeamNum == 3 ? "t" : "ct";
 
         Core.Engine.ExecuteCommand("sv_cheats 1;" + string.Join(";", BotsCfg));
-        MakeRoomOn(side == "ct" ? Team.CT : Team.T);
+        _placing.MakeRoomOn(side == "ct" ? Team.CT : Team.T, MaxBots);
         Core.Engine.ExecuteCommand(string.Join(";", spots.Select(_ => $"bot_add_{side}")));
 
         _logger.LogInformation(
@@ -727,43 +745,6 @@ public partial class UtilityPracticePlugin : BasePlugin
     public const int MaxBots = 5;
 
     private ulong _botsAskedBy;
-
-    // The engine turns a bot away once its side holds as many players as the
-    // side has room for, and after a map change it can count no room at all:
-    // "Team is full" on an empty side. Nothing here plays a real round, so the
-    // side is given room for every bot it may be asked for.
-    private void MakeRoomOn(Team team)
-    {
-        CCSGameRules? rules = Core.EntitySystem.GetGameRules();
-
-        if (rules == null)
-        {
-            return;
-        }
-
-        bool ct = team == Team.CT;
-        int players = ct ? rules.NumCT : rules.NumTerrorist;
-        int room = players + MaxBots;
-
-        _logger.LogInformation(
-            "room on {team} before a bot: {players} on it, max {max}, spawns {spawns}",
-            team,
-            players,
-            ct ? rules.MaxNumCTs : rules.MaxNumTerrorists,
-            ct ? rules.SpawnPointCount_CT : rules.SpawnPointCount_Terrorist
-        );
-
-        if (ct)
-        {
-            rules.MaxNumCTs = Math.Max(rules.MaxNumCTs, room);
-            rules.SpawnPointCount_CT = Math.Max(rules.SpawnPointCount_CT, room);
-        }
-        else
-        {
-            rules.MaxNumTerrorists = Math.Max(rules.MaxNumTerrorists, room);
-            rules.SpawnPointCount_Terrorist = Math.Max(rules.SpawnPointCount_Terrorist, room);
-        }
-    }
 
     private int BotsInGame()
     {
@@ -1001,29 +982,7 @@ public partial class UtilityPracticePlugin : BasePlugin
                 new Vector(0, 0, 0)
             );
 
-            Unblock(pawn);
-        }
-    }
-
-    // A bot is put where the player is standing, so it starts inside them,
-    // and one on the other side is solid whatever mp_solid_teammates says.
-    // Debris stands on the world and is in nobody's way. A respawn undoes it,
-    // so it is set every time a bot is stood on its spot.
-    private void Unblock(CCSPlayerPawn pawn)
-    {
-        try
-        {
-            CCollisionProperty collision = pawn.Collision;
-
-            collision.CollisionGroup = (byte)CollisionGroup.Debris;
-            collision.CollisionGroupUpdated();
-            collision.CollisionAttribute.CollisionGroup = (byte)CollisionGroup.Debris;
-            collision.CollisionAttribute.CollisionGroupUpdated();
-            pawn.CollisionRulesChanged();
-        }
-        catch (Exception error)
-        {
-            _logger.LogWarning(error, "unable to make a placed bot non-solid");
+            _placing.Unblock(pawn);
         }
     }
 
@@ -2772,7 +2731,10 @@ public partial class UtilityPracticePlugin : BasePlugin
         // has brought in the bot that owns its grenades.
         if (_bots.Count == 0 && !_discovery.IsBusy)
         {
-            Core.Engine.ExecuteCommand(string.Join(";", NoBotsCfg));
+            if (!_director.HasBots)
+            {
+                Core.Engine.ExecuteCommand(string.Join(";", NoBotsCfg));
+            }
         }
         else
         {

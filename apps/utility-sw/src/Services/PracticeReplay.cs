@@ -761,6 +761,39 @@ public partial class PracticeReplay
 
     private const float FloorRange = 2048f;
 
+    /// <summary>
+    /// Where a player put here comes to rest, or null when there is no room for
+    /// one or no floor within a step.
+    /// </summary>
+    public Vec3? RoomToStand(Vec3 position)
+    {
+        try
+        {
+            var hull = new BBox_t
+            {
+                Mins = new Vector(-PlayerHalfWidth, -PlayerHalfWidth, 0f),
+                Maxs = new Vector(PlayerHalfWidth, PlayerHalfWidth, PlayerHeight),
+            };
+            var trace = _core.Trace.TracePlayerBBox(
+                new Vector(position.x, position.y, position.z + StepHeight),
+                new Vector(position.x, position.y, position.z - PlayerHeight),
+                hull,
+                SkipMarkersAndPlayers()
+            );
+
+            return trace.DidHit && !trace.StartInSolid
+                ? new Vec3(position.x, position.y, trace.EndPos.Z)
+                : null;
+        }
+        catch (Exception error)
+        {
+            _logger.LogWarning(error, "unable to look for room to stand a render bot");
+            return null;
+        }
+    }
+
+    private const float StepHeight = 18f;
+
     // A point this close to where the trace stopped is the thing that was
     // being looked for, not something in front of it.
     private const float SeenWithinUnits = 24f;
