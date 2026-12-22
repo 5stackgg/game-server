@@ -693,28 +693,106 @@ public partial class PracticeReplay
     // a wall.
     public Vec3 CameraClear(Vec3 subject, Vec3 eye)
     {
+        return RenderDirectorUtility.Unobstructed(subject, eye, CameraHit(subject, eye, 0f), CameraWallMargin);
+    }
+
+    /// <summary>
+    /// Where a camera this wide (half its width, 0 for a line) is stopped on the
+    /// way from one point to another, or null when the way is clear.
+    /// </summary>
+    public Vec3? CameraHit(Vec3 from, Vec3 to, float half)
+    {
         try
         {
-            var trace = _core.Trace.TraceShapeLine(
-                new Vector(subject.x, subject.y, subject.z),
-                new Vector(eye.x, eye.y, eye.z),
-                SkipMarkersAndPlayers()
-            );
+            var start = new Vector(from.x, from.y, from.z);
+            var end = new Vector(to.x, to.y, to.z);
 
-            Vec3? hit = trace.DidHit
+            if (half > 0f)
+            {
+                var body = new BBox_t
+                {
+                    Mins = new Vector(-half, -half, -half),
+                    Maxs = new Vector(half, half, half),
+                };
+                var swept = _core.Trace.TracePlayerBBox(start, end, body, SkipMarkersAndPlayers());
+
+                // Already against a wall, a box says nothing about the way out.
+                if (!swept.StartInSolid)
+                {
+                    return swept.DidHit
+                        ? new Vec3(swept.EndPos.X, swept.EndPos.Y, swept.EndPos.Z)
+                        : null;
+                }
+            }
+
+            var trace = _core.Trace.TraceShapeLine(start, end, SkipMarkersAndPlayers());
+
+            return trace.DidHit
                 ? new Vec3(trace.EndPos.X, trace.EndPos.Y, trace.EndPos.Z)
                 : null;
-
-            return RenderDirectorUtility.Unobstructed(subject, eye, hit, CameraWallMargin);
         }
         catch (Exception error)
         {
             _logger.LogWarning(error, "unable to trace a render camera");
-            return eye;
+            return null;
         }
     }
 
     private const float CameraWallMargin = 12f;
+
+    public float? FloorUnder(Vec3 point)
+    {
+        try
+        {
+            var trace = _core.Trace.TraceShapeLine(
+                new Vector(point.x, point.y, point.z),
+                new Vector(point.x, point.y, point.z - FloorRange),
+                SkipMarkersAndPlayers()
+            );
+
+            return trace.DidHit && !trace.StartInSolid ? trace.EndPos.Z : null;
+        }
+        catch (Exception error)
+        {
+            _logger.LogWarning(error, "unable to look for the floor under a render camera");
+            return null;
+        }
+    }
+
+    private const float FloorRange = 2048f;
+
+    /// <summary>
+    /// Where a player put here comes to rest, or null when there is no room for
+    /// one or no floor within a step.
+    /// </summary>
+    public Vec3? RoomToStand(Vec3 position)
+    {
+        try
+        {
+            var hull = new BBox_t
+            {
+                Mins = new Vector(-PlayerHalfWidth, -PlayerHalfWidth, 0f),
+                Maxs = new Vector(PlayerHalfWidth, PlayerHalfWidth, PlayerHeight),
+            };
+            var trace = _core.Trace.TracePlayerBBox(
+                new Vector(position.x, position.y, position.z + StepHeight),
+                new Vector(position.x, position.y, position.z - PlayerHeight),
+                hull,
+                SkipMarkersAndPlayers()
+            );
+
+            return trace.DidHit && !trace.StartInSolid
+                ? new Vec3(position.x, position.y, trace.EndPos.Z)
+                : null;
+        }
+        catch (Exception error)
+        {
+            _logger.LogWarning(error, "unable to look for room to stand a render bot");
+            return null;
+        }
+    }
+
+    private const float StepHeight = 18f;
 
     // A point this close to where the trace stopped is the thing that was
     // being looked for, not something in front of it.

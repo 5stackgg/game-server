@@ -36,7 +36,7 @@ public partial class FiveStackPlugin
             {
                 { "time", DateTime.Now },
                 { "match_map_id", match.GetActiveMapId() ?? matchData.current_match_map_id },
-                { "round", _gameServer.GetCurrentRound() },
+                { "round", _gameServer.GetPlayedRound() },
                 { "type", "Decoy" },
                 { "attacker_steam_id", thrower.SteamID.ToString() },
                 { "attacker_location_coordinates", $"{@event.X},{@event.Y},{@event.Z}" },
@@ -72,7 +72,7 @@ public partial class FiveStackPlugin
             {
                 { "time", DateTime.Now },
                 { "match_map_id", match.GetActiveMapId() ?? matchData.current_match_map_id },
-                { "round", _gameServer.GetCurrentRound() },
+                { "round", _gameServer.GetPlayedRound() },
                 { "type", "HighExplosive" },
                 { "attacker_steam_id", thrower.SteamID.ToString() },
                 { "attacker_location_coordinates", $"{@event.X},{@event.Y},{@event.Z}" },
@@ -108,7 +108,7 @@ public partial class FiveStackPlugin
             {
                 { "time", DateTime.Now },
                 { "match_map_id", match.GetActiveMapId() ?? matchData.current_match_map_id },
-                { "round", _gameServer.GetCurrentRound() },
+                { "round", _gameServer.GetPlayedRound() },
                 { "type", "Flash" },
                 { "attacker_steam_id", thrower.SteamID.ToString() },
                 { "attacker_location_coordinates", $"{@event.X},{@event.Y},{@event.Z}" },
@@ -144,7 +144,7 @@ public partial class FiveStackPlugin
             {
                 { "time", DateTime.Now },
                 { "match_map_id", match.GetActiveMapId() ?? matchData.current_match_map_id },
-                { "round", _gameServer.GetCurrentRound() },
+                { "round", _gameServer.GetPlayedRound() },
                 { "type", "Molotov" },
                 { "attacker_steam_id", thrower.SteamID.ToString() },
                 { "attacker_location_coordinates", $"{@event.X},{@event.Y},{@event.Z}" },
@@ -180,7 +180,7 @@ public partial class FiveStackPlugin
             {
                 { "time", DateTime.Now },
                 { "match_map_id", match.GetActiveMapId() ?? matchData.current_match_map_id },
-                { "round", _gameServer.GetCurrentRound() },
+                { "round", _gameServer.GetPlayedRound() },
                 { "type", "Smoke" },
                 { "attacker_steam_id", thrower.SteamID.ToString() },
                 { "attacker_location_coordinates", $"{@event.X},{@event.Y},{@event.Z}" },
@@ -222,7 +222,7 @@ public partial class FiveStackPlugin
             {
                 { "time", DateTime.Now },
                 { "match_map_id", match.GetActiveMapId() ?? matchData.current_match_map_id },
-                { "round", _gameServer.GetCurrentRound() },
+                { "round", _gameServer.GetPlayedRound() },
                 { "attacker_steam_id", attacker.SteamID.ToString() },
                 { "attacked_steam_id", blindedPlayer.SteamID.ToString() },
                 { "duration", @event.BlindDuration },
