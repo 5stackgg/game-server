@@ -35,14 +35,14 @@ public class RenderBots
     private const float SettledWithin = 24f;
     private const float OpeningShotHeight = 150f;
     private const int GlowSteps = 24;
-    private const float WhiteSeconds = 0.08f;
+    private const float WhiteSeconds = 0.05f;
     private const float WhiteFadeSeconds = 0.45f;
     private const float FadeUnits = 512f;
     private const uint FadeIn = 0x0001;
     private const uint FadePurge = 0x0010;
     private const int GlowRange = 6000;
-    private const int LayersPerTick = 6;
-    private const float LabelFontSize = 120f;
+    private const float WhiteAfterSeconds = 0.06f;
+    private const float FollowedSeconds = 0.4f;
 
     private const string StandStill =
         "sv_cheats 1;bot_quota_mode normal;bot_join_after_player 0;bot_zombie 1;bot_stop 1;bot_freeze 1;"
@@ -57,10 +57,8 @@ public class RenderBots
     private readonly List<LineupBot> _spots = new();
     private readonly List<Placed> _placed = new();
     private readonly Dictionary<int, int> _respawned = new();
-    private readonly List<CPointWorldText> _labels = new();
     private readonly Queue<Placed> _toStand = new();
-    private readonly Queue<Placed> _toLabel = new();
-    private readonly Queue<Action> _layers = new();
+    private readonly Queue<Placed> _toLight = new();
     private readonly List<CDynamicProp> _glows = new();
 
     private FlashRehearsal? _rehearsal;
@@ -74,7 +72,8 @@ public class RenderBots
     private int _flight;
     private FlashSpots.View? _view;
     private Vec3 _burst;
-    private Vec3? _labelledFor;
+    private int _whiteAt;
+    private IPlayer? _whiteFor;
     private bool _filming;
 
     public RenderBots(
@@ -95,8 +94,20 @@ public class RenderBots
     public bool Active => _rehearsal != null;
 
     // Ticks from the throw to when the camera goes to the bots. The filmed
-    // throw is the rehearsed one again, so it takes as long.
-    public int CutAt => _flight - RenderDirectorUtility.Ticks(FlashSpots.LeadSeconds);
+    // throw is the rehearsed one again, so it takes as long. With no time left
+    // to follow the grenade properly, it goes as soon as the bots are stood.
+    public int CutAt
+    {
+        get
+        {
+            int leaves = RenderDirectorUtility.Ticks(RenderDirectorUtility.DetachSeconds);
+            int cut = _flight - RenderDirectorUtility.Ticks(FlashSpots.LeadSeconds);
+
+            return cut - leaves >= RenderDirectorUtility.Ticks(FollowedSeconds)
+                ? cut
+                : leaves + (_placed.Count * 2) + 1;
+        }
+    }
 
     // False when this lineup is filmed without bots.
     public bool Start(IPlayer player, LineupRecord lineup)
@@ -132,14 +143,14 @@ public class RenderBots
             }
         }
 
-        List<LineupBot> tried = FlashSpots.Tried(_spots, room);
+        List<LineupBot> tried = FlashSpots.Tried(_spots, room, lineup.detonation_position, _replay.CameraHit);
 
         _spots.Clear();
         _spots.AddRange(tried);
 
         if (_spots.Count == 0)
         {
-            _logger.LogInformation("none of the {sent} flash spots has room for a bot", lineup.flash_spots.Count);
+            _logger.LogInformation("none of the {sent} flash spots has room for a bot and sees the burst", lineup.flash_spots.Count);
             return false;
         }
 
@@ -256,17 +267,15 @@ public class RenderBots
         {
             Stand(next, _filming ? next.Spot : next.Waits);
         }
-        else if (_layers.Count > 0)
-        {
-            for (int layer = 0; layer < LayersPerTick && _layers.TryDequeue(out Action? write); layer++)
-            {
-                write();
-            }
-        }
-        else if (_labelledFor != null && _toLabel.TryDequeue(out Placed? blinded))
+        else if (_toLight.TryDequeue(out Placed? blinded))
         {
             Light(blinded);
-            Label(blinded);
+        }
+
+        if (_whiteFor != null && _tick >= _whiteAt)
+        {
+            WhiteOut(_whiteFor);
+            _whiteFor = null;
         }
 
         if (_tick % (RenderDirectorUtility.TickRate / GlowSteps) == 0)
@@ -393,21 +402,25 @@ public class RenderBots
     }
 
     // The blinding is announced before the burst is, so both steps listen.
-    public void OnBlinded(IPlayer bot, float seconds)
+    // Answers with where to write how long, for one the film shows.
+    public (float x, float y)? OnBlinded(IPlayer bot, float seconds)
     {
         Placed? placed = _placed.FirstOrDefault(placed => placed.Bot == bot.PlayerID);
 
         if (placed == null)
         {
-            return;
+            return null;
         }
 
         if (_filming)
         {
             placed.Seconds = seconds;
             placed.BlindedAt = _tick;
-            _toLabel.Enqueue(placed);
-            return;
+            _toLight.Enqueue(placed);
+
+            return _view == null || seconds < FlashSpots.ShortestBlind
+                ? null
+                : FlashSpots.OnScreen(_view.Value, placed.Spot + new Vec3(0f, 0f, FlashSpots.BodyHeight));
         }
 
         if (_rehearsal?.Step is eRehearsalStep.Flying or eRehearsalStep.Reading)
@@ -422,6 +435,8 @@ public class RenderBots
         {
             pawn.FlashDuration = 0f;
         }
+
+        return null;
     }
 
     private void Settle()
@@ -434,13 +449,15 @@ public class RenderBots
 
         HashSet<int> kept = (_view?.Bots ?? []).Select(bot => bot.Bot).ToHashSet();
 
+        string shown = _view == null
+            ? "nobody can be shown"
+            : $"showing {kept.Count} from {_view.Value.Eye.x:0},{_view.Value.Eye.y:0},{_view.Value.Eye.z:0}, "
+                + $"burst {(_view.Value.ShowsBurst ? "in" : "out of")} the picture";
+
         _logger.LogInformation(
-            "flash bots: blinded for {seconds}, filming {kept}, burst {burst} after {flight} ticks, from {eye}",
+            "flash bots blinded for {seconds}; {shown}",
             string.Join(" ", readings.Select(reading => FlashSpots.Label(reading.Seconds))),
-            kept.Count,
-            _view?.ShowsBurst == true ? "in the picture" : "not in the picture",
-            _flight,
-            _view == null ? "nowhere" : $"{_view.Value.Eye.x:0},{_view.Value.Eye.y:0},{_view.Value.Eye.z:0}"
+            shown
         );
 
         _placed.RemoveAll(placed => !kept.Contains(placed.Bot));
@@ -531,9 +548,16 @@ public class RenderBots
         _placing.Unblock(pawn);
     }
 
-    // The camera is stood beside somebody being blinded, so it is too, for a
-    // moment. Clear again well before the landing still is taken.
-    public void WhiteOut(IPlayer player)
+    // A flash shows for a few frames before anybody it catches goes blind, and
+    // so it does here: the burst first, then white. Clear again well before the
+    // landing still is taken.
+    public void Burst(IPlayer player)
+    {
+        _whiteFor = player;
+        _whiteAt = _tick + RenderDirectorUtility.Ticks(WhiteAfterSeconds);
+    }
+
+    private void WhiteOut(IPlayer player)
     {
         try
         {
@@ -548,88 +572,6 @@ public class RenderBots
         catch (Exception error)
         {
             _logger.LogWarning(error, "unable to white the picture out");
-        }
-    }
-
-    public void LabelFor(Vec3 eye)
-    {
-        _labelledFor = eye;
-    }
-
-    // One text is a thin line on whatever wall is behind it. Several, a little
-    // apart, are bold, and dark ones behind them are an edge.
-    private void Label(Placed placed)
-    {
-        if (!_filming || _labelledFor == null || placed.Seconds < FlashSpots.ShortestBlind)
-        {
-            return;
-        }
-
-        Vec3 eye = _labelledFor.Value;
-        float height = FlashSpots.LabelHeight(eye, placed.Spot);
-        Vec3 at = placed.Spot + new Vec3(0f, 0f, FlashSpots.HeadHeight + FlashSpots.LabelRise);
-        (float pitch, float yaw) = RenderDirectorUtility.LookAt(eye, at);
-        Vec3 right = RenderDirectorUtility.Forward(0f, yaw - 90f);
-        Vec3 up = RenderDirectorUtility.Forward(pitch - 90f, yaw);
-        Vec3 behind = RenderDirectorUtility.Forward(pitch, yaw);
-        string words = FlashSpots.Label(placed.Seconds);
-
-        void Layer(float across, float rise, float back, Color color)
-        {
-            Vec3 layer = at + (right * (across * height)) + (up * (rise * height)) + (behind * back);
-
-            _layers.Enqueue(() => Write(words, layer, pitch, yaw, height, color));
-        }
-
-        for (int turn = 0; turn < 360; turn += 45)
-        {
-            (float sin, float cos) = MathF.SinCos(turn * MathF.PI / 180f);
-
-            Layer(cos * 0.09f, sin * 0.09f, 1.5f, new Color(10, 10, 10, 255));
-        }
-
-        foreach ((float across, float rise) in new[] { (-0.03f, -0.03f), (0.03f, -0.03f), (-0.03f, 0.03f), (0.03f, 0.03f) })
-        {
-            Layer(across, rise, 0f, new Color(255, 255, 255, 255));
-        }
-    }
-
-    private void Write(string words, Vec3 at, float pitch, float yaw, float height, Color color)
-    {
-        try
-        {
-            CPointWorldText text = _core.EntitySystem.CreateEntityByDesignerName<CPointWorldText>("point_worldtext");
-
-            if (!text.IsValid)
-            {
-                return;
-            }
-
-            text.MessageText = words;
-            text.FontName = "Arial Black";
-            text.FontSize = LabelFontSize;
-            text.WorldUnitsPerPx = height / LabelFontSize;
-            text.Color = color;
-            text.Enabled = true;
-            text.Fullbright = true;
-            text.JustifyHorizontal = PointWorldTextJustifyHorizontal_t.POINT_WORLD_TEXT_JUSTIFY_HORIZONTAL_CENTER;
-            text.JustifyVertical = PointWorldTextJustifyVertical_t.POINT_WORLD_TEXT_JUSTIFY_VERTICAL_BOTTOM;
-            text.ReorientMode = PointWorldTextReorientMode_t.POINT_WORLD_TEXT_REORIENT_NONE;
-            text.DispatchSpawn(PracticeReplay.MarkerKeys());
-
-            // Text is laid along its own x and up its own y; this stands it up
-            // square to the camera.
-            text.Teleport(
-                new Vector(at.x, at.y, at.z),
-                new QAngle(0, yaw + 270f, 90f - pitch),
-                new Vector(0, 0, 0)
-            );
-
-            _labels.Add(text);
-        }
-        catch (Exception error)
-        {
-            _logger.LogWarning(error, "unable to write how long a bot was blinded");
         }
     }
 
@@ -729,14 +671,6 @@ public class RenderBots
 
     public void Clear()
     {
-        foreach (CPointWorldText label in _labels)
-        {
-            if (label.IsValid)
-            {
-                label.Despawn();
-            }
-        }
-
         foreach (CDynamicProp glow in _glows)
         {
             if (glow.IsValid)
@@ -745,8 +679,6 @@ public class RenderBots
             }
         }
 
-        _labels.Clear();
-        _layers.Clear();
         _glows.Clear();
         _view = null;
         _flight = 0;
@@ -754,13 +686,13 @@ public class RenderBots
         _placed.Clear();
         _respawned.Clear();
         _toStand.Clear();
-        _toLabel.Clear();
+        _toLight.Clear();
         _tick = 0;
         _roundWait = 0;
         _nonePlaced = 0;
         _lineup = null;
         _trial = null;
-        _labelledFor = null;
+        _whiteFor = null;
         _filming = false;
 
         if (_rehearsal == null)

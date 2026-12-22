@@ -14,12 +14,17 @@ public class FlashSpotsTests
         return new FlashSpots.Blinded(bot, new Vec3(x, y, 0f), yaw, seconds);
     }
 
+    private static readonly Vec3 High = new Vec3(0f, 0f, 500f);
+
+    private static List<LineupBot> Tried(IReadOnlyList<LineupBot> sent, int most)
+    {
+        return FlashSpots.Tried(sent, most, High, (_, _, _) => null);
+    }
+
     [Fact]
     public void ASpotOnTopOfAnotherIsNotTried()
     {
-        List<LineupBot> tried = FlashSpots.Tried(new[] { Spot(0f), Spot(40f), Spot(80f) }, 10);
-
-        Assert.Equal(new[] { 0f, 80f }, tried.Select(spot => spot.x));
+        Assert.Equal(new[] { 0f, 80f }, Tried(new[] { Spot(0f), Spot(40f), Spot(80f) }, 10).Select(spot => spot.x));
     }
 
     [Fact]
@@ -27,10 +32,34 @@ public class FlashSpotsTests
     {
         LineupBot[] many = Enumerable.Range(0, 30).Select(i => Spot(i * 100f)).ToArray();
 
-        Assert.Equal(3, FlashSpots.Tried(many, 3).Count);
-        Assert.Equal(FlashSpots.MostTried, FlashSpots.Tried(many, 63).Count);
-        Assert.Empty(FlashSpots.Tried(many, 0));
-        Assert.Empty(FlashSpots.Tried(many, -1));
+        Assert.Equal(3, Tried(many, 3).Count);
+        Assert.Equal(FlashSpots.MostTried, Tried(many, 63).Count);
+        Assert.Empty(Tried(many, 0));
+        Assert.Empty(Tried(many, -1));
+    }
+
+    [Fact]
+    public void ASpotTheBurstCannotBeSeenFromIsNotTried()
+    {
+        List<LineupBot> tried = FlashSpots.Tried(
+            new[] { Spot(-300f), Spot(300f) },
+            10,
+            High,
+            (_, to, _) => to.x < 0f ? to : null
+        );
+
+        Assert.Equal(new[] { 300f }, tried.Select(spot => spot.x));
+    }
+
+    // Twelve were tried in the film before this one, and eleven looked away.
+    [Fact]
+    public void SpotsThatLookAtTheBurstAreTriedFirst()
+    {
+        LineupBot away = Spot(-600f);
+        LineupBot at = Spot(-900f);
+        away.yaw = 180f;
+
+        Assert.Equal(new[] { -900f }, Tried(new[] { away, at }, 1).Select(spot => spot.x));
     }
 
     [Fact]
@@ -94,14 +123,56 @@ public class FlashSpotsTests
 
     private static void ShownWhole(FlashSpots.View view)
     {
+        Assert.InRange(view.Bots.Count, 1, FlashSpots.MostShown);
         Assert.All(view.Bots, bot =>
         {
-            float top =
-                FlashSpots.HeadHeight + FlashSpots.LabelRise + FlashSpots.LabelHeight(view.Eye, bot.Feet);
+            Assert.True(InShort(view, bot.Feet + new Vec3(0f, 0f, 10f)));
+            Assert.True(InShort(view, bot.Feet + new Vec3(0f, 0f, FlashSpots.HeadHeight)));
 
-            Assert.True(InShort(view, bot.Feet + new Vec3(0f, 0f, 1f)));
-            Assert.True(InShort(view, bot.Feet + new Vec3(0f, 0f, top)));
+            (float x, float y) = FlashSpots.OnScreen(view, bot.Feet + new Vec3(0f, 0f, FlashSpots.BodyHeight));
+
+            // Half a time wide, and a time tall.
+            Assert.InRange(x, 0.342f + 0.034f, 0.658f - 0.034f);
+            Assert.InRange(y, 0.07f, 1f);
         });
+    }
+
+    [Fact]
+    public void ThreeBotsAndTheBurstAreInOnePicture()
+    {
+        var burst = new Vec3(0f, 0f, 260f);
+        FlashSpots.View view = Vantage(
+            burst,
+            Blinded(0, -120f, 0f, 4f),
+            Blinded(1, 0f, 60f, 3.5f),
+            Blinded(2, 120f, 0f, 3f),
+            Blinded(3, 0f, -80f, 1f)
+        )!.Value;
+
+        Assert.Equal(3, view.Bots.Count);
+        Assert.True(view.ShowsBurst);
+        ShownWhole(view);
+    }
+
+    [Fact]
+    public void WhereTheTimeIsWrittenIsWhereTheHeadIs()
+    {
+        var view = new FlashSpots.View(
+            new Vec3(0f, 0f, 0f),
+            new Vec3(100f, 0f, 0f),
+            Array.Empty<FlashSpots.Blinded>(),
+            false
+        );
+
+        Assert.Equal(0.5f, FlashSpots.OnScreen(view, new Vec3(300f, 0f, 0f)).x, 3);
+
+        // Left of the camera is left in the picture, and up is up: 90 degrees
+        // of a 4:3 picture is 4/3 to the side at 16:9, and 3/4 up.
+        (float x, float y) = FlashSpots.OnScreen(view, new Vec3(300f, 200f, 112.5f));
+
+        Assert.Equal(0.25f, x, 3);
+        Assert.Equal(0.25f, y, 3);
+        Assert.Equal("0.2500", FlashSpots.Share(x));
     }
 
     [Fact]
@@ -117,9 +188,9 @@ public class FlashSpotsTests
         ShownWhole(view);
     }
 
-    // The film before this one: bots a hundred pixels tall, down the street.
+    // Far enough back to see where they are, near enough to see who they are.
     [Fact]
-    public void ABotIsNeverFarAway()
+    public void ABotIsNeitherFarAwayNorAllThereIsToSee()
     {
         FlashSpots.View view = Vantage(
             new Vec3(0f, 0f, 300f),
@@ -128,7 +199,7 @@ public class FlashSpotsTests
             Blinded(2, 200f, -550f, 2f)
         )!.Value;
 
-        Assert.All(view.Bots, bot => Assert.InRange((bot.Feet - view.Eye).Length(), 100f, 400f));
+        Assert.All(view.Bots, bot => Assert.InRange((bot.Feet - view.Eye).Length(), 260f, 720f));
         ShownWhole(view);
     }
 
@@ -148,7 +219,7 @@ public class FlashSpotsTests
         (float across, float up) = Off(view, burst);
 
         Assert.True(view.ShowsBurst);
-        Assert.True(across <= 40.1f && up <= 36f);
+        Assert.True(across <= 40.1f && up <= 36.8f);
         ShownWhole(view);
     }
 
@@ -174,7 +245,7 @@ public class FlashSpotsTests
         Assert.Null(Vantage(new Vec3(0f, 0f, 300f), Blinded(0, 0f, 0f, 0.9f)));
     }
 
-    // The 2.8s of the film before this one, behind the crates.
+    // Somebody behind crates taller than they are.
     [Fact]
     public void SomebodyHalfHiddenIsNotShown()
     {
@@ -185,7 +256,7 @@ public class FlashSpotsTests
                 Vec3 at = RenderDirectorUtility.Lerp(from, to, step / 60f);
                 float away = (at - new Vec3(0f, 0f, at.z)).Length();
 
-                if (away is > 40f and < 60f && at.z < 45f)
+                if (away is > 40f and < 60f && at.z < 160f)
                 {
                     return at;
                 }
@@ -211,7 +282,7 @@ public class FlashSpotsTests
 
         Assert.InRange(view.Eye.x, -700f, 700f);
         Assert.InRange(view.Eye.y, -700f, 700f);
-        Assert.InRange(view.Eye.z, 30f, 120f);
+        Assert.InRange(view.Eye.z, 150f, 360f);
     }
 
     [Fact]

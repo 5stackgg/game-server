@@ -16,51 +16,75 @@ public static class FlashSpots
     // Two bodies closer than this stand in each other.
     public const float Apart = 64f;
 
-    // The camera is on the bots this long before the burst: the grenade comes
-    // in and goes off in front of it.
-    public const float LeadSeconds = 0.5f;
+    // The camera is on the bots this long before the burst, so the place is
+    // seen before the grenade goes off in it.
+    public const float LeadSeconds = 0.8f;
     public const float HoldSeconds = 4f;
     public const float StillSeconds = 0.8f;
 
     public const float HeadHeight = 60f;
-    public const float LabelRise = 22f;
-
-    // How tall a label is for each unit it is away, so all read the same size.
-    public const float LabelPerUnit = 0.1f;
+    public const float BodyHeight = 74f;
 
     // The middle of the picture. A short keeps only the middle third of it, and
-    // a label is wider than the body under it.
+    // a time is wider than the body under it.
     public const float HalfAcross = 16f;
     public const float HalfUp = 31f;
-    private const float BurstAcross = 40f;
-    private const float LabelsApart = 12f;
+    private const float BurstAcross = 21f;
 
-    private const float TooClose = 130f;
-    private const float TooFar = 400f;
-    private const float FullSize = 220f;
-    private const float FloorAbove = 72f;
-    private const float FloorBelow = 160f;
+    // The time over a head, in degrees: taller than it looks, as it has a gap.
+    private const float LabelUp = 9f;
+    private const float LabelsApart = 11f;
+
+    // From higher up the ground between them reads as a place. Past this it is a
+    // map, and nobody plays from there.
+    private const float SeenFromAbove = 28f;
+    private const float GroundShown = 9f;
+
+    private const float TooClose = 260f;
+    private const float TooFar = 720f;
+    private const float FullSize = 420f;
+    private const float FloorBelow = 420f;
+    private const float PairWithin = 700f;
     private const int MostCentres = 8;
 
-    private static readonly float[] Distances = { 160f, 210f, 260f, 320f };
-    private static readonly float[] Heights = { 72f, 110f, 40f };
+    private static readonly float[] Distances = { 320f, 420f, 520f, 640f };
+    private static readonly float[] Heights = { 180f, 260f, 340f };
 
     public readonly record struct Blinded(int Bot, Vec3 Feet, float Yaw, float Seconds);
 
     public readonly record struct View(Vec3 Eye, Vec3 Look, IReadOnlyList<Blinded> Bots, bool ShowsBurst);
 
-    public static List<LineupBot> Tried(IReadOnlyList<LineupBot> sent, int most)
+    private readonly record struct Seen(Blinded Bot, float Away, float Yaw, float Pitch, float Top);
+
+    public static Vec3 At(LineupBot spot)
+    {
+        return new Vec3(spot.x, spot.y, spot.z);
+    }
+
+    /// <summary>
+    /// The places worth a bot: those the burst can be seen from, whoever would
+    /// be blinded longest first. The order is a guess, and the rehearsal says.
+    /// </summary>
+    public static List<LineupBot> Tried(
+        IReadOnlyList<LineupBot> sent,
+        int most,
+        Vec3 burst,
+        Func<Vec3, Vec3, float, Vec3?> hit
+    )
     {
         var tried = new List<LineupBot>();
 
-        foreach (LineupBot spot in sent)
+        foreach (LineupBot spot in sent.OrderByDescending(spot => Caught(spot, burst)))
         {
             if (tried.Count >= Math.Min(most, MostTried))
             {
                 break;
             }
 
-            if (tried.All(other => (At(other) - At(spot)).Length() >= Apart))
+            if (
+                tried.All(other => (At(other) - At(spot)).Length() >= Apart)
+                && hit(burst, At(spot) + new Vec3(0f, 0f, HeadHeight), 0f) == null
+            )
             {
                 tried.Add(spot);
             }
@@ -69,20 +93,42 @@ public static class FlashSpots
         return tried;
     }
 
-    public static Vec3 At(LineupBot spot)
+    // The game's own steps: how squarely it is looked at, then how far it is.
+    private static float Caught(LineupBot spot, Vec3 burst)
     {
-        return new Vec3(spot.x, spot.y, spot.z);
+        Vec3 way = burst - (At(spot) + new Vec3(0f, 0f, HeadHeight));
+        float square = RenderDirectorUtility.Forward(0f, spot.yaw).Dot(way.Normalized());
+        float share = square switch
+        {
+            >= 0.6f => 1f,
+            >= 0.3f => 0.7f,
+            >= -0.2f => 0.4f,
+            _ => 0.2f,
+        };
+
+        return share * MathF.Max(0f, 1f - (way.Length() / 3000f));
     }
 
     public static string Label(float seconds)
     {
-        return string.Create(CultureInfo.InvariantCulture, $"{seconds:0.0}s");
+        return $"{Seconds(seconds)}s";
+    }
+
+    // A hundredth of the width is twenty pixels.
+    public static string Share(float share)
+    {
+        return share.ToString("0.0000", CultureInfo.InvariantCulture);
+    }
+
+    public static string Seconds(float seconds)
+    {
+        return seconds.ToString("0.0", CultureInfo.InvariantCulture);
     }
 
     /// <summary>
-    /// The view that best shows somebody being blinded: close, from the front,
-    /// with the burst in it when there is one that has. Whoever is not in it is
-    /// not worth a bot. Null when none of them can be shown.
+    /// The view that best explains the flash: the most of those it blinds, up to
+    /// three, the burst over them and the ground between, from somewhere a little
+    /// above it. Null when none of them can be shown.
     /// </summary>
     public static View? Vantage(
         IReadOnlyList<Blinded> readings,
@@ -101,21 +147,19 @@ public static class FlashSpots
         {
             foreach (float distance in Distances)
             {
-                for (int bearing = 0; bearing < 360; bearing += 30)
+                for (int bearing = 0; bearing < 360; bearing += 20)
                 {
                     Vec3 beside = centre + (RenderDirectorUtility.Forward(0f, bearing) * distance);
-                    float? floor = floorUnder(new Vec3(beside.x, beside.y, centre.z + FloorAbove));
-
-                    if (floor == null || floor > centre.z + FloorAbove || floor < centre.z - FloorBelow)
-                    {
-                        continue;
-                    }
 
                     foreach (float height in Heights)
                     {
-                        var eye = new Vec3(beside.x, beside.y, floor.Value + height);
+                        Vec3 eye = beside + new Vec3(0f, 0f, height);
+                        float hoped = Shot(eye, bots, burst)?.score ?? 0f;
 
-                        eyes.Add((eye, Shot(eye, bots, burst)?.score ?? 0f));
+                        if (hoped > 0f)
+                        {
+                            eyes.Add((eye, hoped));
+                        }
                     }
                 }
             }
@@ -133,13 +177,23 @@ public static class FlashSpots
                 break;
             }
 
-            List<Blinded> seen = bots.Where(bot => InReach(eye, bot) && Open(eye, bot, hit)).ToList();
-            (View view, float score)? shot = Shot(eye, seen, hit(burst, eye, 0f) == null ? burst : null);
+            List<Blinded> open = bots.Where(bot => InReach(eye, bot) && Open(eye, bot, hit)).ToList();
 
-            // Against a wall, the wall is most of the picture.
+            if (open.Count == 0 || !Shot(eye, open, burst).HasValue)
+            {
+                continue;
+            }
+
+            (View view, float score)? shot = Shot(eye, open, hit(burst, eye, 0f) == null ? burst : null);
+
+            // Over a floor somebody plays on, as the map is not drawn from over
+            // the roofs. Against a wall, the wall is most of the picture.
             if (
                 shot != null
                 && shot.Value.score > bestScore
+                && floorUnder(eye) is float floor
+                && floor >= shot.Value.view.Bots.Min(bot => bot.Feet.z) - FloorBelow
+                && floor <= shot.Value.view.Bots.Max(bot => bot.Feet.z) + BodyHeight
                 && hit(shot.Value.view.Bots[0].Feet + new Vec3(0f, 0f, HeadHeight), eye, RenderChase.Body) == null
             )
             {
@@ -158,11 +212,11 @@ public static class FlashSpots
         IEnumerable<Vec3> pairs = bots.SelectMany(
             (one, place) =>
                 bots.Skip(place + 1)
-                    .Where(other => (other.Feet - one.Feet).Length() <= TooFar)
+                    .Where(other => (other.Feet - one.Feet).Length() <= PairWithin)
                     .Select(other => (one.Feet + other.Feet) * 0.5f)
         );
 
-        return alone.Take(MostCentres / 2).Concat(pairs.Take(MostCentres / 2));
+        return alone.Take(MostCentres).Concat(pairs.Take(MostCentres * 2));
     }
 
     private static bool InReach(Vec3 eye, Blinded bot)
@@ -172,95 +226,135 @@ public static class FlashSpots
 
     private static bool Open(Vec3 eye, Blinded bot, Func<Vec3, Vec3, float, Vec3?> hit)
     {
-        return new[] { 10f, HeadHeight / 2f, HeadHeight, HeadHeight + LabelRise }.All(height =>
+        return new[] { 10f, HeadHeight / 2f, HeadHeight }.All(height =>
             hit(bot.Feet + new Vec3(0f, 0f, height), eye, 0f) == null
         );
     }
 
     private static (View view, float score)? Shot(Vec3 eye, IReadOnlyList<Blinded> bots, Vec3? burst)
     {
-        var shown = new List<Blinded>();
+        List<Seen> seen = bots.Where(bot => InReach(eye, bot)).Select(bot => From(eye, bot)).ToList();
+        (View view, float score)? best = null;
 
-        foreach (Blinded bot in bots)
+        // A picture for each bot being the one furthest left in it.
+        foreach (Seen first in seen)
         {
-            if (
-                shown.Count < MostShown
-                && InReach(eye, bot)
-                && shown.All(other => MathF.Abs(Turn(eye, bot.Feet, other.Feet)) >= LabelsApart)
-                && Framed(eye, shown.Append(bot).ToList(), null) != null
-            )
+            var shown = new List<Seen> { first };
+
+            foreach (Seen other in seen)
             {
-                shown.Add(bot);
+                float turn = RenderDirectorUtility.AngleDelta(first.Yaw, other.Yaw);
+
+                if (
+                    shown.Count < MostShown
+                    && other != first
+                    && turn is >= 0f and <= HalfAcross * 2f
+                    && shown.All(one => ReadApart(one, other))
+                )
+                {
+                    shown.Add(other);
+                }
+            }
+
+            (Vec3 look, bool withBurst)? framed = Framed(eye, first.Yaw, shown, burst);
+
+            if (framed == null)
+            {
+                continue;
+            }
+
+            float score =
+                shown.Sum(Worth)
+                + (framed.Value.withBurst ? 10f : 0f)
+                + (GroundShown * MathF.Min(1f, shown.Average(one => one.Pitch) / SeenFromAbove));
+
+            if (best == null || score > best.Value.score)
+            {
+                Blinded[] in_it = shown.Select(one => one.Bot).OrderByDescending(bot => bot.Seconds).ToArray();
+
+                best = (new View(eye, framed.Value.look, in_it, framed.Value.withBurst), score);
             }
         }
 
-        if (shown.Count == 0)
-        {
-            return null;
-        }
-
-        Vec3? withBurst = burst == null ? null : Framed(eye, shown, burst);
-        Vec3 look = withBurst ?? Framed(eye, shown, null)!.Value;
-        float score = shown.Sum(bot => Worth(eye, bot)) + (withBurst != null ? 8f : 0f);
-
-        return (new View(eye, look, shown, withBurst != null), score);
+        return best;
     }
 
-    private static float Worth(Vec3 eye, Blinded bot)
+    private static Seen From(Vec3 eye, Blinded bot)
     {
-        Vec3 toEye = (eye - bot.Feet) with { z = 0f };
-        float size = MathF.Pow(MathF.Min(1f, FullSize / (bot.Feet - eye).Length()), 1.5f);
-        Vec3 front = RenderDirectorUtility.Forward(0f, bot.Yaw);
-        float facing = ((front.x * toEye.x) + (front.y * toEye.y)) / MathF.Max(toEye.Length(), 1f);
+        (float pitch, float yaw) = RenderDirectorUtility.LookAt(eye, bot.Feet);
+        float top = RenderDirectorUtility.LookAt(eye, bot.Feet + new Vec3(0f, 0f, BodyHeight)).pitch;
 
-        return (3f + (15f * size) + (4f * facing)) * MathF.Min(1f, bot.Seconds / 3f);
+        return new Seen(bot, (bot.Feet - eye).Length(), yaw, pitch, top - LabelUp);
     }
 
-    private static float Turn(Vec3 eye, Vec3 to, Vec3 from)
+    // Neither time is over the other, or over the other's body.
+    private static bool ReadApart(Seen one, Seen other)
     {
-        return RenderDirectorUtility.AngleDelta(
-            RenderDirectorUtility.LookAt(eye, to).yaw,
-            RenderDirectorUtility.LookAt(eye, from).yaw
-        );
+        return MathF.Abs(RenderDirectorUtility.AngleDelta(one.Yaw, other.Yaw)) >= LabelsApart
+            || one.Top >= other.Pitch
+            || other.Top >= one.Pitch;
+    }
+
+    // Another one blinded says more about a flash than anything else does.
+    private static float Worth(Seen seen)
+    {
+        float size = MathF.Min(1f, FullSize / seen.Away);
+        Vec3 front = RenderDirectorUtility.Forward(0f, seen.Bot.Yaw);
+        float facing = -front.Dot(RenderDirectorUtility.Forward(0f, seen.Yaw));
+
+        return (12f * MathF.Min(1f, 0.5f + (seen.Bot.Seconds / 4f))) + (6f * size) + facing;
     }
 
     // Where to look for all of these to be in the picture, or null. The burst
     // tips the camera up but never turns it: the bots stay in the middle.
-    private static Vec3? Framed(Vec3 eye, IReadOnlyList<Blinded> bots, Vec3? burst)
+    private static (Vec3 look, bool withBurst)? Framed(Vec3 eye, float left, List<Seen> shown, Vec3? burst)
     {
-        float[] turns = bots.Select(bot => Turn(eye, bot.Feet, bots[0].Feet)).ToArray();
-        float yaw = RenderDirectorUtility.LookAt(eye, bots[0].Feet).yaw + ((turns.Min() + turns.Max()) / 2f);
-        List<float> pitches = bots
-            .SelectMany(bot =>
-                new[] { bot.Feet, bot.Feet + new Vec3(0f, 0f, HeadHeight + LabelRise + LabelHeight(eye, bot.Feet)) }
-            )
-            .Select(point => RenderDirectorUtility.LookAt(eye, point).pitch)
-            .ToList();
+        float across = shown.Max(one => RenderDirectorUtility.AngleDelta(left, one.Yaw));
+        float yaw = left - (across / 2f);
+        float up = shown.Min(one => one.Top);
+        float down = shown.Max(one => one.Pitch);
+        bool withBurst = false;
+
+        if (down - up > HalfUp * 2f)
+        {
+            return null;
+        }
 
         if (burst != null)
         {
             (float pitch, float toBurst) = RenderDirectorUtility.LookAt(eye, burst.Value);
 
-            if (MathF.Abs(RenderDirectorUtility.AngleDelta(toBurst, yaw)) > BurstAcross)
+            if (
+                MathF.Abs(RenderDirectorUtility.AngleDelta(toBurst, yaw)) <= BurstAcross
+                && down - pitch <= HalfUp * 2f
+                && pitch <= down
+            )
             {
-                return null;
+                withBurst = true;
+                up = MathF.Min(up, pitch);
             }
-
-            pitches.Add(pitch);
         }
 
-        if (turns.Max() - turns.Min() > HalfAcross * 2f || pitches.Max() - pitches.Min() > HalfUp * 2f)
-        {
-            return null;
-        }
-
-        return eye + (RenderDirectorUtility.Forward((pitches.Min() + pitches.Max()) / 2f, yaw) * 400f);
+        return (eye + (RenderDirectorUtility.Forward((up + down) / 2f, yaw) * 400f), withBurst);
     }
 
-    public static float LabelHeight(Vec3 eye, Vec3 feet)
+    // Where a point is in the picture, as shares of its width and height, for a
+    // camera with the game's own field of view.
+    public static (float x, float y) OnScreen(View view, Vec3 point)
     {
-        return (feet - eye).Length() * LabelPerUnit;
+        (float pitch, float yaw) = RenderDirectorUtility.LookAt(view.Eye, view.Look);
+        Vec3 ahead = RenderDirectorUtility.Forward(pitch, yaw);
+        Vec3 right = RenderDirectorUtility.Forward(0f, yaw - 90f);
+        Vec3 up = RenderDirectorUtility.Forward(pitch - 90f, yaw);
+        Vec3 to = point - view.Eye;
+        float depth = MathF.Max(to.Dot(ahead), 1f);
+
+        return (0.5f + (to.Dot(right) / depth / HalfWidth / 2f), 0.5f - (to.Dot(up) / depth / HalfHeight / 2f));
     }
+
+    // Field of view is given for a 4:3 picture, and a wider one shows more.
+    private const float HalfHeight = 0.75f;
+    private const float HalfWidth = HalfHeight * 16f / 9f;
 
     // How strongly a blinded bot still glows: all of it at first, none of it
     // when its sight is back.

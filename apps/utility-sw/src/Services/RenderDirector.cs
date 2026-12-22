@@ -235,7 +235,21 @@ public class RenderDirector
 
     public void OnBotBlinded(IPlayer bot, float seconds)
     {
-        _bots.OnBlinded(bot, seconds);
+        Take? take = _take;
+
+        if (_bots.OnBlinded(bot, seconds) is not (float x, float y) || take == null)
+        {
+            return;
+        }
+
+        IPlayer? player = _system.Find(take.SteamId);
+
+        if (player != null && player.IsValid)
+        {
+            // The pod writes it: text in the world has the client's own font,
+            // and on a pod that is a blocky one.
+            Tell(take, player, "blinded", ("seconds", FlashSpots.Seconds(seconds)), ("sx", FlashSpots.Share(x)), ("sy", FlashSpots.Share(y)));
+        }
     }
 
     public void Stage(IPlayer player, string lineupId, bool refreshed = false)
@@ -1100,7 +1114,7 @@ public class RenderDirector
 
         if (take.OnTheBots)
         {
-            _bots.WhiteOut(player);
+            _bots.Burst(player);
         }
 
         Tell(
@@ -1203,7 +1217,6 @@ public class RenderDirector
 
         take.OnTheBots = true;
         (take.BloomEye, take.BloomLook) = (view.Eye, view.Look);
-        _bots.LabelFor(view.Eye);
         take.Chase!.CutTo(view.Eye, view.Look);
         _logger.LogInformation("on the flash bots {tick} ticks after the throw", take.Tick);
     }
