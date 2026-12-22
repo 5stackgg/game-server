@@ -69,7 +69,8 @@ fi
 
 if [ -d "${INSTANCE_SERVER_DIR}/csgo/addons/sourcemod/configs" ]; then
   if [ "$(ls -A "${INSTANCE_SERVER_DIR}/csgo/addons/sourcemod/configs")" ]; then
-    cp -r "${INSTANCE_SERVER_DIR}/csgo/addons/sourcemod/configs/." "/opt/custom-plugins/addons/sourcemod/configs"
+    # Only what is missing, so the server keeps its edits (admins, databases).
+    cp -rn "${INSTANCE_SERVER_DIR}/csgo/addons/sourcemod/configs/." "/opt/custom-plugins/addons/sourcemod/configs"
   fi
   rm -rf "${INSTANCE_SERVER_DIR}/csgo/addons/sourcemod/configs"
 fi
@@ -77,6 +78,16 @@ fi
 ln -s "/opt/custom-plugins/addons/sourcemod/configs" "${INSTANCE_SERVER_DIR}/csgo/addons/sourcemod/configs"
 
 create_symlinks "/opt/custom-plugins" "${INSTANCE_SERVER_DIR}/csgo"
+
+# SourceMod plugins installed on the node, after the server's own files so
+# those win. A Ranked server runs its match over RCON and loads none.
+if [ "$SERVER_TYPE" != "Ranked" ]; then
+  restore_sourcemod_configs "/opt/custom-plugins"
+  copy_sourcemod_configs "${NODE_PLUGINS_DIR:-/opt/node-plugins}" "/opt/custom-plugins"
+  link_sourcemod_plugins "${NODE_PLUGINS_DIR:-/opt/node-plugins}" "${INSTANCE_SERVER_DIR}/csgo"
+  set_aside_sourcemod_configs "${NODE_PLUGINS_DIR:-/opt/node-plugins}" "/opt/custom-plugins"
+  write_plugin_configs "${INSTANCE_SERVER_DIR}/csgo"
+fi
 
 # srcds_linux is 32-bit; the 64-bit loader only logs a failed dlopen. Removed
 # after the server's own folder is linked in, which can hold a copy of it.

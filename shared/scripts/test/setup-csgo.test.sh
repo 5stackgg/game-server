@@ -34,6 +34,8 @@ mkdir -p \
   "$workdir/opt/server-cfg"
 
 echo "appID=730" > "$workdir/base/csgo/steam.inf"
+echo "stock" > "$workdir/opt/csgo-sourcemod/addons/sourcemod/configs/admins_simple.ini"
+echo "stock" > "$workdir/opt/csgo-sourcemod/addons/sourcemod/configs/core.cfg"
 touch \
   "$workdir/opt/csgo-metamod/addons/metamod.vdf" \
   "$workdir/opt/csgo-metamod/addons/metamod_x64.vdf" \
@@ -41,12 +43,55 @@ touch \
   "$workdir/opt/csgo-metamod/addons/metamod/bin/linux64/server.so" \
   "$workdir/opt/custom-plugins/addons/metamod_x64.vdf" \
   "$workdir/opt/server-cfg/mg_public.txt" \
-  "$workdir/opt/server-cfg/public.server.cfg"
+  "$workdir/opt/server-cfg/public.server.cfg" \
+  "$workdir/opt/server-cfg/ranked.server.cfg"
 
-env -i PATH="$PATH" \
-  BASE_SERVER_DIR="$workdir/base" \
-  INSTANCE_SERVER_DIR="$workdir/instance" \
-  bash "$workdir/setup-csgo.sh" > /dev/null 2>&1
+# The node's store: one SourceMod plugin the mode asked for, one it did not,
+# a CS2 plugin, and a hand-placed SourceMod file with no index entry.
+node="$workdir/opt/node-plugins"
+mkdir -p \
+  "$node/.5stack-plugins" \
+  "$node/addons/sourcemod/plugins" \
+  "$node/addons/sourcemod/translations" \
+  "$node/addons/sourcemod/configs/wanted/spawns" \
+  "$node/addons/sourcemod/configs/unwanted" \
+  "$node/addons/swiftlys2/plugins/cs2-plugin" \
+  "$node/cfg/sourcemod"
+touch \
+  "$node/addons/sourcemod/plugins/wanted.smx" \
+  "$node/addons/sourcemod/translations/wanted.phrases.txt" \
+  "$node/addons/sourcemod/plugins/unwanted.smx" \
+  "$node/addons/sourcemod/plugins/handplaced.smx" \
+  "$node/addons/sourcemod/configs/node-only.cfg" \
+  "$node/addons/swiftlys2/plugins/cs2-plugin/cs2-plugin.dll" \
+  "$node/cfg/sourcemod/wanted.cfg"
+echo "shipped" > "$node/addons/sourcemod/configs/wanted/wanted.ini"
+echo "shipped" > "$node/addons/sourcemod/configs/wanted/spawns/de_dust2.txt"
+echo "shipped" > "$node/addons/sourcemod/configs/unwanted/unwanted.ini"
+tab="$(printf '\t')"
+cat > "$node/.5stack-plugins/index" <<EOF
+wanted${tab}1.0.0${tab}addons/sourcemod/plugins/wanted.smx
+wanted${tab}1.0.0${tab}addons/sourcemod/translations/wanted.phrases.txt
+wanted${tab}1.0.0${tab}cfg/sourcemod/wanted.cfg
+wanted${tab}1.0.0${tab}addons/sourcemod/configs/wanted/wanted.ini
+wanted${tab}1.0.0${tab}addons/sourcemod/configs/wanted/spawns/de_dust2.txt
+unwanted${tab}1.0.0${tab}addons/sourcemod/configs/unwanted/unwanted.ini
+unwanted${tab}1.0.0${tab}addons/sourcemod/plugins/unwanted.smx
+cs2-plugin${tab}1.0.0${tab}addons/swiftlys2/plugins/cs2-plugin/cs2-plugin.dll
+EOF
+
+run_setup() {
+  rm -rf "$workdir/instance"
+  mkdir -p "$workdir/instance"
+  env -i PATH="$PATH" \
+    BASE_SERVER_DIR="$workdir/base" \
+    INSTANCE_SERVER_DIR="$workdir/instance" \
+    ENABLED_PLUGINS="wanted@1.0.0,cs2-plugin@1.0.0" \
+    "$@" \
+    bash "$workdir/setup-csgo.sh" > /dev/null 2>&1
+}
+
+run_setup SERVER_TYPE=Casual
 
 addons="$workdir/instance/csgo/addons"
 
@@ -67,6 +112,255 @@ fi
 echo "setup-csgo.sh leaves the server's own files alone"
 if [ ! -e "$workdir/opt/custom-plugins/addons/metamod_x64.vdf" ]; then
   fail "the server's own metamod_x64.vdf was deleted"
+fi
+
+sm="$addons/sourcemod"
+
+echo "setup-csgo.sh links the node's SourceMod plugins the server asked for"
+if [ ! -e "$sm/plugins/wanted.smx" ]; then
+  fail "wanted.smx is not in the CS:GO server"
+fi
+if [ ! -e "$sm/translations/wanted.phrases.txt" ]; then
+  fail "wanted's translations are not in the CS:GO server"
+fi
+if [ ! -e "$workdir/instance/csgo/cfg/sourcemod/wanted.cfg" ]; then
+  fail "wanted's cfg is not in the CS:GO server"
+fi
+if [ ! -e "$sm/plugins/handplaced.smx" ]; then
+  fail "a hand-placed SourceMod plugin on the node is not linked"
+fi
+
+echo "setup-csgo.sh leaves out SourceMod plugins the server did not ask for"
+if [ -e "$sm/plugins/unwanted.smx" ] || [ -L "$sm/plugins/unwanted.smx" ]; then
+  fail "unwanted.smx is in the CS:GO server"
+fi
+
+echo "setup-csgo.sh links none of the node's CS2 plugins"
+if [ -e "$addons/swiftlys2" ] || [ -L "$addons/swiftlys2" ]; then
+  fail "the node's CS2 plugins are in the CS:GO server"
+fi
+
+echo "setup-csgo.sh keeps SourceMod configs in the server's own directory"
+if [ ! -L "$sm/configs" ]; then
+  fail "addons/sourcemod/configs is no longer a link to the server's directory"
+fi
+if [ -e "$workdir/opt/custom-plugins/addons/sourcemod/configs/node-only.cfg" ]; then
+  fail "a node config was written into the server's directory"
+fi
+
+own_configs="$workdir/opt/custom-plugins/addons/sourcemod/configs"
+
+echo "setup-csgo.sh gives the server the default configs of its plugins"
+if [ "$(cat "$sm/configs/wanted/wanted.ini" 2> /dev/null)" != "shipped" ] ||
+  [ "$(cat "$sm/configs/wanted/spawns/de_dust2.txt" 2> /dev/null)" != "shipped" ]; then
+  fail "wanted's configs are not in the CS:GO server"
+fi
+if [ -L "$own_configs/wanted/wanted.ini" ]; then
+  fail "wanted's config is a link, so an edit would change it for every server"
+fi
+if [ -e "$own_configs/unwanted" ]; then
+  fail "the configs of a plugin the server did not ask for were copied"
+fi
+
+echo "setup-csgo.sh keeps the server's edits to a plugin config"
+echo "edited" > "$own_configs/wanted/wanted.ini"
+rm "$own_configs/wanted/spawns/de_dust2.txt"
+run_setup SERVER_TYPE=Casual
+if [ "$(cat "$own_configs/wanted/wanted.ini")" != "edited" ]; then
+  fail "a restart overwrote the server's edited plugin config"
+fi
+if [ ! -e "$own_configs/wanted/spawns/de_dust2.txt" ]; then
+  fail "a missing default config did not come back"
+fi
+
+echo "setup-csgo.sh keeps the server's edits to SourceMod's own configs"
+echo "edited" > "$own_configs/admins_simple.ini"
+rm "$own_configs/core.cfg"
+run_setup SERVER_TYPE=Casual
+if [ "$(cat "$sm/configs/admins_simple.ini")" != "edited" ]; then
+  fail "a restart overwrote the server's edited SourceMod config"
+fi
+if [ "$(cat "$sm/configs/core.cfg" 2> /dev/null)" != "stock" ]; then
+  fail "a missing SourceMod config did not come back"
+fi
+
+echo "setup-csgo.sh writes the panel's settings over a plugin's config"
+panel_configs() {
+  jq -nc --arg text "$1" '{
+    "addons/sourcemod/configs/wanted/wanted.ini": $text,
+    "addons/sourcemod/configs/fresh/fresh.ini": $text,
+    "cfg/gamemode_custom_server.cfg": "mp_timelimit 10"
+  }' | base64 -w0
+}
+as_dedicated=(
+  SERVER_TYPE=Casual
+  NODE_PLUGINS_DIR="$node"
+  CUSTOM_PLUGINS_DIR="$workdir/opt/custom-plugins"
+)
+echo "edited" > "$own_configs/wanted/wanted.ini"
+run_setup "${as_dedicated[@]}" PLUGIN_CONFIGS="$(panel_configs first)"
+if [ "$(cat "$sm/configs/wanted/wanted.ini")" != "first" ] ||
+  [ "$(cat "$own_configs/wanted/wanted.ini")" != "first" ]; then
+  fail "the panel's settings are not in the server's own config"
+fi
+if [ "$(cat "$workdir/instance/csgo/cfg/gamemode_custom_server.cfg" 2> /dev/null)" != "mp_timelimit 10" ]; then
+  fail "the panel's server config is not in the server"
+fi
+if [ -e "$workdir/opt/custom-plugins/cfg/gamemode_custom_server.cfg" ]; then
+  fail "the panel's server config was left in the server's own directory"
+fi
+if [ "$(cat "$node/addons/sourcemod/configs/wanted/wanted.ini")" != "shipped" ]; then
+  fail "the panel's settings were written into the node's store"
+fi
+
+echo "setup-csgo.sh keeps the server's own config through every change in the panel"
+run_setup "${as_dedicated[@]}" PLUGIN_CONFIGS="$(panel_configs second)"
+if [ "$(cat "$own_configs/wanted/wanted.ini")" != "second" ]; then
+  fail "a change in the panel did not reach the server"
+fi
+
+echo "setup-csgo.sh goes back to the server's own config when the panel's is cleared"
+run_setup "${as_dedicated[@]}"
+if [ "$(cat "$own_configs/wanted/wanted.ini")" != "edited" ]; then
+  fail "the server's edited config did not come back"
+fi
+if [ -e "$own_configs/fresh/fresh.ini" ]; then
+  fail "a config only the panel wrote is still there"
+fi
+if [ -n "$(find "$workdir/opt/custom-plugins" -name '*before-panel*' -o -name '.5stack-panel-configs')" ]; then
+  fail "the panel's bookkeeping was left behind"
+fi
+echo "edited again" > "$own_configs/wanted/wanted.ini"
+run_setup "${as_dedicated[@]}"
+if [ "$(cat "$own_configs/wanted/wanted.ini")" != "edited again" ]; then
+  fail "an edit made after the panel's settings were cleared was lost"
+fi
+
+echo "setup-csgo.sh keeps the server's config when a boot was cut short"
+run_setup "${as_dedicated[@]}" PLUGIN_CONFIGS="$(panel_configs first)"
+cp "$own_configs/wanted/wanted.ini.before-panel" "$own_configs/wanted/wanted.ini"
+run_setup "${as_dedicated[@]}"
+if [ "$(cat "$own_configs/wanted/wanted.ini")" != "edited again" ]; then
+  fail "a restart after a half-finished restore lost the server's config"
+fi
+
+echo "setup-csgo.sh goes back to the shipped config when the server never edited it"
+cp "$node/addons/sourcemod/configs/wanted/wanted.ini" "$own_configs/wanted/wanted.ini"
+run_setup "${as_dedicated[@]}" PLUGIN_CONFIGS="$(panel_configs first)"
+echo "shipped v2" > "$node/addons/sourcemod/configs/wanted/wanted.ini"
+run_setup "${as_dedicated[@]}"
+if [ "$(cat "$own_configs/wanted/wanted.ini")" != "shipped v2" ]; then
+  fail "the plugin's current shipped config did not come back"
+fi
+echo "shipped" > "$node/addons/sourcemod/configs/wanted/wanted.ini"
+
+# A cp that fails like a full disk does, after emptying what it writes to.
+mkdir -p "$workdir/full-disk"
+cat > "$workdir/full-disk/cp" <<EOF
+#!/bin/bash
+target="\${@: -1}"
+case "\$*" in
+  *.before-panel*) : > "\$target"; exit 1 ;;
+esac
+exec $(command -v cp) "\$@"
+EOF
+chmod +x "$workdir/full-disk/cp"
+
+echo "setup-csgo.sh leaves a config it cannot set aside alone"
+echo "precious" > "$own_configs/wanted/wanted.ini"
+run_setup "${as_dedicated[@]}" PATH="$workdir/full-disk:$PATH" PLUGIN_CONFIGS="$(panel_configs first)"
+if [ "$(cat "$own_configs/wanted/wanted.ini")" != "precious" ]; then
+  fail "the panel overwrote a config that has no copy"
+fi
+if [ "$(cat "$own_configs/fresh/fresh.ini" 2> /dev/null)" != "first" ]; then
+  fail "the panel's other settings were not written"
+fi
+run_setup "${as_dedicated[@]}"
+if [ "$(cat "$own_configs/wanted/wanted.ini")" != "precious" ]; then
+  fail "clearing the panel's settings lost a config that was never set aside"
+fi
+
+echo "setup-csgo.sh keeps the copy of a config it could not put back"
+run_setup "${as_dedicated[@]}" PLUGIN_CONFIGS="$(panel_configs first)"
+run_setup "${as_dedicated[@]}" PATH="$workdir/full-disk:$PATH" PLUGIN_CONFIGS="$(panel_configs second)"
+if [ "$(cat "$own_configs/wanted/wanted.ini")" != "second" ]; then
+  fail "a failed restore kept the panel's new settings out"
+fi
+run_setup "${as_dedicated[@]}" PATH="$workdir/full-disk:$PATH"
+if [ "$(cat "$workdir/opt/custom-plugins/.5stack-panel-configs")" != "addons/sourcemod/configs/wanted/wanted.ini" ]; then
+  fail "a config that was put back is still listed after another one failed"
+fi
+run_setup "${as_dedicated[@]}"
+if [ "$(cat "$own_configs/wanted/wanted.ini")" != "precious" ]; then
+  fail "a failed restore lost the server's own config"
+fi
+if [ -n "$(find "$workdir/opt/custom-plugins" -name '*before-panel*' -o -name '*.restoring' -o -name '.5stack-panel-configs')" ]; then
+  fail "the panel's bookkeeping was left behind after a failed restore"
+fi
+
+echo "setup-csgo.sh keeps the copies while their list cannot be removed"
+mkdir -p "$workdir/stuck-list"
+cat > "$workdir/stuck-list/rm" <<EOF
+#!/bin/bash
+case "\$*" in *.5stack-panel-configs) exit 1 ;; esac
+exec $(command -v rm) "\$@"
+EOF
+chmod +x "$workdir/stuck-list/rm"
+run_setup "${as_dedicated[@]}" PLUGIN_CONFIGS="$(panel_configs first)"
+run_setup "${as_dedicated[@]}" PATH="$workdir/stuck-list:$PATH"
+run_setup "${as_dedicated[@]}"
+if [ "$(cat "$own_configs/wanted/wanted.ini")" != "precious" ]; then
+  fail "a list that could not be removed lost the server's own config"
+fi
+
+echo "setup-csgo.sh copies a shipped config again after a failed copy"
+cat > "$workdir/full-disk/cp" <<EOF
+#!/bin/bash
+target="\${@: -1}"
+case "\$*" in
+  *wanted.ini*) : > "\$target"; exit 1 ;;
+esac
+exec $(command -v cp) "\$@"
+EOF
+mv "$own_configs/wanted/wanted.ini" "$workdir/precious.ini"
+run_setup "${as_dedicated[@]}" PATH="$workdir/full-disk:$PATH"
+run_setup "${as_dedicated[@]}"
+if [ "$(cat "$own_configs/wanted/wanted.ini")" != "shipped" ]; then
+  fail "a failed copy left the plugin with half a config"
+fi
+mv "$workdir/precious.ini" "$own_configs/wanted/wanted.ini"
+
+echo "setup-csgo.sh writes no panel settings on a Ranked server"
+run_setup "${as_dedicated[@]}" SERVER_TYPE=Ranked PLUGIN_CONFIGS="$(panel_configs ranked)"
+if [ "$(cat "$own_configs/wanted/wanted.ini")" = "ranked" ]; then
+  fail "a Ranked CS:GO server got the panel's plugin settings"
+fi
+
+echo "setup-csgo.sh ignores a panel path that leaves the configs folder"
+echo "keep" > "$workdir/opt/custom-plugins/keep.txt"
+printf '%s\n' "../keep.txt" "addons/sourcemod/configs/../../../keep.txt" \
+  > "$workdir/opt/custom-plugins/.5stack-panel-configs"
+run_setup "${as_dedicated[@]}"
+if [ ! -e "$workdir/opt/custom-plugins/keep.txt" ]; then
+  fail "a path in the list removed a file outside the configs folder"
+fi
+
+echo "setup-csgo.sh still loads SourceMod's own plugins"
+if [ ! -d "$sm/plugins" ] || [ -L "$sm/plugins" ]; then
+  fail "addons/sourcemod/plugins is not a real directory"
+fi
+
+echo "setup-csgo.sh links no node plugins on a Ranked server"
+run_setup SERVER_TYPE=Ranked
+if [ -e "$sm/plugins/wanted.smx" ] || [ -e "$sm/plugins/handplaced.smx" ]; then
+  fail "a Ranked CS:GO server linked the node's plugins"
+fi
+
+echo "setup-csgo.sh copies no plugin configs on a Ranked server"
+rm -rf "$own_configs/wanted"
+run_setup SERVER_TYPE=Ranked
+if [ -e "$own_configs/wanted" ]; then
+  fail "a Ranked CS:GO server got the configs of the node's plugins"
 fi
 
 if [ "$failures" -gt 0 ]; then

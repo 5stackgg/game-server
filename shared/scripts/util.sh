@@ -562,15 +562,10 @@ plugin_skip_list() {
   done < "$index"
 }
 
-link_plugins() {
+# Neither the index nor a dedicated server's workshop maps are plugin files.
+plugin_link_skips() {
   local plugins_root="$1"
-  local destination="$2"
 
-  if [ ! -d "$plugins_root" ]; then
-    return 0
-  fi
-
-  # Neither the index nor a dedicated server's workshop maps are plugin files.
   LINK_TREE_SKIP="|.5stack-plugins|.steamapps|"
 
   local file
@@ -582,8 +577,186 @@ link_plugins() {
   done <<EOF
 $(plugin_skip_list "$plugins_root")
 EOF
+}
+
+link_plugins() {
+  local plugins_root="$1"
+  local destination="$2"
+
+  if [ ! -d "$plugins_root" ]; then
+    return 0
+  fi
+
+  plugin_link_skips "$plugins_root"
 
   link_tree "$plugins_root" "$destination"
+
+  LINK_TREE_SKIP=""
+}
+
+# Gives a server its own copy of the configs its SourceMod plugins ship with.
+# Only what is missing is copied, so the server's edits survive a restart.
+copy_sourcemod_configs() {
+  local plugins_root="$1"
+  local own_root="$2"
+  local index="$plugins_root/.5stack-plugins/index"
+
+  if [ ! -f "$index" ]; then
+    return 0
+  fi
+
+  local enabled=",$(printf '%s' "$ENABLED_PLUGINS" | sed 's/@[^,]*//g'),"
+  local slug version file
+  while IFS="$(printf '\t')" read -r slug version file; do
+    case "$file" in
+      addons/sourcemod/configs/*) ;;
+      *) continue ;;
+    esac
+
+    case "$enabled" in
+      *",$slug,"*) ;;
+      *) continue ;;
+    esac
+
+    if [ -f "$plugins_root/$file" ] && [ ! -e "$own_root/$file" ]; then
+      mkdir -p "$(dirname "$own_root/$file")"
+      # Never half a file: one that exists is not copied again.
+      if ! cp "$plugins_root/$file" "$own_root/$file.copying" ||
+        ! mv -f "$own_root/$file.copying" "$own_root/$file"; then
+        rm -f "$own_root/$file.copying"
+        echo "---Plugin Configs: could not copy ${file}---" >&2
+      fi
+    fi
+  done < "$index"
+}
+
+# The panel's plugin settings land in the CS:GO server's own configs folder,
+# which outlives the pod. Each file it writes is listed here, and an edited one
+# is set aside, so clearing the settings brings the server's own file back.
+PANEL_CONFIGS_LIST=".5stack-panel-configs"
+
+panel_config_path() {
+  case "$1" in
+    *..*) return 1 ;;
+    addons/sourcemod/configs/?*) return 0 ;;
+  esac
+
+  return 1
+}
+
+leave_out_of_plugin_configs() {
+  echo "---Plugin Configs: could not set aside the server's own $1, so the panel's settings are not used---" >&2
+  PLUGIN_CONFIGS="$(printf '%s' "$PLUGIN_CONFIGS" | base64 -d | jq -c --arg key "$1" 'del(.[$key])' | base64 -w0)"
+}
+
+restore_sourcemod_configs() {
+  local own_root="$1"
+  local list="$own_root/$PANEL_CONFIGS_LIST"
+
+  if [ ! -f "$list" ]; then
+    return 0
+  fi
+
+  local files=() file
+  while IFS= read -r file; do
+    if panel_config_path "$file"; then
+      files+=("$file")
+    fi
+  done < "$list"
+
+  # The copies go last: a boot cut short in here starts over with them intact.
+  local restored=() failed=()
+  for file in "${files[@]}"; do
+    if [ ! -e "$own_root/$file.before-panel" ]; then
+      rm -f "$own_root/$file"
+    elif ! cp "$own_root/$file.before-panel" "$own_root/$file.restoring" ||
+      ! mv -f "$own_root/$file.restoring" "$own_root/$file"; then
+      rm -f "$own_root/$file.restoring"
+      echo "---Plugin Configs: could not put back the server's own ${file}---" >&2
+      failed+=("$file")
+      continue
+    fi
+    restored+=("$file")
+  done
+
+  # Only what failed stays listed, for the next boot to try again. A copy goes
+  # only once its file is off the list.
+  if [ "${#failed[@]}" -gt 0 ]; then
+    if ! printf '%s\n' "${failed[@]}" > "$list.new" || ! mv -f "$list.new" "$list"; then
+      rm -f "$list.new"
+      return 0
+    fi
+  elif ! rm -f "$list"; then
+    return 0
+  fi
+
+  for file in "${restored[@]}"; do
+    rm -f "$own_root/$file.before-panel"
+  done
+}
+
+# Run right before write_plugin_configs, on files restore_sourcemod_configs
+# already put back. A file that cannot be set aside is taken out of
+# PLUGIN_CONFIGS, so the panel never overwrites the only copy of it.
+set_aside_sourcemod_configs() {
+  local plugins_root="$1"
+  local own_root="$2"
+
+  if [ -z "$PLUGIN_CONFIGS" ]; then
+    return 0
+  fi
+
+  local list="$own_root/$PANEL_CONFIGS_LIST" file
+  while IFS= read -r file; do
+    if ! panel_config_path "$file"; then
+      continue
+    fi
+
+    # Listed means it could not be put back: its copy is the server's own file.
+    if grep -qxF -- "$file" "$list" 2>/dev/null; then
+      continue
+    fi
+
+    # A file that is still the plugin's own needs no copy, and would go stale.
+    rm -f "$own_root/$file.before-panel"
+    if [ -f "$own_root/$file" ] && ! cmp -s "$plugins_root/$file" "$own_root/$file"; then
+      if ! cp "$own_root/$file" "$own_root/$file.before-panel"; then
+        rm -f "$own_root/$file.before-panel"
+        leave_out_of_plugin_configs "$file"
+        continue
+      fi
+    fi
+
+    # Listed only once its copy exists, or a boot cut short would lose the file.
+    if ! printf '%s\n' "$file" >> "$list"; then
+      leave_out_of_plugin_configs "$file"
+    fi
+  done < <(printf '%s' "$PLUGIN_CONFIGS" | base64 -d 2>/dev/null | jq -r 'keys[]' 2>/dev/null)
+}
+
+# CS:GO loads SourceMod plugins only, and the node's store holds CS2 plugins
+# too, so only its SourceMod folders are linked. Its configs folder is left
+# out: the server's own configs folder is linked there, and splitting it would
+# stop the server's edits from landing in its own directory. See
+# copy_sourcemod_configs for how plugin configs get there.
+link_sourcemod_plugins() {
+  local plugins_root="$1"
+  local destination="$2"
+
+  if [ ! -d "$plugins_root" ]; then
+    return 0
+  fi
+
+  plugin_link_skips "$plugins_root"
+  LINK_TREE_SKIP="${LINK_TREE_SKIP}addons/sourcemod/configs|"
+
+  local dir
+  for dir in addons/sourcemod cfg/sourcemod; do
+    if [ -d "$plugins_root/$dir" ]; then
+      mkdir -p "$destination/$dir"
+      link_tree "$plugins_root/$dir" "$destination/$dir" "$dir"
+    fi
+  done
 
   LINK_TREE_SKIP=""
 }
