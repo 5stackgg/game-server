@@ -96,6 +96,7 @@ public class RenderDirector
         public RenderChase? Chase;
         public Vec3 Direction = new Vec3(1f, 0f, 0f);
         public bool Detached;
+        public bool OnTheBots;
         public int DetachTick;
         public Vec3? Landing;
 
@@ -558,7 +559,7 @@ public class RenderDirector
             }
 
             take.Rehearsed = true;
-            take.BotView = _bots.FindView(take.Feet);
+            take.BotView = _bots.FindView();
             ClearUtility();
             take.RoundStarted = take.RoundWait > 0;
             Restage(take, player);
@@ -1006,10 +1007,18 @@ public class RenderDirector
             }
         }
 
-        chase.Step((take.Tick - take.DetachTick) * Dt, bounced, Dt);
-        take.Eye = chase.Eye;
-        take.Look = chase.Look;
-        MoveCamera(take);
+        if (take.BotView is FlashSpots.View view && take.Tick >= _bots.CutAt)
+        {
+            WatchTheBots(take, view);
+            FrameBloom(take);
+        }
+        else
+        {
+            chase.Step((take.Tick - take.DetachTick) * Dt, bounced, Dt);
+            take.Eye = chase.Eye;
+            take.Look = chase.Look;
+            MoveCamera(take);
+        }
 
         if (take.Tick > RenderDirectorUtility.Ticks(RenderDirectorUtility.FollowMaxSeconds))
         {
@@ -1145,10 +1154,11 @@ public class RenderDirector
 
         if (take.BotView is FlashSpots.View view)
         {
-            (take.BloomEye, take.BloomLook) = (view.Eye, view.Look);
-            _bots.LabelFor(view.Eye);
+            WatchTheBots(take, view);
+            return;
         }
-        else if (take.Planned is var (planned, eye, look) && (landing - planned).Length() <= PlannedWithin)
+
+        if (take.Planned is var (planned, eye, look) && (landing - planned).Length() <= PlannedWithin)
         {
             (take.BloomEye, take.BloomLook) = (eye, look);
         }
@@ -1176,6 +1186,21 @@ public class RenderDirector
             take.BloomEye.z,
             cut
         );
+    }
+
+    // Before the burst, not at it: a flash is over in a few frames.
+    private void WatchTheBots(Take take, FlashSpots.View view)
+    {
+        if (take.OnTheBots)
+        {
+            return;
+        }
+
+        take.OnTheBots = true;
+        (take.BloomEye, take.BloomLook) = (view.Eye, view.Look);
+        _bots.LabelFor(view.Eye);
+        take.Chase!.CutTo(view.Eye, view.Look);
+        _logger.LogInformation("on the flash bots {tick} ticks after the throw", take.Tick);
     }
 
     // Where the lineup lands is known before it is thrown, and looking for a
