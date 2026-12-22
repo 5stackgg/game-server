@@ -54,7 +54,16 @@ public partial class UtilityPracticePlugin
             _terminateRoundHookId = _terminateRoundFunc.AddHook(next =>
                 (rules, reason, team, delay) =>
                 {
-                    if (reason == (uint)RoundEndReason.GameCommencing && RoundUnderway())
+                    // No round is meant to end with bots out for a film either.
+                    bool refused =
+                        (reason == (uint)RoundEndReason.GameCommencing || _director.HasBots) && RoundUnderway();
+
+                    if (_config.RenderMode)
+                    {
+                        SayRoundEnd(reason, delay, refused);
+                    }
+
+                    if (refused)
                     {
                         if (!_commencingRefused)
                         {
@@ -75,6 +84,33 @@ public partial class UtilityPracticePlugin
         {
             _logger.LogError(ex, "Failed to initialize TerminateRound hook");
         }
+    }
+
+    private (uint reason, bool refused, float time)? _roundEndSaid;
+
+    // An ending that is refused can be asked for again on every tick.
+    private void SayRoundEnd(uint reason, float delay, bool refused)
+    {
+        float time = Core.Engine.GlobalVars.CurrentTime;
+
+        if (
+            _roundEndSaid is var (saidReason, saidRefused, saidAt)
+            && saidReason == reason
+            && saidRefused == refused
+            && MathF.Abs(time - saidAt) < 1f
+        )
+        {
+            return;
+        }
+
+        _roundEndSaid = (reason, refused, time);
+        _logger.LogInformation(
+            "round end asked for: {reason} in {delay}s, at {time} on the map's clock ({answer})",
+            (RoundEndReason)reason,
+            delay,
+            time,
+            refused ? "refused" : "let through"
+        );
     }
 
     // Nothing can have been thrown yet: still in warmup or freeze time, or in

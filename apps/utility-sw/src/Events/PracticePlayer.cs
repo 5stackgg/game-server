@@ -81,6 +81,13 @@ public partial class UtilityPracticePlugin
         IPlayer? blinded = @event.UserIdPlayer;
         IPlayer? thrower = @event.AttackerPlayer;
 
+        // The director's own bots: read for the preview, and left blind in it.
+        if (_config.RenderMode && blinded != null && blinded.IsValid && blinded.IsFakeClient)
+        {
+            _director.OnBotBlinded(blinded, duration);
+            return HookResult.Continue;
+        }
+
         if (duration > 0f && blinded != null && blinded.IsValid)
         {
             bool carded =

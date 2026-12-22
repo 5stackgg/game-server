@@ -54,6 +54,8 @@ public class UtilityLibraryRow
 
     public List<LineupBot>? bots { get; set; }
 
+    public List<LineupBot>? flash_spots { get; set; }
+
     // Where the player the library was asked for stands on this lineup, in
     // the panel's own totals. Null for one they have never thrown at, and
     // from a panel too old to send it.
@@ -96,6 +98,7 @@ public class UtilityLibraryRow
             flight_time = (flight_time_ms ?? 0) / 1000f,
             approach = UtilityApproachPoint.ToSamples(approach),
             bots = bots ?? new List<LineupBot>(),
+            flash_spots = flash_spots ?? new List<LineupBot>(),
         };
 
         // A seed is one thing, not six numbers, so it is taken whole or not at

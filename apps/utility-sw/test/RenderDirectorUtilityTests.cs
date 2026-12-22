@@ -397,6 +397,103 @@ public class RenderDirectorUtilityTests
         Assert.True(eye.y < landing.y, "opposite the way it was flying");
     }
 
+    // Streets at 0, and one block of houses 300 high between x -500 and 0.
+    private const float RoofHeight = 300f;
+
+    private static bool OnTheBlock(Vec3 at) => at.x > -500f && at.x < 0f;
+
+    private static float? TownFloor(Vec3 from)
+    {
+        if (!OnTheBlock(from))
+        {
+            return 0f;
+        }
+
+        return from.z >= RoofHeight ? RoofHeight : null;
+    }
+
+    private static Vec3 TownClear(Vec3 subject, Vec3 eye)
+    {
+        for (int step = 0; step <= 200; step++)
+        {
+            Vec3 at = RenderDirectorUtility.Lerp(subject, eye, step / 200f);
+
+            if (OnTheBlock(at) && at.z < RoofHeight)
+            {
+                return RenderDirectorUtility.Lerp(subject, eye, MathF.Max(step - 1, 0) / 200f);
+            }
+        }
+
+        return eye;
+    }
+
+    private static (Vec3 eye, Vec3 look) Vantage(
+        string utility,
+        Vec3 landing,
+        Func<Vec3, float?>? floor = null
+    )
+    {
+        return RenderDirectorUtility.BloomVantage(
+            utility,
+            landing,
+            new Vec3(-1200f, 0f, 0f),
+            new Vec3(1f, 0f, 0f),
+            TownClear,
+            floor ?? TownFloor
+        );
+    }
+
+    [Theory]
+    [InlineData("Flash")]
+    [InlineData("HighExplosive")]
+    public void ABurstOverTheHousesIsFilmedFromTheStreet(string utility)
+    {
+        var burst = new Vec3(100f, 0f, 420f);
+
+        (Vec3 eye, Vec3 look) = Vantage(utility, burst);
+
+        Assert.False(OnTheBlock(eye), "nobody plays on the roofs, so the map is not drawn from them");
+        Assert.InRange(eye.z, 100f, 220f);
+        Assert.Equal(eye, TownClear(look, eye));
+        Assert.Equal(burst.z + RenderDirectorUtility.BloomLookHeight, look.z, 3);
+    }
+
+    [Theory]
+    [InlineData("Smoke")]
+    [InlineData("Molotov")]
+    [InlineData("Decoy")]
+    public void WhatIsFilmedLyingOnTheFloorKeepsItsVantage(string utility)
+    {
+        foreach (Vec3 landing in new[] { new Vec3(100f, 0f, 2f), new Vec3(-250f, 0f, 302f) })
+        {
+            (Vec3 eye, Vec3 look) first = RenderDirectorUtility
+                .BloomCandidates(landing, new Vec3(-1200f, 0f, 0f), new Vec3(1f, 0f, 0f))
+                .First(candidate =>
+                    (TownClear(candidate.lookAt, candidate.eye) - candidate.lookAt).Length()
+                    >= (candidate.eye - candidate.lookAt).Length() * 0.97f
+                );
+
+            Assert.Equal(first, Vantage(utility, landing));
+        }
+    }
+
+    [Fact]
+    public void AFlashOnTheFloorOfAnOpenStreetIsFilmedFromWhereItWas()
+    {
+        var landing = new Vec3(2000f, 0f, 0f);
+
+        Assert.Equal(Vantage("Smoke", landing), Vantage("Flash", landing));
+    }
+
+    [Fact]
+    public void ABurstWithNoStreetToFilmItFromKeepsItsVantage()
+    {
+        var burst = new Vec3(100f, 0f, 420f);
+
+        Assert.Equal(Vantage("Smoke", burst), Vantage("Flash", burst, _ => null));
+        Assert.Equal(Vantage("Smoke", burst), Vantage("Flash", burst, _ => RoofHeight));
+    }
+
     [Fact]
     public void EaseHoldsTheEndsStill()
     {

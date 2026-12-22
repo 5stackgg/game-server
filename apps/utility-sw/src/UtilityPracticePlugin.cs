@@ -46,6 +46,7 @@ public partial class UtilityPracticePlugin : BasePlugin
     private PracticeSolver _solver = null!;
     private PracticeDiscovery _discovery = null!;
     private RenderDirector _director = null!;
+    private BotPlacing _placing = null!;
     private SmokeVoxelRecorder _voxels = null!;
 
     private CancellationTokenSource? _secondTimer;
@@ -116,6 +117,8 @@ public partial class UtilityPracticePlugin : BasePlugin
             .AddSingleton<GrenadeEmitter>()
             .AddSingleton<PracticeSolver>()
             .AddSingleton<PracticeDiscovery>()
+            .AddSingleton<BotPlacing>()
+            .AddSingleton<RenderBots>()
             .AddSingleton<RenderDirector>()
             .AddSingleton<SmokeVoxelRecorder>()
             .AddSingleton<HudKit>()
@@ -139,6 +142,7 @@ public partial class UtilityPracticePlugin : BasePlugin
         _solver = _serviceProvider.GetRequiredService<PracticeSolver>();
         _discovery = _serviceProvider.GetRequiredService<PracticeDiscovery>();
         _director = _serviceProvider.GetRequiredService<RenderDirector>();
+        _placing = _serviceProvider.GetRequiredService<BotPlacing>();
         _voxels = _serviceProvider.GetRequiredService<SmokeVoxelRecorder>();
         _hud = ResolveHud();
         _prompt = _serviceProvider.GetRequiredService<HudPrompt>();
@@ -246,6 +250,7 @@ public partial class UtilityPracticePlugin : BasePlugin
         Core.GameEvent.HookPre<EventRoundStart>(_ =>
         {
             KeepRoundsMoving();
+            _director.OnRoundStarted();
 
             return HookResult.Continue;
         });
@@ -706,7 +711,7 @@ public partial class UtilityPracticePlugin : BasePlugin
         string side = pawn.TeamNum == 3 ? "t" : "ct";
 
         Core.Engine.ExecuteCommand("sv_cheats 1;" + string.Join(";", BotsCfg));
-        MakeRoomOn(side == "ct" ? Team.CT : Team.T);
+        _placing.MakeRoomOn(side == "ct" ? Team.CT : Team.T, MaxBots);
         Core.Engine.ExecuteCommand(string.Join(";", spots.Select(_ => $"bot_add_{side}")));
 
         _logger.LogInformation(
@@ -727,43 +732,6 @@ public partial class UtilityPracticePlugin : BasePlugin
     public const int MaxBots = 5;
 
     private ulong _botsAskedBy;
-
-    // The engine turns a bot away once its side holds as many players as the
-    // side has room for, and after a map change it can count no room at all:
-    // "Team is full" on an empty side. Nothing here plays a real round, so the
-    // side is given room for every bot it may be asked for.
-    private void MakeRoomOn(Team team)
-    {
-        CCSGameRules? rules = Core.EntitySystem.GetGameRules();
-
-        if (rules == null)
-        {
-            return;
-        }
-
-        bool ct = team == Team.CT;
-        int players = ct ? rules.NumCT : rules.NumTerrorist;
-        int room = players + MaxBots;
-
-        _logger.LogInformation(
-            "room on {team} before a bot: {players} on it, max {max}, spawns {spawns}",
-            team,
-            players,
-            ct ? rules.MaxNumCTs : rules.MaxNumTerrorists,
-            ct ? rules.SpawnPointCount_CT : rules.SpawnPointCount_Terrorist
-        );
-
-        if (ct)
-        {
-            rules.MaxNumCTs = Math.Max(rules.MaxNumCTs, room);
-            rules.SpawnPointCount_CT = Math.Max(rules.SpawnPointCount_CT, room);
-        }
-        else
-        {
-            rules.MaxNumTerrorists = Math.Max(rules.MaxNumTerrorists, room);
-            rules.SpawnPointCount_Terrorist = Math.Max(rules.SpawnPointCount_Terrorist, room);
-        }
-    }
 
     private int BotsInGame()
     {
@@ -1001,29 +969,7 @@ public partial class UtilityPracticePlugin : BasePlugin
                 new Vector(0, 0, 0)
             );
 
-            Unblock(pawn);
-        }
-    }
-
-    // A bot is put where the player is standing, so it starts inside them,
-    // and one on the other side is solid whatever mp_solid_teammates says.
-    // Debris stands on the world and is in nobody's way. A respawn undoes it,
-    // so it is set every time a bot is stood on its spot.
-    private void Unblock(CCSPlayerPawn pawn)
-    {
-        try
-        {
-            CCollisionProperty collision = pawn.Collision;
-
-            collision.CollisionGroup = (byte)CollisionGroup.Debris;
-            collision.CollisionGroupUpdated();
-            collision.CollisionAttribute.CollisionGroup = (byte)CollisionGroup.Debris;
-            collision.CollisionAttribute.CollisionGroupUpdated();
-            pawn.CollisionRulesChanged();
-        }
-        catch (Exception error)
-        {
-            _logger.LogWarning(error, "unable to make a placed bot non-solid");
+            _placing.Unblock(pawn);
         }
     }
 
@@ -2678,7 +2624,30 @@ public partial class UtilityPracticePlugin : BasePlugin
     {
         "sv_grenade_trajectory_prac_pipreview 0",
         "sv_grenade_trajectory_prac_trailtime 0",
+        // What writes "Slow server frame" in red across a corner of the film.
+        "engine_frametime_warnings_enable 0",
     };
+
+    // Said with every render server's log, so a film that still shows the
+    // warning says whether the setting took.
+    private void SayFrameWarnings()
+    {
+        foreach (string name in new[] { "engine_frametime_warnings_enable", "sv_long_frame_ms" })
+        {
+            string value = "not found";
+
+            try
+            {
+                value = Core.ConVar.FindAsString(name)?.ValueAsString ?? value;
+            }
+            catch (Exception error)
+            {
+                _logger.LogWarning(error, "unable to read {name}", name);
+            }
+
+            _logger.LogInformation("render server: {name} is {value}", name, value);
+        }
+    }
 
     private void ApplyPracticeCfg()
     {
@@ -2766,13 +2735,17 @@ public partial class UtilityPracticePlugin : BasePlugin
         if (_config.RenderMode)
         {
             Core.Engine.ExecuteCommand(string.Join(";", RenderCfg));
+            Core.Scheduler.DelayBySeconds(1f, SayFrameWarnings);
         }
 
         // The cfg runs twice on a load; the second can land after a discovery
         // has brought in the bot that owns its grenades.
         if (_bots.Count == 0 && !_discovery.IsBusy)
         {
-            Core.Engine.ExecuteCommand(string.Join(";", NoBotsCfg));
+            if (!_director.HasBots)
+            {
+                Core.Engine.ExecuteCommand(string.Join(";", NoBotsCfg));
+            }
         }
         else
         {
