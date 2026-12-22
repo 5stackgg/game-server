@@ -76,6 +76,7 @@ public class RenderBots
     private int _whiteAt;
     private IPlayer? _whiteFor;
     private bool _filming;
+    private bool _failed;
 
     public RenderBots(
         ISwiftlyCore core,
@@ -179,6 +180,21 @@ public class RenderBots
     /// </summary>
     public bool Rehearse(IPlayer player)
     {
+        try
+        {
+            return NextStep(player);
+        }
+        catch (Exception error)
+        {
+            _logger.LogWarning(error, "the flash bots failed");
+            GiveUp("the bots failed");
+
+            return true;
+        }
+    }
+
+    private bool NextStep(IPlayer player)
+    {
         FlashRehearsal? rehearsal = _rehearsal;
 
         if (rehearsal == null)
@@ -249,6 +265,28 @@ public class RenderBots
 
         _tick++;
 
+        try
+        {
+            LookAfterThem();
+        }
+        catch (Exception error)
+        {
+            if (!_failed)
+            {
+                _logger.LogWarning(error, "the flash bots failed");
+            }
+
+            _failed = true;
+
+            if (!_rehearsal.Over)
+            {
+                GiveUp("the bots failed");
+            }
+        }
+    }
+
+    private void LookAfterThem()
+    {
         if (_tick % StrayTicks == 0)
         {
             KickStrays();
@@ -717,6 +755,7 @@ public class RenderBots
         _trial = null;
         _whiteFor = null;
         _filming = false;
+        _failed = false;
 
         if (_rehearsal == null)
         {
