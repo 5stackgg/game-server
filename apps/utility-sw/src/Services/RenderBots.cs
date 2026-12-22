@@ -18,16 +18,6 @@ namespace UtilityPractice;
 /// </summary>
 public class RenderBots
 {
-    private enum Step
-    {
-        Idle,
-        Joining,
-        Settling,
-        Flying,
-        Reading,
-        Ready,
-    }
-
     private sealed class Placed
     {
         public int Bot;
@@ -37,11 +27,9 @@ public class RenderBots
         public float Seconds;
     }
 
-    private static readonly int JoinTicks = RenderDirectorUtility.Ticks(3f);
-    private static readonly int SettleTicks = RenderDirectorUtility.Ticks(0.4f);
-    private static readonly int FlightTicks = RenderDirectorUtility.Ticks(5f);
-    private static readonly int ReadTicks = RenderDirectorUtility.Ticks(0.15f);
     private const int RespawnTicks = 16;
+    private const int StrayTicks = 16;
+    private const int PlacedAgain = 2;
     private const float SettledWithin = 24f;
     private const float LabelRise = 26f;
     private const float OpeningShotHeight = 150f;
@@ -60,9 +48,14 @@ public class RenderBots
     private readonly List<Placed> _placed = new();
     private readonly Dictionary<int, int> _respawned = new();
     private readonly List<CPointWorldText> _labels = new();
+    private readonly Queue<Placed> _toStand = new();
+    private readonly Queue<Placed> _toLabel = new();
 
-    private Step _step = Step.Idle;
+    private FlashRehearsal? _rehearsal;
+    private Team _side;
     private int _tick;
+    private int _roundWait;
+    private int _nonePlaced;
     private LineupRecord? _lineup;
     private uint? _trial;
     private Vec3 _burst;
@@ -84,7 +77,7 @@ public class RenderBots
         _placing = placing;
     }
 
-    public bool Active => _step != Step.Idle;
+    public bool Active => _rehearsal != null;
 
     // False when this lineup is filmed without bots.
     public bool Start(IPlayer player, LineupRecord lineup)
@@ -131,60 +124,157 @@ public class RenderBots
             return false;
         }
 
-        string side = pawn.TeamNum == 3 ? "t" : "ct";
+        _side = pawn.TeamNum == 3 ? Team.T : Team.CT;
+        string side = _side == Team.T ? "t" : "ct";
 
-        _core.Engine.ExecuteCommand(StandStill);
-        _placing.MakeRoomOn(side == "ct" ? Team.CT : Team.T, _spots.Count);
-        _core.Engine.ExecuteCommand(string.Join(";", _spots.Select(_ => $"bot_add_{side}")));
+        _core.Engine.ExecuteCommand($"{StandStill};bot_join_team {side}");
+        _placing.MakeRoomOn(_side, _spots.Count);
+
+        // The quota said outright: one more than were added, and the engine
+        // tops the bots up itself, on whichever side it likes.
+        _core.Engine.ExecuteCommand(
+            string.Join(";", _spots.Select(_ => $"bot_add_{side}").Append($"bot_quota {_spots.Count}"))
+        );
 
         _lineup = lineup;
-        Enter(Step.Joining);
+        _rehearsal = new FlashRehearsal(_spots.Count);
 
         return true;
     }
 
     /// <summary>
-    /// A tick of finding out who the flash blinds. True once it is known.
+    /// A tick of finding out who the flash blinds. True once it is known, or
+    /// given up on.
     /// </summary>
     public bool Rehearse(IPlayer player)
     {
-        _tick++;
+        FlashRehearsal? rehearsal = _rehearsal;
 
-        switch (_step)
+        if (rehearsal == null)
         {
-            case Step.Joining:
-                Join();
+            return true;
+        }
+
+        if (rehearsal.Step == eRehearsalStep.Joining)
+        {
+            StandUp();
+        }
+
+        switch (rehearsal.Next(Standing().Count))
+        {
+            case eRehearsalAct.Place:
+                Place();
                 break;
-            case Step.Settling:
-                if (_tick >= SettleTicks)
-                {
-                    Throw(player);
-                }
+            case eRehearsalAct.Throw:
+                Throw(player);
                 break;
-            case Step.Flying:
-                if (_tick >= FlightTicks)
-                {
-                    GiveUp("the trial throw never burst");
-                }
+            case eRehearsalAct.Read:
+                Settle();
                 break;
-            case Step.Reading:
-                if (_tick >= ReadTicks)
-                {
-                    Settle();
-                }
+            case eRehearsalAct.GiveUp:
+                GiveUp(rehearsal.Why);
                 break;
         }
 
-        return _step is Step.Ready or Step.Idle;
+        return rehearsal.Over || _rehearsal == null;
     }
 
-    private void Join()
+    public void OnRoundStarted()
     {
-        List<IPlayer> standing = Bots().Where(bot => bot.IsAlive).ToList();
+        if (_rehearsal == null)
+        {
+            return;
+        }
 
+        _logger.LogInformation("a round started under the flash bots ({step})", _rehearsal.Step);
+
+        if (!_rehearsal.Over)
+        {
+            StartOver();
+            return;
+        }
+
+        _roundWait = FlashRehearsal.RoundTicks;
+    }
+
+    private void StartOver()
+    {
+        _rehearsal!.RoundStarted();
+        _placed.Clear();
+        _respawned.Clear();
+        _trial = null;
+    }
+
+    /// <summary>
+    /// Every tick of the take. One bot stood or one label written in each, so
+    /// no frame of the film waits for all of them.
+    /// </summary>
+    public void Tick()
+    {
+        if (_rehearsal == null)
+        {
+            return;
+        }
+
+        _tick++;
+
+        if (_tick % StrayTicks == 0)
+        {
+            KickStrays();
+        }
+
+        if (_roundWait > 0 && --_roundWait == 0)
+        {
+            StandUp();
+
+            foreach (Placed placed in _placed)
+            {
+                _toStand.Enqueue(placed);
+            }
+        }
+
+        if (_toStand.TryDequeue(out Placed? next))
+        {
+            Stand(next, _filming ? next.Spot : next.Waits);
+        }
+        else if (_labelledFor != null && _toLabel.TryDequeue(out Placed? blinded))
+        {
+            Label(blinded);
+        }
+    }
+
+    // The engine adds bots of its own when it thinks a side is short.
+    private void KickStrays()
+    {
+        bool ready = _rehearsal!.Step == eRehearsalStep.Ready;
+
+        foreach (IPlayer bot in Bots().Where(bot => bot.Controller.Team is Team.CT or Team.T).ToList())
+        {
+            if (bot.Controller.Team == _side && (!ready || _placed.Any(placed => placed.Bot == bot.PlayerID)))
+            {
+                continue;
+            }
+
+            _logger.LogInformation("a bot nobody asked for joined {team}; kicking it", bot.Controller.Team);
+            Kick(bot);
+        }
+    }
+
+    private static void Kick(IPlayer bot)
+    {
+        bot.Kick("not in this preview", ENetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED);
+    }
+
+    private List<IPlayer> Standing()
+    {
+        return Bots().Where(bot => bot.IsAlive && bot.Controller.Team == _side).ToList();
+    }
+
+    private void StandUp()
+    {
         foreach (IPlayer bot in Bots())
         {
-            if (bot.IsAlive || bot.Controller.Team is not (Team.CT or Team.T))
+            if (bot.IsAlive || bot.Controller.Team != _side)
             {
                 continue;
             }
@@ -196,19 +286,13 @@ public class RenderBots
                 bot.Respawn();
             }
         }
+    }
 
-        if (standing.Count < _spots.Count && _tick < JoinTicks)
-        {
-            return;
-        }
+    private void Place()
+    {
+        _placed.Clear();
 
-        if (standing.Count == 0)
-        {
-            GiveUp("no bot joined");
-            return;
-        }
-
-        foreach ((IPlayer bot, LineupBot spot) in standing.Zip(_spots))
+        foreach ((IPlayer bot, LineupBot spot) in Standing().Zip(_spots))
         {
             _placed.Add(
                 new Placed
@@ -221,9 +305,10 @@ public class RenderBots
             );
         }
 
-        TakeTheirPlaces();
-        _filming = false;
-        Enter(Step.Settling);
+        foreach (Placed placed in _placed)
+        {
+            Stand(placed, placed.Spot);
+        }
     }
 
     private void Throw(IPlayer player)
@@ -235,6 +320,13 @@ public class RenderBots
 
             return feet == null || (feet.Value - placed.Spot).Length() > SettledWithin;
         });
+
+        if (_placed.Count == 0 && _nonePlaced++ < PlacedAgain)
+        {
+            _logger.LogInformation("no flash bot stayed where it was put; placing them again");
+            StartOver();
+            return;
+        }
 
         if (_placed.Count == 0)
         {
@@ -251,21 +343,18 @@ public class RenderBots
         if (_trial == null)
         {
             GiveUp("the trial throw could not be made");
-            return;
         }
-
-        Enter(Step.Flying);
     }
 
     public void OnDetonated(uint entityIndex, Vec3 at)
     {
-        if (_step != Step.Flying || _trial != entityIndex)
+        if (_rehearsal?.Step != eRehearsalStep.Flying || _trial != entityIndex)
         {
             return;
         }
 
         _burst = at;
-        Enter(Step.Reading);
+        _rehearsal.Burst();
     }
 
     // The blinding is announced before the burst is, so both steps listen.
@@ -281,11 +370,11 @@ public class RenderBots
         if (_filming)
         {
             placed.Seconds = seconds;
-            _core.Scheduler.NextTick(() => Label(placed));
+            _toLabel.Enqueue(placed);
             return;
         }
 
-        if (_step is Step.Flying or Step.Reading)
+        if (_rehearsal?.Step is eRehearsalStep.Flying or eRehearsalStep.Reading)
         {
             placed.Seconds = MathF.Max(placed.Seconds, seconds);
         }
@@ -324,7 +413,7 @@ public class RenderBots
         {
             if (!kept.Contains(bot.PlayerID))
             {
-                bot.Kick("not in this preview", ENetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED);
+                Kick(bot);
             }
         }
 
@@ -333,10 +422,7 @@ public class RenderBots
         if (!Hide())
         {
             GiveUp("a bot would be seen waiting");
-            return;
         }
-
-        Enter(Step.Ready);
     }
 
     // Back where they spawned, unless that is in sight of the throw.
@@ -376,7 +462,7 @@ public class RenderBots
 
     public FlashSpots.View? FindView(Vec3 stance)
     {
-        if (_step != Step.Ready)
+        if (_rehearsal?.Step != eRehearsalStep.Ready)
         {
             return null;
         }
@@ -412,7 +498,7 @@ public class RenderBots
     {
         foreach (Placed placed in _placed)
         {
-            Stand(placed, placed.Spot);
+            _toStand.Enqueue(placed);
         }
 
         _filming = true;
@@ -498,18 +584,23 @@ public class RenderBots
         _spots.Clear();
         _placed.Clear();
         _respawned.Clear();
+        _toStand.Clear();
+        _toLabel.Clear();
+        _tick = 0;
+        _roundWait = 0;
+        _nonePlaced = 0;
         _lineup = null;
         _trial = null;
         _labelledFor = null;
         _filming = false;
 
-        if (_step == Step.Idle)
+        if (_rehearsal == null)
         {
             return;
         }
 
-        Enter(Step.Idle);
-        _core.Engine.ExecuteCommand("bot_quota 0;bot_kick");
+        _rehearsal = null;
+        _core.Engine.ExecuteCommand("bot_quota 0;bot_kick;bot_join_team any");
     }
 
     private void GiveUp(string why)
@@ -518,16 +609,10 @@ public class RenderBots
         Clear();
     }
 
-    private void Enter(Step step)
-    {
-        _step = step;
-        _tick = 0;
-    }
-
     private IEnumerable<IPlayer> Bots()
     {
         return _core.PlayerManager.GetAllPlayers().Where(player =>
-            player != null && player.IsValid && player.IsFakeClient
+            player != null && player.IsValid && player.IsFakeClient && !player.Controller.IsHLTV
         );
     }
 

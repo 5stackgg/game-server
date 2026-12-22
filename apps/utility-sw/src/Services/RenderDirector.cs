@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using FiveStack.Entities.Practice;
 using FiveStack.Utilities;
 using Microsoft.Extensions.Logging;
@@ -60,6 +63,12 @@ public class RenderDirector
         public int Attempts;
         public bool Cleared;
         public bool Rehearsed;
+
+        // A round started since the thrower was put on their spot, and the
+        // ticks until it has everybody on their feet.
+        public bool RoundStarted;
+        public int RoundWait;
+        public int WrongHand;
         public FlashSpots.View? BotView;
         public Vec3 Feet;
         public bool StillSent;
@@ -89,9 +98,18 @@ public class RenderDirector
         public bool Detached;
         public int DetachTick;
         public Vec3? Landing;
+
+        // The bloom's view for where the lineup lands, found before filming.
+        public (Vec3 landing, Vec3 eye, Vec3 look)? Planned;
+
+        public double SlowestMs;
+        public int SlowestAt;
+        public eRenderBeat SlowestBeat;
+        public int MostTraces;
     }
 
     private Take? _take;
+    private bool _warm;
 
     public RenderDirector(
         ISwiftlyCore core,
@@ -113,6 +131,106 @@ public class RenderDirector
     }
 
     public bool HasBots => _bots.Active;
+
+    // Everybody is back at their spawn with a new set of grenades, and what the
+    // plugin had put in the world can be gone, the camera with it.
+    public void OnRoundStarted()
+    {
+        _bots.OnRoundStarted();
+
+        if (_take == null)
+        {
+            return;
+        }
+
+        _take.RoundStarted = true;
+        _take.RoundWait = FlashRehearsal.RoundTicks;
+        _logger.LogInformation("a round started under the take of {lineup} ({beat})", _take.Lineup.id, _take.Beat);
+    }
+
+    // False when the take is over.
+    private bool PutBackAfterRound(Take take, IPlayer player, CCSPlayerPawn pawn)
+    {
+        take.RoundStarted = false;
+
+        if (take.Beat is eRenderBeat.Bloom or eRenderBeat.Wrap)
+        {
+            return true;
+        }
+
+        if (take.Beat == eRenderBeat.Follow)
+        {
+            Fail(take, player, "round_reset");
+            return false;
+        }
+
+        Restage(take, player);
+
+        if (take.Beat is eRenderBeat.Staged or eRenderBeat.Stance or eRenderBeat.StanceEyes)
+        {
+            _replay.Repoint(player, 0f, take.Lineup.release.yaw);
+        }
+
+        if (take.Beat is eRenderBeat.Staged or eRenderBeat.Stance or eRenderBeat.StanceEyes or eRenderBeat.Tilt)
+        {
+            ViewThroughCamera(take, pawn);
+        }
+
+        return true;
+    }
+
+    private void Restage(Take take, IPlayer player)
+    {
+        _system.RespawnAt(
+            player,
+            RenderDirectorUtility.StageAt(take.Lineup.release.feet_position, take.Lineup.approach),
+            take.Lineup.release.yaw
+        );
+
+        Vec3? feet = _replay.Stage(player, take.Lineup);
+
+        if (take.Beat != eRenderBeat.Staging)
+        {
+            return;
+        }
+
+        take.Tick = 0;
+        take.Attempts = 1;
+
+        if (feet != null)
+        {
+            take.Feet = feet.Value;
+        }
+    }
+
+    // A respawn, or the bag handed back a moment later, can leave another
+    // grenade in the hand than the lineup's.
+    private bool HasTheGrenade(Take take, IPlayer player, CCSPlayerPawn pawn)
+    {
+        CBasePlayerWeapon? active = pawn.WeaponServices?.ActiveWeapon.Value;
+        string? held = active != null && active.IsValid ? active.DesignerName : null;
+
+        if (RenderDirectorUtility.Holds(held, take.Lineup.utility_type))
+        {
+            take.WrongHand = 0;
+            return true;
+        }
+
+        if (take.WrongHand++ % HandEveryTicks == 0)
+        {
+            _logger.LogInformation(
+                "the thrower holds {held}, not the {utility}; handing it over",
+                held ?? "nothing",
+                take.Lineup.utility_type
+            );
+            _replay.GiveUtility(player, take.Lineup.utility_type);
+        }
+
+        return false;
+    }
+
+    private const int HandEveryTicks = 8;
+    private static readonly int HandTicks = RenderDirectorUtility.Ticks(1.5f);
 
     public void OnBotBlinded(IPlayer bot, float seconds)
     {
@@ -258,7 +376,106 @@ public class RenderDirector
             take.GoTicks++;
         }
 
+        if (take.RoundWait > 0)
+        {
+            take.RoundWait--;
+        }
+
+        // While the bots are tried they do their own waiting.
+        if (
+            take.RoundStarted
+            && take.RoundWait == 0
+            && (take.Rehearsed || take.Beat != eRenderBeat.Staging)
+            && !PutBackAfterRound(take, player, pawn)
+        )
+        {
+            return;
+        }
+
+        eRenderBeat beat = take.Beat;
+        long started = Stopwatch.GetTimestamp();
+
+        Step(take, player, pawn);
+
+        if (beat is eRenderBeat.Follow or eRenderBeat.Bloom)
+        {
+            Count(take, beat, started);
+        }
+    }
+
+    private static void Count(Take take, eRenderBeat beat, long started)
+    {
+        double ms = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+
+        take.MostTraces = Math.Max(take.MostTraces, take.Chase?.Traces ?? 0);
+
+        if (ms > take.SlowestMs)
+        {
+            take.SlowestMs = ms;
+            take.SlowestAt = take.GoTicks;
+            take.SlowestBeat = beat;
+        }
+    }
+
+    private void SayWhatTheCameraCost(Take take)
+    {
+        _logger.LogInformation(
+            "camera cost for {lineup}: longest tick {ms}ms at t={at} ({beat}), at most {traces} chase traces in a tick",
+            take.Lineup.id,
+            take.SlowestMs.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
+            RenderDirectorUtility.Milliseconds(Math.Max(take.SlowestAt, 0)),
+            take.SlowestBeat,
+            take.MostTraces
+        );
+    }
+
+    // Everything the chase runs, compiled and run once before the first take:
+    // done at the first bounce instead, it held that frame up.
+    private void WarmUp(Vec3 at)
+    {
+        if (_warm)
+        {
+            return;
+        }
+
+        _warm = true;
+
+        try
+        {
+            foreach (
+                MethodInfo method in new[] { GetType(), _bots.GetType() }
+                    .SelectMany(type =>
+                        type.GetMethods(
+                            BindingFlags.Instance
+                                | BindingFlags.Static
+                                | BindingFlags.Public
+                                | BindingFlags.NonPublic
+                                | BindingFlags.DeclaredOnly
+                        )
+                    )
+                    .Where(method => !method.IsAbstract && !method.ContainsGenericParameters)
+            )
+            {
+                RuntimeHelpers.PrepareMethod(method.MethodHandle);
+            }
+
+            RenderChase.WarmUp(at, _replay.CameraHit);
+        }
+        catch (Exception error)
+        {
+            _logger.LogWarning(error, "unable to warm the render camera up");
+        }
+    }
+
+    private void Step(Take take, IPlayer player, CCSPlayerPawn pawn)
+    {
         StepZoom(take, pawn);
+        _bots.Tick();
+
+        if (take.Beat is eRenderBeat.Staged or eRenderBeat.Stance or eRenderBeat.StanceEyes)
+        {
+            HasTheGrenade(take, player, pawn);
+        }
 
         switch (take.Beat)
         {
@@ -326,6 +543,8 @@ public class RenderDirector
 
             ClearUtility();
             take.Cleared = true;
+            WarmUp(take.Feet + new Vec3(0f, 0f, RenderDirectorUtility.AboveHead));
+            PlanBloom(take);
             take.Rehearsed = !_bots.Start(player, take.Lineup);
         }
 
@@ -341,13 +560,14 @@ public class RenderDirector
             take.Rehearsed = true;
             take.BotView = _bots.FindView(take.Feet);
             ClearUtility();
+            take.RoundStarted = take.RoundWait > 0;
+            Restage(take, player);
+        }
 
-            Vec3? again = _replay.Stage(player, take.Lineup);
-
-            if (again != null)
-            {
-                take.Feet = again.Value;
-            }
+        if (take.RoundStarted)
+        {
+            take.Tick = 0;
+            return;
         }
 
         if (take.Tick < SettleTicks)
@@ -370,6 +590,12 @@ public class RenderDirector
 
         if (drift <= RenderDirectorUtility.StagedPositionTolerance && aimed && upright)
         {
+            // Not for ever: the pod only waits so long to hear it is staged.
+            if (!HasTheGrenade(take, player, pawn) && take.WrongHand < HandTicks)
+            {
+                return;
+            }
+
             take.Beat = eRenderBeat.Staged;
             take.Tick = 0;
 
@@ -848,6 +1074,7 @@ public class RenderDirector
     private void Landed(Take take, IPlayer player, Vec3 at)
     {
         CCSPlayerPawn? pawn = player.PlayerPawn;
+        long started = Stopwatch.GetTimestamp();
 
         take.Landing = at;
 
@@ -873,6 +1100,7 @@ public class RenderDirector
         );
 
         Enter(take, eRenderBeat.Bloom);
+        Count(take, eRenderBeat.Follow, started);
     }
 
     private void Bloom(Take take, IPlayer player)
@@ -892,6 +1120,7 @@ public class RenderDirector
         if (take.Tick >= RenderDirectorUtility.Ticks(hold))
         {
             Tell(take, player, "done");
+            SayWhatTheCameraCost(take);
             take.Beat = eRenderBeat.Wrap;
             take.Tick = 0;
         }
@@ -912,20 +1141,20 @@ public class RenderDirector
     // the map is not drawn: then it cuts there.
     private void FindBloom(Take take)
     {
-        (take.BloomEye, take.BloomLook) = RenderDirectorUtility.BloomVantage(
-            take.Lineup.utility_type,
-            take.Landing!.Value,
-            take.Feet,
-            take.Direction,
-            _replay.CameraClear,
-            _replay.FloorUnder
-        );
+        Vec3 landing = take.Landing!.Value;
 
         if (take.BotView is FlashSpots.View view)
         {
-            take.BloomEye = view.Eye;
-            take.BloomLook = view.Look;
+            (take.BloomEye, take.BloomLook) = (view.Eye, view.Look);
             _bots.LabelFor(view.Eye);
+        }
+        else if (take.Planned is var (planned, eye, look) && (landing - planned).Length() <= PlannedWithin)
+        {
+            (take.BloomEye, take.BloomLook) = (eye, look);
+        }
+        else
+        {
+            (take.BloomEye, take.BloomLook) = Vantage(take, landing);
         }
 
         RenderChase chase = take.Chase!;
@@ -946,6 +1175,33 @@ public class RenderDirector
             take.BloomEye.y,
             take.BloomEye.z,
             cut
+        );
+    }
+
+    // Where the lineup lands is known before it is thrown, and looking for a
+    // view of it is dozens of traces: not something to do as it goes off.
+    private void PlanBloom(Take take)
+    {
+        Vec3 landing = take.Lineup.detonation_position;
+
+        if (landing.Length() > 0f)
+        {
+            (Vec3 eye, Vec3 look) = Vantage(take, landing);
+            take.Planned = (landing, eye, look);
+        }
+    }
+
+    private const float PlannedWithin = 4f;
+
+    private (Vec3 eye, Vec3 look) Vantage(Take take, Vec3 landing)
+    {
+        return RenderDirectorUtility.BloomVantage(
+            take.Lineup.utility_type,
+            landing,
+            take.Feet,
+            take.Direction,
+            _replay.CameraClear,
+            _replay.FloorUnder
         );
     }
 
@@ -1145,6 +1401,11 @@ public class RenderDirector
         fields.AddRange(detail);
 
         Tell(take, player, "error", fields.ToArray());
+
+        if (take.Chase != null)
+        {
+            SayWhatTheCameraCost(take);
+        }
     }
 
     /// <summary>

@@ -362,6 +362,57 @@ public class RenderChaseTests
         Assert.InRange((glide[still].Eye - vantage).Length(), 0f, 40f);
     }
 
+    // Laid all at once, the way there was a long frame at the first bounce.
+    [Theory]
+    [MemberData(nameof(Throws))]
+    public void NoTickTracesMoreThanItsShare(string name)
+    {
+        World world = Named(name);
+        int traces = 0;
+        var ticks = new List<int>();
+        var camera = new RenderChase(
+            world.Eyes,
+            (from, to, half) =>
+            {
+                traces++;
+                return world.Hit(from, to, half);
+            }
+        );
+        List<(Vec3 at, bool bounced)> flown = Fly(world);
+        int detach = RenderDirectorUtility.Ticks(RenderDirectorUtility.DetachSeconds);
+
+        for (int tick = 1; tick <= flown.Count; tick++)
+        {
+            traces = 0;
+            camera.Flew(flown[tick - 1].at);
+
+            if (tick == detach)
+            {
+                camera.Detach(world.Eyes, world.Eyes + (world.Velocity.Normalized() * 200f));
+            }
+
+            if (tick >= detach)
+            {
+                camera.Step((tick - detach) * Dt, flown[tick - 1].bounced, Dt);
+            }
+
+            ticks.Add(traces);
+        }
+
+        _output.WriteLine($"{name}: at most {ticks.Max()} traces in a tick, {ticks.Average():0.0} on average");
+
+        Assert.InRange(ticks.Max(), 1, RenderChase.MostTracesPerTick);
+    }
+
+    [Fact]
+    public void WarmingUpLeavesNothingBehindAndCopesWithWalls()
+    {
+        World world = Named("doors");
+
+        RenderChase.WarmUp(world.Eyes, world.Hit);
+        RenderChase.WarmUp(world.Eyes, (from, _, _) => from);
+    }
+
     [Fact]
     public void AVantageThatCannotBeReachedIsSaidSo()
     {

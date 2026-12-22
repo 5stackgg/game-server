@@ -17,6 +17,12 @@ public class RenderChase
     public const float SlowSpeed = 60f;
     public const int SlowTicks = 8;
 
+    // The server draws nothing while it traces, and a long tick is a stutter in
+    // the film. The route is laid as the grenade flies, this many points a tick;
+    // one point is at most eleven traces, and flying takes less than one a tick.
+    public const int PointsPerTick = 2;
+    public const int MostTracesPerTick = (PointsPerTick * 11) + Looks + 4;
+
     private const float WallMargin = 12f;
     private const float WallRoom = 16f;
     private const float NodeEvery = 16f;
@@ -57,16 +63,51 @@ public class RenderChase
     private int _slow;
     private int _hidden;
     private bool _gliding;
+    private int _traces;
 
     public Vec3 Eye { get; private set; }
     public Vec3 Look { get; private set; }
     public bool Bounced { get; private set; }
 
+    // Since the grenade's last tick.
+    public int Traces => _traces;
+
     public RenderChase(Vec3 release, Func<Vec3, Vec3, float, Vec3?> hit)
     {
-        _hit = hit;
+        _hit = (from, to, half) =>
+        {
+            _traces++;
+            return hit(from, to, half);
+        };
         _path.Add(release);
         _arc.Add(0f);
+        _onPath = release;
+        StartAt(release, 0f);
+    }
+
+    /// <summary>
+    /// Flies a small made-up throw and throws it away. The first run of all of
+    /// this is far slower than the rest, and would fall in the middle of a take.
+    /// </summary>
+    public static void WarmUp(Vec3 at, Func<Vec3, Vec3, float, Vec3?> hit)
+    {
+        const float dt = 1f / RenderDirectorUtility.TickRate;
+        var chase = new RenderChase(at, hit);
+
+        chase.Detach(at, at + new Vec3(100f, 0f, 0f));
+
+        for (int tick = 1; tick <= 60; tick++)
+        {
+            chase.Flew(at + new Vec3(tick * 6f, 0f, tick < 30 ? tick : 60 - tick));
+            chase.Step(tick * dt, tick > 30, dt);
+        }
+
+        chase.GlideTo(at + new Vec3(0f, 200f, 60f), at + new Vec3(300f, 0f, 48f));
+
+        for (int tick = 0; tick < 10; tick++)
+        {
+            chase.Glide(at, dt);
+        }
     }
 
     public void Flew(Vec3 at)
@@ -76,6 +117,8 @@ public class RenderChase
         _slow = moved * RenderDirectorUtility.TickRate < SlowSpeed ? _slow + 1 : 0;
         _arc.Add(_arc[^1] + moved);
         _path.Add(at);
+        _traces = 0;
+        ExtendRoute(PointsPerTick);
     }
 
     public void Detach(Vec3 eye, Vec3 look)
@@ -101,10 +144,9 @@ public class RenderChase
         if (!Bounced)
         {
             Bounced = true;
-            StartRoute();
+            JoinRoute();
         }
 
-        ExtendRoute();
         Pursue(dt);
     }
 
@@ -193,10 +235,10 @@ public class RenderChase
 
         if (!Bounced)
         {
-            StartRoute();
+            JoinRoute();
         }
 
-        ExtendRoute();
+        ExtendRoute(int.MaxValue);
         AddFromPath(_path[^1], _arc[^1]);
 
         if (!Open(_route[^1], look, 0f) || !Open(look, vantage, 0f))
@@ -228,6 +270,8 @@ public class RenderChase
         {
             return;
         }
+
+        _traces = 0;
 
         AimAhead(_route.Count - 1);
 
@@ -320,11 +364,32 @@ public class RenderChase
         Look = Eye + (_facing * distance);
     }
 
-    private void StartRoute()
+    // From riding the path onto the points laid along it.
+    private void JoinRoute()
     {
-        StartAt(Eye, _along);
-        _onPath = RenderDirectorUtility.PointAlong(_path, _arc, _along);
-        _onPathArc = _along;
+        int next = _routeArc.FindIndex(arc => arc >= _along);
+
+        if (next < 0)
+        {
+            next = _route.Count - 1;
+        }
+
+        if (!Open(Eye, _route[next], 0f))
+        {
+            float arc = _routeArc[next];
+
+            _route.InsertRange(
+                next,
+                new[]
+                {
+                    RenderDirectorUtility.PointAlong(_path, _arc, _along),
+                    RenderDirectorUtility.PointAlong(_path, _arc, arc),
+                }
+            );
+            _routeArc.InsertRange(next, new[] { _along, arc });
+        }
+
+        _aim = next;
     }
 
     private void StartAt(Vec3 point, float arc)
@@ -341,9 +406,9 @@ public class RenderChase
         _routeArc.Add(arc);
     }
 
-    private void ExtendRoute()
+    private void ExtendRoute(int points)
     {
-        while (_onPathArc + NodeEvery <= _arc[^1])
+        for (int laid = 0; laid < points && _onPathArc + NodeEvery <= _arc[^1]; laid++)
         {
             float arc = _onPathArc + NodeEvery;
 

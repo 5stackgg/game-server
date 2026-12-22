@@ -7,7 +7,6 @@ using Microsoft.Extensions.Logging;
 using SwiftlyS2.Shared;
 using SwiftlyS2.Shared.Events;
 using SwiftlyS2.Shared.Players;
-using SwiftlyS2.Shared.ProtobufDefinitions;
 using SwiftlyS2.Shared.Plugins;
 using static SwiftlyS2.Shared.Helper;
 using SwiftlyS2.Shared.GameEventDefinitions;
@@ -54,7 +53,6 @@ public partial class UtilityPracticePlugin : BasePlugin
     private CancellationTokenSource? _refillTimer;
 
     private EventDelegates.OnTick? _tickHandler;
-    private Guid? _frameTimeHook;
     private EventDelegates.OnEntityCreated? _entityCreatedHandler;
     private EventDelegates.OnEntitySpawned? _entitySpawnedHandler;
     private readonly HashSet<ulong> _welcomed = new();
@@ -209,13 +207,6 @@ public partial class UtilityPracticePlugin : BasePlugin
 
         _tickHandler = OnGameTick;
         Core.Event.OnTick += _tickHandler;
-
-        // What the client writes as "Slow server frame" across a corner of the
-        // picture. Nobody plays on a render server to be told.
-        if (_config.RenderMode)
-        {
-            _frameTimeHook = Core.NetMessage.HookServerMessage<CUserMessageServerFrameTime>(_ => HookResult.Stop);
-        }
         WireKeys();
         WireAfk();
 
@@ -259,6 +250,7 @@ public partial class UtilityPracticePlugin : BasePlugin
         Core.GameEvent.HookPre<EventRoundStart>(_ =>
         {
             KeepRoundsMoving();
+            _director.OnRoundStarted();
 
             return HookResult.Continue;
         });
@@ -508,11 +500,6 @@ public partial class UtilityPracticePlugin : BasePlugin
         if (_tickHandler != null)
         {
             Core.Event.OnTick -= _tickHandler;
-        }
-
-        if (_frameTimeHook != null)
-        {
-            Core.NetMessage.Unhook(_frameTimeHook.Value);
         }
 
         if (_entityCreatedHandler != null)
@@ -2637,7 +2624,30 @@ public partial class UtilityPracticePlugin : BasePlugin
     {
         "sv_grenade_trajectory_prac_pipreview 0",
         "sv_grenade_trajectory_prac_trailtime 0",
+        // What writes "Slow server frame" in red across a corner of the film.
+        "engine_frametime_warnings_enable 0",
     };
+
+    // Said with every render server's log, so a film that still shows the
+    // warning says whether the setting took.
+    private void SayFrameWarnings()
+    {
+        foreach (string name in new[] { "engine_frametime_warnings_enable", "sv_long_frame_ms" })
+        {
+            string value = "not found";
+
+            try
+            {
+                value = Core.ConVar.FindAsString(name)?.ValueAsString ?? value;
+            }
+            catch (Exception error)
+            {
+                _logger.LogWarning(error, "unable to read {name}", name);
+            }
+
+            _logger.LogInformation("render server: {name} is {value}", name, value);
+        }
+    }
 
     private void ApplyPracticeCfg()
     {
@@ -2725,6 +2735,7 @@ public partial class UtilityPracticePlugin : BasePlugin
         if (_config.RenderMode)
         {
             Core.Engine.ExecuteCommand(string.Join(";", RenderCfg));
+            Core.Scheduler.DelayBySeconds(1f, SayFrameWarnings);
         }
 
         // The cfg runs twice on a load; the second can land after a discovery

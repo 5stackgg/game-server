@@ -134,6 +134,14 @@ public static class RenderDirectorUtility
             && string.Equals(projectileType, lineupType, StringComparison.OrdinalIgnoreCase);
     }
 
+    // Any other grenade in the thrower's hand is thrown just as readily, and is
+    // then not the lineup's.
+    public static bool Holds(string? weapon, string? lineupType)
+    {
+        return weapon != null
+            && SameUtility(PracticeLineupUtility.UtilityTypeForWeapon(weapon), lineupType);
+    }
+
     public static float BloomHoldSeconds(string? utilityType)
     {
         return utilityType switch
