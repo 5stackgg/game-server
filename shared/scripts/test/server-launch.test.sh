@@ -195,6 +195,14 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
     has_arg "$(launch_args "$server_sh" 740 "" 20000 20001 20002)" "+tv_port1"; then
     fail "$name set a TV 1 port on csgo"
   fi
+
+  # CS:GO turns sv_cheats on in developer mode.
+  echo "$name starts only CS2 in developer mode"
+  has_arg "$(launch_args "$server_sh" 730 Custom)" "-dev" || fail "$name starts CS2 without -dev"
+  has_arg "$(launch_args "$server_sh" 730 Ranked 30000 30001)" "-dev" || fail "$name starts a match on CS2 without -dev"
+  if has_arg "$(launch_args "$server_sh" 740 Custom)" "-dev"; then
+    fail "$name starts CS:GO with -dev"
+  fi
 done
 
 if [ "$failures" -gt 0 ]; then

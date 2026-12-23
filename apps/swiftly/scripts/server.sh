@@ -22,13 +22,13 @@ if [ "${GAME_ID}" = "740" ]; then
     GAME_ARGS="-game csgo"
 else
     SERVER_BINARY="${INSTANCE_SERVER_DIR}/game/bin/linuxsteamrt64/cs2"
-    GAME_ARGS=""
+    GAME_ARGS="-dev"
     # Servers on a node share its network, and TV 1 defaults to 27021 on every one of them.
     # A node server brings its own TV 1 port. One on a legacy range (30000 and up) gets one between Steam's 27015-27040 and the ranges.
     if [[ "${REPLAY_TV_PORT:-}" =~ ^[0-9]+$ ]]; then
-        GAME_ARGS="+tv_port1 ${REPLAY_TV_PORT}"
+        GAME_ARGS="${GAME_ARGS} +tv_port1 ${REPLAY_TV_PORT}"
     elif [ "${SERVER_PORT:-0}" -ge 30000 ]; then
-        GAME_ARGS="+tv_port1 $(( 27041 + (SERVER_PORT - 30000) % 2959 ))"
+        GAME_ARGS="${GAME_ARGS} +tv_port1 $(( 27041 + (SERVER_PORT - 30000) % 2959 ))"
     fi
     # TV 1 carries the replay camera's undelayed broadcast. CS2 starts a TV only when a map loads, so it must be on at launch,
     # and CS2 ignores tv_enable1 unless the server was started with -addhltv1.
@@ -47,4 +47,4 @@ else
     esac
 fi
 
-run_server "${SERVER_BINARY}" ${GAME_ARGS} -ip 0.0.0.0 -port ${SERVER_PORT} +tv_port ${TV_PORT} -dedicated -dev -usercon +rcon_password ${RCON_PASSWORD} ${EXTRA_GAME_PARAMS}
+run_server "${SERVER_BINARY}" ${GAME_ARGS} -ip 0.0.0.0 -port ${SERVER_PORT} +tv_port ${TV_PORT} -dedicated -usercon +rcon_password ${RCON_PASSWORD} ${EXTRA_GAME_PARAMS}
