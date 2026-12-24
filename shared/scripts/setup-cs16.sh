@@ -27,6 +27,18 @@ sed 's#^gamedll_linux .*#gamedll_linux "addons/metamod/metamod_i386.so"#' \
 # the first: without this a map change undoes the server's own cvars.
 echo "exec server.cfg" >> "$game/game.cfg"
 
+# A match is run by one plugin and the panel. Its files stay in the instance:
+# the servers a match can be given share the node's folder.
+if [ "$SERVER_TYPE" = "Ranked" ]; then
+  cp "/opt/server-cfg/cs16/ranked.server.cfg" "$game/server.cfg"
+  cp "/opt/match-cs16/fivestack_match.amxx" "$game/${GAME_MOD}/plugins/"
+  echo "fivestack_match.amxx" > "$game/${GAME_MOD}/configs/plugins.ini"
+  cp -rsn "$own/." "$game"
+  rm -f "$game/${GAME_MOD}/configs"/plugins-*.ini
+  cp -rsn "$BASE_SERVER_DIR/." "$INSTANCE_SERVER_DIR"
+  exit 0
+fi
+
 if [ ! -e "$own/server.cfg" ]; then
   cp "/opt/server-cfg/cs16/public.server.cfg" "$own/server.cfg"
 fi

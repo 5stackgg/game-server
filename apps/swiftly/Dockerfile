@@ -258,6 +258,16 @@ RUN mkdir -p /tmp/cs16 /opt/cs16-rehlds /opt/cs16-regamedll /opt/cs16-addons && 
 	sed -i -E '/^amx_(scrollmsg|imessage) /d' /opt/cs16-addons/addons/amxmodx/configs/amxx.cfg && \
 	rm -rf /tmp/cs16
 
+# The match commands CS:S and CS 1.6 lack: our own plugins, compiled here.
+COPY apps/match-css /opt/match-css
+COPY apps/match-cs16 /opt/match-cs16
+RUN cd /opt/csgo-sourcemod/addons/sourcemod/scripting && \
+	./spcomp64 /opt/match-css/fivestack_match.sp -o/opt/match-css/fivestack_match.smx && \
+	cd /opt/cs16-addons/addons/amxmodx/scripting && \
+	./amxxpc /opt/match-cs16/fivestack_match.sma -o/opt/match-cs16/fivestack_match.amxx && \
+	test -s /opt/match-css/fivestack_match.smx && \
+	test -s /opt/match-cs16/fivestack_match.amxx
+
 COPY shared/cfg /opt/server-cfg
 COPY apps/swiftly/cfg /opt/server-cfg
 COPY shared/scripts /opt/scripts

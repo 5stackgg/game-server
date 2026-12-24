@@ -14,6 +14,14 @@ fi
 echo "---Starting Server...--"
 cd ${INSTANCE_SERVER_DIR}
 
+# The match plugin's log, sent to the panel the way CS:GO sends its own.
+if [ "${SERVER_TYPE}" = "Ranked" ] && { [ "${GAME_ID}" = "232330" ] || [ "${GAME_ID}" = "90" ]; }; then
+    match_dir="${INSTANCE_SERVER_DIR}/cstrike/5stack-match"
+    rm -rf "${match_dir}"
+    mkdir -p "${match_dir}/log" "${match_dir}/addresses" "${match_dir}/backup"
+    "${SCRIPT_DIR}/match-log.sh" "${match_dir}" &
+fi
+
 # HLTV is a separate program there, so the server takes no TV port.
 # Its console otherwise prints every RCON message, password included.
 if [ "${GAME_ID}" = "90" ]; then

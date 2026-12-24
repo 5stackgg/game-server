@@ -67,6 +67,10 @@ fi
 # Into the instance, not the server's folder, where an earlier boot may have left public.server.cfg.
 if [ "$SERVER_TYPE" = "Ranked" ]; then
   cp "${SERVER_CFG_DIR}/ranked.server.cfg" "$INSTANCE_SERVER_DIR/${GAME_DIR}/cfg/server.cfg"
+  # CS:S has none of the commands a match is run with; this plugin adds them.
+  if [ "$GAME_ID" = "232330" ]; then
+    cp "/opt/match-css/fivestack_match.smx" "$INSTANCE_SERVER_DIR/${GAME_DIR}/addons/sourcemod/plugins/"
+  fi
   if [ "$HIBERNATE_WHEN_EMPTY" = "true" ] && [ -z "$MATCH_ID" ]; then
     sed -i 's/^sv_hibernate_when_empty.*/sv_hibernate_when_empty 1/' "$INSTANCE_SERVER_DIR/${GAME_DIR}/cfg/server.cfg"
   fi

@@ -30,6 +30,8 @@ run_server() {
   printf '%s\n' "$@"
 }
 EOF
+  printf '#!/bin/bash\necho "match-log ${1##*/}"\n' > "$workdir/match-log.sh"
+  chmod +x "$workdir/match-log.sh"
   mkdir -p "$workdir/instance" "$workdir/steamcmd/linux64" "$workdir/steamcmd/linux32"
 
   env -i PATH="$PATH" \
@@ -214,6 +216,18 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
     has_arg "$args" "+tv_port" || has_arg "$args" "-usercon" || ! has_arg "$args" "de_overpass"; then
     fail "$name starts CS 1.6 with: $(printf '%s' "$args" | tr '\n' ' ')"
   fi
+
+  for game_id in 232330 90; do
+    echo "$name sends the match log of game $game_id from a Ranked server only"
+    has_arg "$(launch_args "$server_sh" "$game_id" Ranked)" "match-log 5stack-match" ||
+      fail "$name does not send the match log of game $game_id"
+    has_arg "$(launch_args "$server_sh" "$game_id" Custom)" "match-log 5stack-match" &&
+      fail "$name sends a match log from a community server of game $game_id"
+  done
+  for game_id in 730 740; do
+    has_arg "$(launch_args "$server_sh" "$game_id" Ranked)" "match-log 5stack-match" &&
+      fail "$name sends a match log for game $game_id, which sends its own"
+  done
 
   # The Source engine turns sv_cheats on in developer mode.
   echo "$name starts only CS2 in developer mode"
