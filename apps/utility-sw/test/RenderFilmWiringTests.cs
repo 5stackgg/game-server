@@ -1,8 +1,8 @@
 using System.Text.RegularExpressions;
 using Xunit;
 
-// What keeps CS2's own "Slow server frame" off a film, and what tells the pod to
-// film a lineup again, is plugin code that needs the engine, so these read the source.
+// What tells the pod to film a lineup again is plugin code that needs the engine,
+// so this reads the source.
 public class RenderFilmWiringTests
 {
     private static string Code(params string[] path)
@@ -35,25 +35,6 @@ public class RenderFilmWiringTests
         Assert.True(to > from, $"the end of {signature} was not found");
 
         return source[from..to];
-    }
-
-    [Fact]
-    public void ARenderServerNeverTellsItsClientAboutASlowFrame()
-    {
-        string plugin = Code("UtilityPracticePlugin.cs");
-
-        Assert.Matches(
-            @"if \(_config\.RenderMode\)\s*\{\s*HoldFrameWarningsBack\(\);",
-            Method(plugin, "public override void Load(bool hotReload)")
-        );
-        string hold = Method(plugin, "private void HoldFrameWarningsBack()");
-        Assert.Contains("HookServerMessage<CUserMessageServerFrameTime>", hold);
-        Assert.Contains("HookServerMessageInternal<CUserMessageServerFrameTime>", hold);
-        Assert.Contains(
-            "return HookResult.Stop;",
-            Method(plugin, "private HookResult HoldBack(CUserMessageServerFrameTime message)")
-        );
-        Assert.Contains("LetFrameWarningsThrough();", Method(plugin, "private void TearDown()"));
     }
 
     [Fact]

@@ -12,7 +12,6 @@ using static SwiftlyS2.Shared.Helper;
 using SwiftlyS2.Shared.GameEventDefinitions;
 using SwiftlyS2.Shared.Misc;
 using SwiftlyS2.Shared.Natives;
-using SwiftlyS2.Shared.ProtobufDefinitions;
 using SwiftlyS2.Shared.SchemaDefinitions;
 
 namespace UtilityPractice;
@@ -208,11 +207,6 @@ public partial class UtilityPracticePlugin : BasePlugin
 
         _tickHandler = OnGameTick;
         Core.Event.OnTick += _tickHandler;
-
-        if (_config.RenderMode)
-        {
-            HoldFrameWarningsBack();
-        }
 
         WireKeys();
         WireAfk();
@@ -463,7 +457,6 @@ public partial class UtilityPracticePlugin : BasePlugin
     {
         _tornDown = true;
 
-        LetFrameWarningsThrough();
         _director.Reset(null);
 
         // Any save still waiting on its smoke goes without it, rather than
@@ -2633,40 +2626,6 @@ public partial class UtilityPracticePlugin : BasePlugin
         "sv_grenade_trajectory_prac_pipreview 0",
         "sv_grenade_trajectory_prac_trailtime 0",
     };
-
-    // What writes "Slow server frame" in red across a corner of the film: the
-    // server tells the client. The cvars about slow frames do not stop it.
-    // Hooked both as a broadcast and as a message to one player.
-    private readonly List<Guid> _frameWarningHooks = new();
-
-    private void HoldFrameWarningsBack()
-    {
-        _frameWarningHooks.Add(
-            Core.NetMessage.HookServerMessage<CUserMessageServerFrameTime>(HoldBack)
-        );
-        _frameWarningHooks.Add(
-            Core.NetMessage.HookServerMessageInternal<CUserMessageServerFrameTime>(
-                (message, _) => HoldBack(message)
-            )
-        );
-    }
-
-    private HookResult HoldBack(CUserMessageServerFrameTime message)
-    {
-        _logger.LogInformation("kept a slow server frame off the film ({time})", message.FrameTime);
-
-        return HookResult.Stop;
-    }
-
-    private void LetFrameWarningsThrough()
-    {
-        foreach (Guid hook in _frameWarningHooks)
-        {
-            Core.NetMessage.Unhook(hook);
-        }
-
-        _frameWarningHooks.Clear();
-    }
 
     private void ApplyPracticeCfg()
     {
