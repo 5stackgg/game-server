@@ -54,7 +54,7 @@ public partial class FiveStackPlugin
             {
                 { "time", DateTime.Now },
                 { "match_map_id", match.GetActiveMapId() ?? matchData.current_match_map_id },
-                { "round", _gameServer.GetCurrentRound() },
+                { "round", _gameServer.GetPlayedRound() },
                 { "attacker_steam_id", attacker != null ? attacker.SteamID.ToString() : "" },
                 {
                     "attacker_team",

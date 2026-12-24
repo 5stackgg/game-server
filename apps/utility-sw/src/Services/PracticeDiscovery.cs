@@ -40,6 +40,7 @@ public class PracticeDiscovery
 
     private readonly ISwiftlyCore _core;
     private readonly GrenadeEmitter _emitter;
+    private readonly SmokeVoxelRecorder _voxels;
     private readonly ILogger<PracticeDiscovery> _logger;
 
     private class InFlight
@@ -50,6 +51,7 @@ public class PracticeDiscovery
         public bool Seen;
         public int Bounces;
         public int Still;
+        public bool Blooming;
         public List<Vec3> Path = new List<Vec3>();
     }
 
@@ -60,17 +62,25 @@ public class PracticeDiscovery
     private DiscoveryPlan? _plan;
     private DateTime _startedAt;
     private Action<List<DiscoveryOutcome>>? _report;
+    private Action<string, SmokeVoxelPayload>? _smoke;
     private Action<string?>? _done;
     private bool _closing;
     private int _tick;
     private int _lastRelease;
     private int _ownerAsks;
     private int _ownerAskedTick;
+    private readonly OwnerRevival _ownerRevival = new();
 
-    public PracticeDiscovery(ISwiftlyCore core, GrenadeEmitter emitter, ILogger<PracticeDiscovery> logger)
+    public PracticeDiscovery(
+        ISwiftlyCore core,
+        GrenadeEmitter emitter,
+        SmokeVoxelRecorder voxels,
+        ILogger<PracticeDiscovery> logger
+    )
     {
         _core = core;
         _emitter = emitter;
+        _voxels = voxels;
         _logger = logger;
     }
 
@@ -78,7 +88,12 @@ public class PracticeDiscovery
 
     public string? JobId => _job?.id;
 
-    public bool Start(DiscoveryJob job, Action<List<DiscoveryOutcome>> report, Action<string?> done)
+    public bool Start(
+        DiscoveryJob job,
+        Action<List<DiscoveryOutcome>> report,
+        Action<string, SmokeVoxelPayload> smoke,
+        Action<string?> done
+    )
     {
         if (IsBusy)
         {
@@ -89,6 +104,7 @@ public class PracticeDiscovery
         _plan = new DiscoveryPlan(job);
         _startedAt = DateTime.UtcNow;
         _report = report;
+        _smoke = smoke;
         _done = done;
         _closing = false;
 
@@ -139,8 +155,10 @@ public class PracticeDiscovery
         _plan = null;
         _job = null;
         _report = null;
+        _smoke = null;
         _done = null;
         _ownerAsks = 0;
+        _ownerRevival.Alive();
     }
 
     public void OnTick()
@@ -158,6 +176,12 @@ public class PracticeDiscovery
 
         foreach ((uint index, InFlight flight) in _inFlight)
         {
+            // The recorder ends every cloud it reads, one cut short included.
+            if (flight.Blooming)
+            {
+                continue;
+            }
+
             CBaseCSGrenadeProjectile? projectile = _emitter.ProjectileAt(index);
 
             if (projectile == null || !projectile.IsValid || _tick - flight.StartTick > TimeoutTicks)
@@ -184,7 +208,7 @@ public class PracticeDiscovery
             Vector speed = projectile.AbsVelocity;
             flight.Still = new Vec3(speed.X, speed.Y, speed.Z).Length() < RestSpeed ? flight.Still + 1 : 0;
 
-            if (flight.Seen && flight.Still >= RestTicks)
+            if (flight.Throw.kind != eDiscoveryThrow.Record && flight.Seen && flight.Still >= RestTicks)
             {
                 landed.Add((index, flight.Last));
             }
@@ -198,10 +222,50 @@ public class PracticeDiscovery
 
     public void OnDetonated(uint entityIndex, Vec3 position)
     {
-        if (_inFlight.ContainsKey(entityIndex))
+        if (!_inFlight.TryGetValue(entityIndex, out InFlight? flight))
         {
-            Land(entityIndex, position);
+            return;
         }
+
+        if (flight.Throw.kind == eDiscoveryThrow.Record && Bloom(entityIndex, flight, position))
+        {
+            return;
+        }
+
+        Land(entityIndex, position);
+    }
+
+    private bool Bloom(uint index, InFlight flight, Vec3 position)
+    {
+        if (_plan == null || flight.Blooming)
+        {
+            return flight.Blooming;
+        }
+
+        string result = _plan.ResultId(flight.Throw);
+
+        flight.Blooming = _voxels.Watch(
+            index,
+            position,
+            $"discovery {_job?.id}",
+            payload =>
+            {
+                // A cancel, or a map change, took the job this cloud was for.
+                if (!_inFlight.TryGetValue(index, out InFlight? current) || current != flight)
+                {
+                    return;
+                }
+
+                if (payload != null)
+                {
+                    _smoke?.Invoke(result, payload);
+                }
+
+                Land(index, position);
+            }
+        );
+
+        return flight.Blooming;
     }
 
     // Reports what has finished and decides when the job is over. Off the
@@ -271,10 +335,15 @@ public class PracticeDiscovery
 
         if (owner == null)
         {
-            AddOwner();
+            if (!ReviveOwner())
+            {
+                AddOwner();
+            }
+
             return;
         }
 
+        _ownerRevival.Alive();
         _lastRelease = _tick;
         DiscoveryThrow throwing = _releasing.Dequeue();
         uint? index = _emitter.Emit(_job!.utility_type, throwing.seed, owner);
@@ -286,6 +355,38 @@ public class PracticeDiscovery
         }
 
         _inFlight[index.Value] = new InFlight { Throw = throwing, StartTick = _tick };
+    }
+
+    // An HE or a molotov can kill the bot that owns the grenades, and no round
+    // ever ends to bring it back.
+    private bool ReviveOwner()
+    {
+        IPlayer? dead = _core.PlayerManager
+            .GetAllPlayers()
+            .FirstOrDefault(player =>
+                player != null
+                && player.IsValid
+                && player.IsFakeClient
+                && !player.IsAlive
+                && player.Controller.Team is (Team.CT or Team.T)
+            );
+
+        if (dead == null)
+        {
+            return false;
+        }
+
+        switch (_ownerRevival.Next(_tick))
+        {
+            case eOwnerRevival.Respawn:
+                dead.Respawn();
+                break;
+            case eOwnerRevival.GiveUp:
+                Finish("the bot that throws the grenades could not be revived");
+                break;
+        }
+
+        return true;
     }
 
     // Nobody plays on a discovery server, and an emitted grenade needs a live

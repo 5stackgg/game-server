@@ -60,6 +60,10 @@ public class LineupRecord
     // The bots that stand for this throw, as the player left them.
     public List<LineupBot> bots { get; set; } = new List<LineupBot>();
 
+    // Where the other side tends to stand near this flash, busiest first. Only
+    // a render server is ever sent them.
+    public List<LineupBot> flash_spots { get; set; } = new List<LineupBot>();
+
     // The measured bloom, when the panel has one. Arrives with the trajectory
     // artifact rather than with the library row, and is absent for everything
     // that is not a smoke.

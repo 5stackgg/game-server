@@ -68,7 +68,7 @@ public partial class FiveStackPlugin
                 { "thru_wall", @event.Penetrated > 0 },
                 { "in_air", @event.Attackerinair },
                 { "headshot", @event.Headshot },
-                { "round", _gameServer.GetCurrentRound() },
+                { "round", _gameServer.GetPlayedRound() },
                 { "tick", Server.TickCount },
                 { "attacker_steam_id", attacker != null ? attacker.SteamID.ToString() : "" },
                 {
@@ -114,7 +114,7 @@ public partial class FiveStackPlugin
                             "match_map_id",
                             match.GetActiveMapId() ?? matchData.current_match_map_id
                         },
-                        { "round", _gameServer.GetCurrentRound() },
+                        { "round", _gameServer.GetPlayedRound() },
                         { "attacker_steam_id", assister.SteamID.ToString() },
                         { "attacker_team", $"{TeamUtility.TeamNumToString(attacker.TeamNum)}" },
                         { "attacked_steam_id", attacked.SteamID.ToString() },

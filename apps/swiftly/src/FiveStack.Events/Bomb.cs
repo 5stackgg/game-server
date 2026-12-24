@@ -35,7 +35,7 @@ public partial class FiveStackPlugin
             {
                 { "time", DateTime.Now },
                 { "match_map_id", match.GetActiveMapId() ?? matchData.current_match_map_id },
-                { "round", _gameServer.GetCurrentRound() },
+                { "round", _gameServer.GetPlayedRound() },
                 { "type", "Planted" },
                 { "player_steam_id", planter.SteamID.ToString() },
             }
@@ -71,7 +71,7 @@ public partial class FiveStackPlugin
             {
                 { "time", DateTime.Now },
                 { "match_map_id", match.GetActiveMapId() ?? matchData.current_match_map_id },
-                { "round", _gameServer.GetCurrentRound() },
+                { "round", _gameServer.GetPlayedRound() },
                 { "type", "Defused" },
                 { "player_steam_id", defuser.SteamID.ToString() },
             }
@@ -107,7 +107,7 @@ public partial class FiveStackPlugin
             {
                 { "time", DateTime.Now },
                 { "match_map_id", match.GetActiveMapId() ?? matchData.current_match_map_id },
-                { "round", _gameServer.GetCurrentRound() },
+                { "round", _gameServer.GetPlayedRound() },
                 { "type", "Exploded" },
                 { "site", @event.Site },
                 { "player_steam_id", bomber.SteamID.ToString() },

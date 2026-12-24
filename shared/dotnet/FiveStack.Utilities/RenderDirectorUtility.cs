@@ -134,6 +134,14 @@ public static class RenderDirectorUtility
             && string.Equals(projectileType, lineupType, StringComparison.OrdinalIgnoreCase);
     }
 
+    // Any other grenade in the thrower's hand is thrown just as readily, and is
+    // then not the lineup's.
+    public static bool Holds(string? weapon, string? lineupType)
+    {
+        return weapon != null
+            && SameUtility(PracticeLineupUtility.UtilityTypeForWeapon(weapon), lineupType);
+    }
+
     public static float BloomHoldSeconds(string? utilityType)
     {
         return utilityType switch
@@ -450,8 +458,7 @@ public static class RenderDirectorUtility
 
     // Where the bloom may be filmed from, best first: far enough back that the
     // cloud sits in its surroundings rather than filling the frame, from the
-    // thrower's side first, then working round it. The director keeps the
-    // first one a trace says has a clear view of the cloud.
+    // thrower's side first, then working round it. BloomVantage picks from them.
     public static IEnumerable<(Vec3 eye, Vec3 lookAt)> BloomCandidates(
         Vec3 landing,
         Vec3 stance,
@@ -483,6 +490,84 @@ public static class RenderDirectorUtility
                 yield return (eye, lookAt);
             }
         }
+    }
+
+    // A flash or an HE goes off wherever its fuse runs out, often above the
+    // roofs. The rest are filmed lying on the ground they landed on.
+    public static bool BurstsInTheAir(string? utilityType)
+    {
+        return utilityType is "Flash" or "HighExplosive";
+    }
+
+    // How far above the thrower's feet a floor can be and still be one somebody
+    // plays on. A storey is taller.
+    private const float PlayedFloorRise = 128f;
+
+    // The game leaves out whole streets when it draws the map from above a roof
+    // nobody can get to. So what bursts in the air is filmed from as high above
+    // a street as something lying on it would be.
+    //
+    // clear: how far a camera gets from its subject before a wall.
+    // floorUnder: the height of the floor below a point, null when it has none.
+    public static (Vec3 eye, Vec3 look) BloomVantage(
+        string? utilityType,
+        Vec3 landing,
+        Vec3 stance,
+        Vec3 fallbackDirection,
+        Func<Vec3, Vec3, Vec3> clear,
+        Func<Vec3, float?> floorUnder
+    )
+    {
+        if (BurstsInTheAir(utilityType))
+        {
+            foreach ((Vec3 eye, Vec3 look) in BloomCandidates(landing, stance, fallbackDirection))
+            {
+                float? floor = floorUnder(new Vec3(eye.x, eye.y, landing.z));
+
+                if (floor == null || floor > stance.z + PlayedFloorRise)
+                {
+                    continue;
+                }
+
+                var low = new Vec3(eye.x, eye.y, MathF.Min(eye.z, floor.Value + (eye.z - landing.z)));
+                Vec3 seen = clear(look, low);
+
+                if (Reaches(look, low, seen))
+                {
+                    return (seen, look);
+                }
+            }
+        }
+
+        (Vec3 eye, Vec3 look) best = default;
+        float bestReach = -1f;
+
+        foreach ((Vec3 eye, Vec3 look) in BloomCandidates(landing, stance, fallbackDirection))
+        {
+            Vec3 seen = clear(look, eye);
+
+            // The first vantage a trace says sees the cloud unobstructed; failing
+            // that, whichever got furthest before something was in the way.
+            if (Reaches(look, eye, seen))
+            {
+                return (seen, look);
+            }
+
+            float reach = (seen - look).Length();
+
+            if (reach > bestReach)
+            {
+                bestReach = reach;
+                best = (seen, look);
+            }
+        }
+
+        return best;
+    }
+
+    public static bool Reaches(Vec3 look, Vec3 eye, Vec3 seen)
+    {
+        return (seen - look).Length() >= (eye - look).Length() * 0.97f;
     }
 
     // Exponential approach with a half-life, so the result does not depend on
