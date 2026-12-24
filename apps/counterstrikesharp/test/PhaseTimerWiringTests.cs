@@ -25,6 +25,8 @@ public class PhaseTimerWiringTests
         "EndMatch.EndMatchFromApi",
         "MatchManager.StartPlaycastWindowHeartbeat",
         "MatchManager.delayChangeMap",
+        // Checks the recording it has just started, whatever the phase is by then.
+        "GameDemos.Start",
         "GameBackUpRounds.OweLoad",
         "GameBackUpRounds.RestoreRound",
         "VoteSystem.StartVote",
