@@ -129,8 +129,8 @@ CRASH_REPORTS_DIR="$workdir/reports"
 MINIDUMP_DIR="$workdir/dumps"
 CONSOLE_PIPE_DIR="$workdir"
 EOF
-  mkdir -p "$INSTANCE_SERVER_DIR/game/bin/linuxsteamrt64" "$workdir/steamcmd/linux64"
-  for binary in srcds_linux game/bin/linuxsteamrt64/cs2; do
+  mkdir -p "$INSTANCE_SERVER_DIR/game/bin/linuxsteamrt64" "$workdir/steamcmd/linux64" "$workdir/steamcmd/linux32"
+  for binary in srcds_linux hlds_linux game/bin/linuxsteamrt64/cs2; do
     cat > "$INSTANCE_SERVER_DIR/$binary" << EOF
 #!/bin/bash
 printf '%s\n' "\$@" > "$workdir/launched"
@@ -164,7 +164,7 @@ arg_after() {
 for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DIR/apps/swiftly/scripts/server.sh"; do
   name="${server_sh#"$REPO_DIR"/}"
 
-  for game_id in 740 730; do
+  for game_id in 740 232330 90 730; do
     echo "$name keeps the Steam token and passwords out of a $game_id crash report"
     setup
     output="$(crash_through_server_sh "$server_sh" "$game_id")"

@@ -20,7 +20,7 @@ trap 'rm -rf "$workdir"' EXIT
 # The script reads its addons from fixed paths under /opt; the copy reads them
 # from the sandbox instead.
 sed "s#/opt/#${workdir}/opt/#g" "$REPO_DIR/shared/scripts/setup-csgo.sh" > "$workdir/setup-csgo.sh"
-cp "$REPO_DIR/shared/scripts/util.sh" "$workdir/util.sh"
+cp "$REPO_DIR/shared/scripts/util.sh" "$REPO_DIR/shared/scripts/game.sh" "$workdir/"
 
 mkdir -p \
   "$workdir/base/csgo/cfg" \

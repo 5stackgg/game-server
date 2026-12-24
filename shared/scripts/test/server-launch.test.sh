@@ -30,7 +30,7 @@ run_server() {
   printf '%s\n' "$@"
 }
 EOF
-  mkdir -p "$workdir/instance" "$workdir/steamcmd/linux64"
+  mkdir -p "$workdir/instance" "$workdir/steamcmd/linux64" "$workdir/steamcmd/linux32"
 
   env -i PATH="$PATH" \
     GAME_ID="$game_id" \
@@ -196,13 +196,32 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
     fail "$name set a TV 1 port on csgo"
   fi
 
-  # CS:GO turns sv_cheats on in developer mode.
+  echo "$name starts CS:S's own server at the game's tick rate"
+  args="$(launch_args "$server_sh" 232330 Custom)"
+  if [ "$(basename "$(printf '%s\n' "$args" | head -n 1)")" != "srcds_linux" ] ||
+    [ "$(arg_after "$args" "-game")" != "cstrike" ] ||
+    has_arg "$args" "-tickrate" || has_arg "$args" "+tv_port1" || ! has_arg "$args" "de_overpass"; then
+    fail "$name starts CS:S with: $(printf '%s' "$args" | tr '\n' ' ')"
+  fi
+
+  echo "$name starts CS 1.6's own server without the Source engine's options"
+  args="$(launch_args "$server_sh" 90 Custom)"
+  if [ "$(basename "$(printf '%s\n' "$args" | head -n 1)")" != "hlds_linux" ] ||
+    [ "$(arg_after "$args" "-game")" != "cstrike" ] ||
+    [ "$(arg_after "$args" "-port")" != "27015" ] ||
+    [ "$(arg_after "$args" "+rcon_password")" != "hunter2" ] ||
+    [ "$(arg_after "$args" "+sv_rcon_condebug")" != "0" ] ||
+    has_arg "$args" "+tv_port" || has_arg "$args" "-usercon" || ! has_arg "$args" "de_overpass"; then
+    fail "$name starts CS 1.6 with: $(printf '%s' "$args" | tr '\n' ' ')"
+  fi
+
+  # The Source engine turns sv_cheats on in developer mode.
   echo "$name starts only CS2 in developer mode"
   has_arg "$(launch_args "$server_sh" 730 Custom)" "-dev" || fail "$name starts CS2 without -dev"
   has_arg "$(launch_args "$server_sh" 730 Ranked 30000 30001)" "-dev" || fail "$name starts a match on CS2 without -dev"
-  if has_arg "$(launch_args "$server_sh" 740 Custom)" "-dev"; then
-    fail "$name starts CS:GO with -dev"
-  fi
+  for game_id in 740 232330 90; do
+    has_arg "$(launch_args "$server_sh" "$game_id" Custom)" "-dev" && fail "$name starts game $game_id with -dev"
+  done
 done
 
 if [ "$failures" -gt 0 ]; then

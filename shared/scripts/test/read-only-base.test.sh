@@ -45,6 +45,7 @@ prepare() {
   mkdir -p "$work/scripts" "$work/instance" "$work/opt/custom-plugins" "$work/opt/server-cfg"
   sed "s#/opt/#${work}/opt/#g" "$REPO_DIR/$setup" > "$work/scripts/setup.sh"
   sed "s#/opt/#${work}/opt/#g" "$REPO_DIR/shared/scripts/util.sh" > "$work/scripts/util.sh"
+  cp "$REPO_DIR/shared/scripts/game.sh" "$work/scripts/game.sh"
 
   if [ "$mode" = "read-only" ]; then
     printf '\nbase_server_writable() {\n  return 1\n}\n' >> "$work/scripts/util.sh"

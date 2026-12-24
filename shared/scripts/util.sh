@@ -449,6 +449,28 @@ ensure_p2p_ice_disabled() {
   printf 'net_option P2P_Transport_ICE_Enable 0\n' >> "$file"
 }
 
+# CS:S and CS 1.6 get the cvars set in the panel as 5stack.cfg, from
+# write_plugin_configs. Their server.cfg has to run it, also one the server
+# brought itself, and it has to exist when the panel sets none.
+ensure_panel_cfg() {
+  local server_cfg="$1"
+  local panel_cfg="$2"
+
+  if [ ! -e "$panel_cfg" ]; then
+    : > "$panel_cfg"
+  fi
+
+  if grep -Eq '^[[:space:]]*exec[[:space:]]+"?5stack\.cfg' "$server_cfg"; then
+    return 0
+  fi
+
+  if [ -s "$server_cfg" ] && [ -n "$(tail -c 1 "$server_cfg")" ]; then
+    printf '\n' >> "$server_cfg"
+  fi
+
+  printf 'exec 5stack.cfg\n' >> "$server_cfg"
+}
+
 # The engine loads only the first libserver.so on the search path. With
 # Metamod's directly above SwiftlyS2's, Metamod loads and then takes SwiftlyS2's
 # as the game; the other way round Metamod never loads at all. So the line is
@@ -594,12 +616,16 @@ link_plugins() {
   LINK_TREE_SKIP=""
 }
 
+# The functions below serve the games with a single plugin framework: SourceMod,
+# or AMX Mod X on CS 1.6. GAME_MOD (game.sh) is its folder.
+
 # Gives a server its own copy of the configs its SourceMod plugins ship with.
 # Only what is missing is copied, so the server's edits survive a restart.
 copy_sourcemod_configs() {
   local plugins_root="$1"
   local own_root="$2"
   local index="$plugins_root/.5stack-plugins/index"
+  local mod="${GAME_MOD:-addons/sourcemod}"
 
   if [ ! -f "$index" ]; then
     return 0
@@ -609,7 +635,13 @@ copy_sourcemod_configs() {
   local slug version file
   while IFS="$(printf '\t')" read -r slug version file; do
     case "$file" in
-      addons/sourcemod/configs/*) ;;
+      # setup-cs16.sh lists the plugins to load itself.
+      addons/amxmodx/configs/plugins-*.ini) continue ;;
+      "$mod"/configs/*) ;;
+      # link_sourcemod_plugins links this one.
+      cfg/"${mod#addons/}"/*) continue ;;
+      # A folder of the plugin's own, such as cfg/cssdm.
+      cfg/*/*) ;;
       *) continue ;;
     esac
 
@@ -630,7 +662,7 @@ copy_sourcemod_configs() {
   done < "$index"
 }
 
-# The panel's plugin settings land in the CS:GO server's own configs folder,
+# The panel's plugin settings land in the server's own configs folder,
 # which outlives the pod. Each file it writes is listed here, and an edited one
 # is set aside, so clearing the settings brings the server's own file back.
 PANEL_CONFIGS_LIST=".5stack-panel-configs"
@@ -638,7 +670,7 @@ PANEL_CONFIGS_LIST=".5stack-panel-configs"
 panel_config_path() {
   case "$1" in
     *..*) return 1 ;;
-    addons/sourcemod/configs/?*) return 0 ;;
+    "${GAME_MOD:-addons/sourcemod}"/configs/?*) return 0 ;;
   esac
 
   return 1
@@ -734,10 +766,11 @@ set_aside_sourcemod_configs() {
   done < <(printf '%s' "$PLUGIN_CONFIGS" | base64 -d 2>/dev/null | jq -r 'keys[]' 2>/dev/null)
 }
 
-# CS:GO loads SourceMod plugins only, and the node's store holds CS2 plugins
-# too, so only its SourceMod folders are linked. Its configs folder is left
-# out: the server's own configs folder is linked there, and splitting it would
-# stop the server's edits from landing in its own directory. See
+# These games load plugins of their own framework only, and the node's store
+# holds CS2 plugins too, so only that framework's folders are linked. Its
+# configs folder is left out: the server's own configs folder is linked there,
+# and splitting it would stop the server's edits from landing in its own
+# directory. See
 # copy_sourcemod_configs for how plugin configs get there.
 link_sourcemod_plugins() {
   local plugins_root="$1"
@@ -748,10 +781,11 @@ link_sourcemod_plugins() {
   fi
 
   plugin_link_skips "$plugins_root"
-  LINK_TREE_SKIP="${LINK_TREE_SKIP}addons/sourcemod/configs|"
+  local mod="${GAME_MOD:-addons/sourcemod}"
+  LINK_TREE_SKIP="${LINK_TREE_SKIP}${mod}/configs|"
 
   local dir
-  for dir in addons/sourcemod cfg/sourcemod; do
+  for dir in "$mod" "cfg/${mod#addons/}"; do
     if [ -d "$plugins_root/$dir" ]; then
       mkdir -p "$destination/$dir"
       link_tree "$plugins_root/$dir" "$destination/$dir" "$dir"

@@ -125,6 +125,13 @@ ENV METAMOD_CSGO_URL=https://mms.alliedmods.net/mmsdrop/1.12/mmsource-1.12.0-git
 ENV SOURCEMOD_CSGO_URL=https://sm.alliedmods.net/smdrop/1.12/sourcemod-1.12.0-git7260-linux.tar.gz
 ENV NO_LOBBY_RESERVATION_URL=https://github.com/nuxencs/NoLobbyReservation/releases/download/v0.0.1/NoLobbyReservation.zip
 
+# CS 1.6. AMX Mod X loads the game's old plugins; ReAPI lets them reach ReHLDS.
+ENV REHLDS_URL=https://github.com/rehlds/ReHLDS/releases/download/3.15.0.896/rehlds-bin-3.15.0.896.zip
+ENV REGAMEDLL_URL=https://github.com/rehlds/ReGameDLL_CS/releases/download/5.30.0.814/regamedll-bin-5.30.0.814.zip
+ENV METAMOD_R_URL=https://github.com/rehlds/Metamod-R/releases/download/1.3.0.149/metamod-bin-1.3.0.149.zip
+ENV REAPI_URL=https://github.com/rehlds/ReAPI/releases/download/5.29.0.358/reapi-bin-5.29.0.358.zip
+ENV AMXMODX_URL=https://www.amxmodx.org/amxxdrop/1.9/amxmodx-1.9.0-git5303
+
 # steamcmd's 32-bit deps and .NET's libicu67 already ship in the sniper image
 # as i386 multiarch packages, so no lib32* / libicu-dev here.
 RUN apt-get update && \
@@ -170,6 +177,26 @@ RUN mkdir -p /opt/csgo-metamod /opt/csgo-sourcemod /opt/csgo-no-lobby-reservatio
 	wget -q $NO_LOBBY_RESERVATION_URL -O /tmp/no-lobby-reservation.zip && \
 	unzip -q /tmp/no-lobby-reservation.zip -d /opt/csgo-no-lobby-reservation && \
 	rm /tmp/no-lobby-reservation.zip
+
+RUN mkdir -p /tmp/cs16 /opt/cs16-rehlds /opt/cs16-regamedll /opt/cs16-addons && \
+	cd /tmp/cs16 && \
+	wget -q $REHLDS_URL -O rehlds.zip && \
+	wget -q $REGAMEDLL_URL -O regamedll.zip && \
+	wget -q $METAMOD_R_URL -O metamod.zip && \
+	wget -q $REAPI_URL -O reapi.zip && \
+	wget -q ${AMXMODX_URL}-base-linux.tar.gz -O amxmodx.tar.gz && \
+	wget -q ${AMXMODX_URL}-cstrike-linux.tar.gz -O amxmodx-cstrike.tar.gz && \
+	unzip -q rehlds.zip 'bin/linux32/*' -d rehlds && \
+	cp -R rehlds/bin/linux32/. /opt/cs16-rehlds && \
+	unzip -q regamedll.zip 'bin/linux32/cstrike/*' -d regamedll && \
+	cp -R regamedll/bin/linux32/cstrike/. /opt/cs16-regamedll && \
+	tar -xz -C /opt/cs16-addons -f amxmodx.tar.gz && \
+	tar -xz -C /opt/cs16-addons -f amxmodx-cstrike.tar.gz && \
+	unzip -qo metamod.zip 'addons/*' -d /opt/cs16-addons && \
+	unzip -qo reapi.zip 'addons/*' -d /opt/cs16-addons && \
+	echo "linux addons/amxmodx/dlls/amxmodx_mm_i386.so" > /opt/cs16-addons/addons/metamod/plugins.ini && \
+	sed -i -E '/^amx_(scrollmsg|imessage) /d' /opt/cs16-addons/addons/amxmodx/configs/amxx.cfg && \
+	rm -rf /tmp/cs16
 
 COPY shared/cfg /opt/server-cfg
 COPY apps/counterstrikesharp/cfg /opt/server-cfg

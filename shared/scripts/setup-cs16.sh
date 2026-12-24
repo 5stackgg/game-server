@@ -1,0 +1,64 @@
+#!/bin/bash
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "${SCRIPT_DIR}/util.sh"
+export GAME_ID=90
+source "${SCRIPT_DIR}/game.sh"
+
+echo "---Setup ${GAME_NAME} (${GAME_ID})---"
+
+game="${INSTANCE_SERVER_DIR}/${GAME_DIR}"
+own="/opt/custom-plugins"
+node="${NODE_PLUGINS_DIR:-/opt/node-plugins}"
+
+mkdir -p "$game" "$own/${GAME_MOD}/configs" "$own/${GAME_MOD}/data/vault"
+
+# ReHLDS and ReGameDLL replace Valve's engine and game library, and Metamod
+# loads AMX Mod X. Copied first: nothing below replaces a file already there.
+cp -R /opt/cs16-rehlds/. "$INSTANCE_SERVER_DIR"
+cp -R /opt/cs16-regamedll/. "$game"
+cp -R /opt/cs16-addons/. "$game"
+chmod +x "$INSTANCE_SERVER_DIR/hlds_linux"
+
+sed 's#^gamedll_linux .*#gamedll_linux "addons/metamod/metamod_i386.so"#' \
+  "$BASE_SERVER_DIR/${GAME_DIR}/liblist.gam" > "$game/liblist.gam"
+
+# ReGameDLL runs its game.cfg on every map, the engine its server.cfg only on
+# the first: without this a map change undoes the server's own cvars.
+echo "exec server.cfg" >> "$game/game.cfg"
+
+if [ ! -e "$own/server.cfg" ]; then
+  cp "/opt/server-cfg/cs16/public.server.cfg" "$own/server.cfg"
+fi
+
+# Only what is missing, so the server keeps its edits (admins, plugins).
+cp -rn "$game/${GAME_MOD}/configs/." "$own/${GAME_MOD}/configs"
+
+# Real directories with linked files, unlike create_symlinks: a server's own
+# models or sounds share their folders with the game's.
+cp -rsn "$own/." "$game"
+
+# These two outlive the pod.
+for dir in configs data/vault; do
+  rm -rf "${game:?}/${GAME_MOD}/${dir}"
+  ln -s "$own/${GAME_MOD}/${dir}" "$game/${GAME_MOD}/${dir}"
+done
+
+restore_sourcemod_configs "$own"
+copy_sourcemod_configs "$node" "$own"
+link_sourcemod_plugins "$node" "$game"
+set_aside_sourcemod_configs "$node" "$own"
+ensure_panel_cfg "$own/server.cfg" "$game/5stack.cfg"
+write_plugin_configs "$game"
+
+# AMX Mod X loads only the plugins an ini file lists.
+{
+  echo "; Written by 5stack on every start: the plugins chosen in the panel"
+  for plugin in "$game/${GAME_MOD}/plugins"/*.amxx; do
+    if [ "$plugin" -ef "$node/${GAME_MOD}/plugins/${plugin##*/}" ]; then
+      echo "${plugin##*/}"
+    fi
+  done
+} > "$own/${GAME_MOD}/configs/plugins-5stack.ini"
+
+cp -rsn "$BASE_SERVER_DIR/." "$INSTANCE_SERVER_DIR"

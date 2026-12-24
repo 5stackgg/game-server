@@ -179,6 +179,28 @@ setup csgo
 GAME_ID=740 STEAM_REPLY=disk run
 tail -n 1 "$work/out" | grep -q "update CS:GO (12 GB free)" || fail "last line: $(tail -n 1 "$work/out")"
 
+echo "CS:S installs from its public branch, with no app config"
+setup css
+GAME_ID=232330 run
+[ "$(cat "$work/exit")" = "0" ] || fail "the CS:S update exited $(cat "$work/exit")"
+app_update | grep -q -- "+app_update 232330 -beta public" || fail "CS:S ran: $(app_update)"
+app_update | grep -q "app_set_config" && fail "CS:S got an app config"
+
+echo "CS 1.6 installs app 90's cstrike mod from the branch ReHLDS runs on"
+setup cs16
+mkdir -p "$work/serverfiles/cstrike"
+touch "$work/serverfiles/cstrike/liblist.gam"
+GAME_ID=90 run
+[ "$(cat "$work/exit")" = "0" ] || fail "the CS 1.6 update exited $(cat "$work/exit")"
+app_update | grep -q -- "+app_set_config 90 mod cstrike +app_update 90 -beta steam_legacy" || fail "CS 1.6 ran: $(app_update)"
+[ "$(app_update | wc -l | tr -d ' ')" = "1" ] || fail "a finished CS 1.6 update ran again"
+
+echo "CS 1.6 without its own files is not installed, whatever Steam says"
+setup cs16-partial
+GAME_ID=90 run
+[ "$(cat "$work/exit")" = "1" ] || fail "a CS 1.6 install without cstrike exited $(cat "$work/exit")"
+[ "$(app_update | wc -l | tr -d ' ')" -ge 4 ] || fail "CS 1.6 was not retried"
+
 echo "steamcmd's last line counts even without a newline"
 setup unterminated
 STEAM_REPLY=unterminated run
