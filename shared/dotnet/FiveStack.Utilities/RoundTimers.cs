@@ -6,11 +6,26 @@ namespace FiveStack.Utilities
     // The round timers an organizer can set on a match, and change while it is live.
     public static class RoundTimers
     {
-        private static readonly (string Cvar, Func<MatchOptions, int?> Option)[] Timers =
+        private static readonly (
+            string Cvar,
+            Func<MatchOptions, int?> Option,
+            Func<MatchOptions, int> Shipped
+        )[] Timers =
         [
-            ("mp_round_restart_delay", options => options.round_restart_delay),
-            ("mp_freezetime", options => options.freeze_time),
+            ("mp_round_restart_delay", options => options.round_restart_delay, _ => 7),
+            ("mp_freezetime", options => options.freeze_time, ShippedFreezeTime),
         ];
+
+        // What the shipped type cfgs set, for an admin's cfg that replaced one and leaves it out.
+        private static int ShippedFreezeTime(MatchOptions options)
+        {
+            return options.type switch
+            {
+                "Wingman" or "Duel" => 10,
+                "Rush" => 11,
+                _ => 20,
+            };
+        }
 
         public static string[] Commands(MatchOptions options)
         {
@@ -37,11 +52,11 @@ namespace FiveStack.Utilities
                     continue;
                 }
 
-                string? wanted = value?.ToString() ?? CfgValue(timer.Cvar, cfgs());
-                if (wanted != null)
-                {
-                    commands.Add($"{timer.Cvar} {wanted}");
-                }
+                string wanted =
+                    value?.ToString()
+                    ?? CfgValue(timer.Cvar, cfgs())
+                    ?? timer.Shipped(after).ToString();
+                commands.Add($"{timer.Cvar} {wanted}");
             }
 
             return commands.ToArray();
@@ -53,7 +68,7 @@ namespace FiveStack.Utilities
                 .SelectMany(cfg =>
                     Regex.Matches(
                         cfg,
-                        $@"^\s*{Regex.Escape(cvar)}\s+""?(\d+)",
+                        $@"(?<=^(?:(?!//)[^\n])*)(?<!\w){Regex.Escape(cvar)}\s+""?(\d*\.?\d+)",
                         RegexOptions.Multiline
                     )
                 )

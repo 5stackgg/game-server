@@ -52,9 +52,33 @@ public class RoundTimersTests
         );
     }
 
-    [Fact]
-    public void A_Cleared_Timer_No_Cfg_Sets_Stays()
+    [Theory]
+    [InlineData("Competitive", 20)]
+    [InlineData("Wingman", 10)]
+    [InlineData("Duel", 10)]
+    [InlineData("Rush", 11)]
+    public void A_Cleared_Timer_No_Cfg_Sets_Goes_Back_To_The_Shipped_One(string type, int shipped)
     {
-        Assert.Empty(RoundTimers.Changes(Options(30), Options(), () => []));
+        MatchOptions cleared = Options();
+        cleared.type = type;
+
+        Assert.Equal(
+            new[] { "mp_round_restart_delay 7", $"mp_freezetime {shipped}" },
+            RoundTimers.Changes(Options(45, 45), cleared, () => [])
+        );
+    }
+
+    [Theory]
+    [InlineData("mp_freezetime 7.5", "7.5")]
+    [InlineData("mp_buytime 20; mp_freezetime 12", "12")]
+    [InlineData("mp_freezetime 5; mp_freezetime 12", "12")]
+    [InlineData("mp_buytime 20 // mp_freezetime 3", "20")]
+    [InlineData("xmp_freezetime 3", "20")]
+    public void Reads_A_Cfg_As_The_Server_Does(string cfg, string freeze)
+    {
+        Assert.Equal(
+            new[] { $"mp_freezetime {freeze}" },
+            RoundTimers.Changes(Options(45), Options(), () => [cfg])
+        );
     }
 }
