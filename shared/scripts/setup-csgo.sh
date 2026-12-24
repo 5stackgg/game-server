@@ -74,8 +74,12 @@ if [ "$SERVER_TYPE" = "Ranked" ]; then
   if [ "$HIBERNATE_WHEN_EMPTY" = "true" ] && [ -z "$MATCH_ID" ]; then
     sed -i 's/^sv_hibernate_when_empty.*/sv_hibernate_when_empty 1/' "$INSTANCE_SERVER_DIR/${GAME_DIR}/cfg/server.cfg"
   fi
-elif [ ! -e "/opt/custom-plugins/cfg/server.cfg" ]; then
-  cp "${SERVER_CFG_DIR}/public.server.cfg" "/opt/custom-plugins/cfg/server.cfg"
+else
+  if [ ! -e "/opt/custom-plugins/cfg/server.cfg" ]; then
+    cp "${SERVER_CFG_DIR}/public.server.cfg" "/opt/custom-plugins/cfg/server.cfg"
+  fi
+  # Who may join and moderate, from the panel.
+  cp "/opt/access-sourcemod/fivestack_access.smx" "$INSTANCE_SERVER_DIR/${GAME_DIR}/addons/sourcemod/plugins/"
 fi
 
 if [ ! -d "/opt/custom-plugins/addons/sourcemod/configs" ]; then
@@ -129,6 +133,8 @@ create_symlinks "/opt/custom-plugins" "${INSTANCE_SERVER_DIR}/${GAME_DIR}"
 # those win. A Ranked server runs its match over RCON and loads none.
 if [ "$SERVER_TYPE" != "Ranked" ]; then
   link_sourcemod_plugins "${NODE_PLUGINS_DIR:-/opt/node-plugins}" "${INSTANCE_SERVER_DIR}/${GAME_DIR}"
+  # Bans are made on the panel. The server's own folder can hold a copy as well.
+  rm -f "${INSTANCE_SERVER_DIR}/${GAME_DIR}/addons/sourcemod/plugins/basebans.smx"
   set_aside_sourcemod_configs "${NODE_PLUGINS_DIR:-/opt/node-plugins}" "/opt/custom-plugins" "${INSTANCE_SERVER_DIR}/${GAME_DIR}"
   if [ "$GAME_ID" = "232330" ]; then
     ensure_panel_cfg "/opt/custom-plugins/cfg/server.cfg" "${INSTANCE_SERVER_DIR}/${GAME_DIR}/cfg/5stack.cfg"

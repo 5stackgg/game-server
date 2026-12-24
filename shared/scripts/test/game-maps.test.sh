@@ -62,6 +62,10 @@ sandbox() {
   put "$work/opt/cs16-addons/addons/amxmodx/configs/plugins.ini"
   put "$work/opt/match-css/fivestack_match.smx"
   put "$work/opt/match-cs16/fivestack_match.amxx"
+  put "$work/opt/csgo-sourcemod/addons/sourcemod/plugins/basebans.smx"
+  put "$work/opt/access-sourcemod/fivestack_access.smx"
+  put "$work/opt/access-amxmodx/fivestack_access.amxx"
+  put "$work/opt/cs16-addons/addons/amxmodx/plugins/admin.amxx"
 }
 
 # serve <name> <contents> [bz2]: puts a map on the panel and prints its line.

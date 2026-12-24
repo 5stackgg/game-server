@@ -201,12 +201,19 @@ RUN mkdir -p /tmp/cs16 /opt/cs16-rehlds /opt/cs16-regamedll /opt/cs16-addons && 
 # The match commands CS:S and CS 1.6 lack: our own plugins, compiled here.
 COPY apps/match-css /opt/match-css
 COPY apps/match-cs16 /opt/match-cs16
+# Who may join and moderate the older games' community servers, from the panel.
+COPY apps/access-sourcemod /opt/access-sourcemod
+COPY apps/access-amxmodx /opt/access-amxmodx
 RUN cd /opt/csgo-sourcemod/addons/sourcemod/scripting && \
 	./spcomp64 /opt/match-css/fivestack_match.sp -o/opt/match-css/fivestack_match.smx && \
+	./spcomp64 /opt/access-sourcemod/fivestack_access.sp -o/opt/access-sourcemod/fivestack_access.smx && \
 	cd /opt/cs16-addons/addons/amxmodx/scripting && \
 	./amxxpc /opt/match-cs16/fivestack_match.sma -o/opt/match-cs16/fivestack_match.amxx && \
+	./amxxpc /opt/access-amxmodx/fivestack_access.sma -o/opt/access-amxmodx/fivestack_access.amxx && \
 	test -s /opt/match-css/fivestack_match.smx && \
-	test -s /opt/match-cs16/fivestack_match.amxx
+	test -s /opt/match-cs16/fivestack_match.amxx && \
+	test -s /opt/access-sourcemod/fivestack_access.smx && \
+	test -s /opt/access-amxmodx/fivestack_access.amxx
 
 COPY shared/cfg /opt/server-cfg
 COPY apps/counterstrikesharp/cfg /opt/server-cfg

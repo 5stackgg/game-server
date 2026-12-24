@@ -36,6 +36,9 @@ mkdir -p \
 echo "appID=730" > "$workdir/base/csgo/steam.inf"
 echo "stock" > "$workdir/opt/csgo-sourcemod/addons/sourcemod/configs/admins_simple.ini"
 echo "stock" > "$workdir/opt/csgo-sourcemod/addons/sourcemod/configs/core.cfg"
+mkdir -p "$workdir/opt/csgo-sourcemod/addons/sourcemod/plugins" "$workdir/opt/access-sourcemod"
+echo "stock" > "$workdir/opt/csgo-sourcemod/addons/sourcemod/plugins/basebans.smx"
+echo "access" > "$workdir/opt/access-sourcemod/fivestack_access.smx"
 touch \
   "$workdir/opt/csgo-metamod/addons/metamod.vdf" \
   "$workdir/opt/csgo-metamod/addons/metamod_x64.vdf" \
@@ -115,6 +118,14 @@ if [ ! -e "$workdir/opt/custom-plugins/addons/metamod_x64.vdf" ]; then
 fi
 
 sm="$addons/sourcemod"
+
+echo "setup-csgo.sh lets the panel say who may join and moderate a community server"
+if [ "$(cat "$sm/plugins/fivestack_access.smx")" != "access" ]; then
+  fail "the access plugin is missing"
+fi
+if [ -e "$sm/plugins/basebans.smx" ]; then
+  fail "bans can be made in the game"
+fi
 
 echo "setup-csgo.sh links the node's SourceMod plugins the server asked for"
 if [ ! -e "$sm/plugins/wanted.smx" ]; then

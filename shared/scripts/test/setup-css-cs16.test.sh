@@ -54,6 +54,10 @@ snapshot() {
 }
 
 sandbox css
+put "$work/opt/csgo-sourcemod/addons/sourcemod/plugins/basebans.smx"
+put "$work/opt/csgo-sourcemod/addons/sourcemod/plugins/basecomm.smx"
+put "$work/opt/access-sourcemod/fivestack_access.smx" "access"
+put "$work/opt/custom-plugins/addons/sourcemod/plugins/basebans.smx" "own"
 put "$work/base/srcds_linux"
 put "$work/base/cstrike/steam.inf" "appID=240"
 put "$work/base/cstrike/cfg/server.cfg" "valve"
@@ -130,11 +134,18 @@ exec 5stack.cfg" ] || fail "server.cfg is: $(cat "$game/cfg/server.cfg")"
 [ "$(cat "$game/cfg/5stack.cfg")" = "sv_gravity 600" ] || fail "5stack.cfg is: $(cat "$game/cfg/5stack.cfg")"
 [ -e "$own/cfg/5stack.cfg" ] && fail "the panel's cvars were kept in the server's own folder"
 
+echo "CS:S lets the panel say who may join and moderate a community server"
+[ "$(cat "$game/addons/sourcemod/plugins/fivestack_access.smx")" = "access" ] || fail "the access plugin is missing"
+[ -e "$game/addons/sourcemod/plugins/basebans.smx" ] && fail "bans can be made in the game"
+[ -e "$own/addons/sourcemod/plugins/basebans.smx" ] || fail "the server's own basebans.smx was deleted"
+[ -e "$game/addons/sourcemod/plugins/basecomm.smx" ] || fail "another SourceMod plugin is missing"
+
 echo "CS:S runs a match with the match plugin, a community server without it"
 put "$work/opt/match-css/fivestack_match.smx" "match"
 [ -e "$game/addons/sourcemod/plugins/fivestack_match.smx" ] && fail "a community server has the match plugin"
 run_setup setup-csgo.sh GAME_ID=232330 SERVER_TYPE=Ranked
 [ "$(cat "$game/addons/sourcemod/plugins/fivestack_match.smx")" = "match" ] || fail "the match plugin is missing"
+[ -e "$game/addons/sourcemod/plugins/fivestack_access.smx" ] && fail "a match has the access plugin"
 cmp -s "$game/cfg/server.cfg" "$REPO_DIR/shared/cfg/css/ranked.server.cfg" || fail "server.cfg is: $(cat "$game/cfg/server.cfg")"
 
 sandbox cs16
@@ -156,6 +167,7 @@ put "$work/opt/cs16-rehlds/valve/dlls/director.so" "rehlds"
 put "$work/opt/cs16-regamedll/dlls/cs.so" "regamedll"
 put "$work/opt/cs16-regamedll/game.cfg" "mp_timelimit 20"
 put "$work/opt/match-cs16/fivestack_match.amxx" "match"
+put "$work/opt/access-amxmodx/fivestack_access.amxx" "access"
 mod="$work/opt/cs16-addons/addons"
 put "$mod/metamod/metamod_i386.so"
 put "$mod/metamod/plugins.ini"
@@ -207,7 +219,9 @@ echo "CS 1.6 has the server's own models beside the game's"
 echo "CS 1.6 loads the AMX Mod X plugins the server asked for"
 [ -e "$game/addons/amxmodx/plugins/wanted.amxx" ] || fail "wanted.amxx is missing"
 [ -e "$game/addons/amxmodx/plugins/unwanted.amxx" ] && fail "unwanted.amxx is there"
-[ "$(grep -v '^;' "$configs/plugins-5stack.ini")" = "wanted.amxx" ] || fail "plugins-5stack.ini is: $(cat "$configs/plugins-5stack.ini")"
+[ "$(cat "$game/addons/amxmodx/plugins/fivestack_access.amxx")" = "access" ] || fail "the access plugin is missing"
+[ "$(grep -v '^;' "$configs/plugins-5stack.ini")" = "fivestack_access.amxx
+wanted.amxx" ] || fail "plugins-5stack.ini is: $(cat "$configs/plugins-5stack.ini")"
 [ -e "$configs/plugins-wanted.ini" ] && fail "the plugin's own list would load it twice"
 [ -e "$game/addons/sourcemod" ] && fail "a SourceMod plugin was linked"
 
@@ -245,6 +259,7 @@ echo "CS 1.6 runs a match with one plugin, and writes nothing to the shared fold
 own_before="$(snapshot "$own")"
 run_setup setup-cs16.sh GAME_ID=90 SERVER_TYPE=Ranked
 configs="$game/addons/amxmodx/configs"
+[ -e "$game/addons/amxmodx/plugins/fivestack_access.amxx" ] && fail "a match has the access plugin"
 [ "$(cat "$configs/plugins.ini")" = "fivestack_match.amxx" ] || fail "plugins.ini is: $(cat "$configs/plugins.ini")"
 [ "$(cat "$game/addons/amxmodx/plugins/fivestack_match.amxx")" = "match" ] || fail "the match plugin is missing"
 ls "$configs"/plugins-*.ini > /dev/null 2>&1 && fail "a match loads other plugins: $(ls "$configs"/plugins-*.ini)"

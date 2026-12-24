@@ -39,6 +39,10 @@ if [ "$SERVER_TYPE" = "Ranked" ]; then
   exit 0
 fi
 
+# Who may join and moderate, from the panel. After the game's admin plugin,
+# which it adds to.
+cp "/opt/access-amxmodx/fivestack_access.amxx" "$game/${GAME_MOD}/plugins/"
+
 if [ ! -e "$own/server.cfg" ]; then
   cp "/opt/server-cfg/cs16/public.server.cfg" "$own/server.cfg"
 fi
@@ -74,6 +78,7 @@ write_plugin_configs "$game"
 # AMX Mod X loads only the plugins an ini file lists.
 {
   echo "; Written by 5stack on every start: the plugins chosen in the panel"
+  echo "fivestack_access.amxx"
   for plugin in "$game/${GAME_MOD}/plugins"/*.amxx; do
     if [ "$plugin" -ef "$node/${GAME_MOD}/plugins/${plugin##*/}" ]; then
       echo "${plugin##*/}"
