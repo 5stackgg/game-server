@@ -98,6 +98,24 @@ if [ "$SERVER_TYPE" != "Ranked" ]; then
   copy_sourcemod_configs "${NODE_PLUGINS_DIR:-/opt/node-plugins}" "/opt/custom-plugins"
 fi
 
+if [ "$SERVER_TYPE" != "Ranked" ]; then
+  sync_game_maps "/opt/custom-plugins"
+  maps="$(playable_game_maps "/opt/custom-plugins")"
+  set_start_map "/opt/custom-plugins" "$maps"
+  # Into the instance, where they win over the server's own.
+  if [ -n "$maps" ]; then
+    rm -f "${INSTANCE_SERVER_DIR}/${GAME_DIR}/cfg/mapcycle.txt"
+    printf '%s\n' "$maps" > "${INSTANCE_SERVER_DIR}/${GAME_DIR}/cfg/mapcycle.txt"
+    if [ "$GAME_ID" = "740" ]; then
+      {
+        printf '"mapgroup"\n{\n    "name" "mg_public"\n    "maps"\n    {\n'
+        sed 's/.*/        "&" ""/' <<< "$maps"
+        printf '    }\n}\n'
+      } > "${INSTANCE_SERVER_DIR}/${GAME_DIR}/maps/mg_public.txt"
+    fi
+  fi
+fi
+
 create_symlinks "/opt/custom-plugins" "${INSTANCE_SERVER_DIR}/${GAME_DIR}"
 
 # SourceMod plugins installed on the node, after the server's own files so

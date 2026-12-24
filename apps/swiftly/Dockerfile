@@ -181,7 +181,7 @@ ARG ADDONS_MANAGER_URL=https://github.com/SwiftlyS2-Plugins/AddonsManager/releas
 # as i386 multiarch packages, so no lib32* / libicu-dev here.
 RUN apt-get update && \
 	apt-get install -y --no-install-recommends \
-	wget locales procps jq ca-certificates curl unzip rsync lsof && \
+	wget locales procps jq ca-certificates curl unzip bzip2 rsync lsof && \
 	echo "en_US.UTF-8 UTF-8" > /etc/locale.gen && \
 	locale-gen && \
 	rm -rf /var/lib/apt/lists/*

@@ -46,6 +46,14 @@ fi
 # Only what is missing, so the server keeps its edits (admins, plugins).
 cp -rn "$game/${GAME_MOD}/configs/." "$own/${GAME_MOD}/configs"
 
+sync_game_maps "$own"
+maps="$(playable_game_maps "$own")"
+set_start_map "$own" "$maps"
+if [ -n "$maps" ]; then
+  # The game reads on from the top after its start map, which is the first here.
+  { sed 1d <<< "$maps"; head -n 1 <<< "$maps"; } > "$game/mapcycle.txt"
+fi
+
 # Real directories with linked files, unlike create_symlinks: a server's own
 # models or sounds share their folders with the game's.
 cp -rsn "$own/." "$game"

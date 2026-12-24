@@ -33,6 +33,9 @@ EOF
   printf '#!/bin/bash\necho "match-log ${1##*/}"\n' > "$workdir/match-log.sh"
   chmod +x "$workdir/match-log.sh"
   mkdir -p "$workdir/instance" "$workdir/steamcmd/linux64" "$workdir/steamcmd/linux32"
+  if [ -n "${START_MAP:-}" ]; then
+    echo "$START_MAP" > "$workdir/instance/.5stack-start-map"
+  fi
 
   env -i PATH="$PATH" \
     GAME_ID="$game_id" \
@@ -83,6 +86,14 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
   if has_arg "$(launch_args "$server_sh" 740 Ranked)" "-allow_round_backup_files"; then
     fail "$name starts csgo with -allow_round_backup_files"
   fi
+
+  echo "$name starts on the map setup chose when the wanted one is missing"
+  for game_id in 740 232330 90; do
+    args="$(START_MAP=surf_mesa launch_args "$server_sh" "$game_id" Custom)"
+    if [ "$(arg_after "$args" "+map")" != "surf_mesa" ] || [ "$(arg_after "$args" "-maxplayers")" != "13" ]; then
+      fail "$name starts $game_id with: $(printf '%s' "$args" | tr '\n' ' ')"
+    fi
+  done
 
   echo "$name still passes the match's own params"
   args="$(launch_args "$server_sh" 730 Ranked)"

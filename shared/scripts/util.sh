@@ -817,3 +817,143 @@ link_sourcemod_plugins() {
 
   LINK_TREE_SKIP=""
 }
+
+# The panel's maps for the older games. GAME_MAPS is the rotation in play
+# order, GAME_MAPS_FILES the ones to download as base64 lines of
+# "<sha256> <size> <path>" under GAME_MAPS_URL. Players download the same
+# files, so a server has to run exactly them.
+#
+# Each map this puts in the server's folder is listed as
+# "<sha256> <size of the .bsp> <path>". Any other file is the server's own and is
+# never removed, only set aside as .own when the panel has a map of that name.
+GAME_MAPS_LIST=".5stack-maps"
+GAME_MAP_PATH_RE='^maps/[A-Za-z0-9_-]+\.bsp(\.bz2)?$'
+
+fetch_game_map() {
+  local sha="$1" path="$2" file="$3"
+
+  if ! curl -fsSL --retry 3 --connect-timeout 15 --speed-limit 1024 --speed-time 60 \
+    -o "$file.get" "${GAME_MAPS_URL}/${path}?v=${sha}"; then
+    echo "---Maps: could not download ${path}---" >&2
+  elif [ "$(sha256sum < "$file.get" | cut -d' ' -f1)" != "$sha" ]; then
+    echo "---Maps: ${path} did not arrive whole---" >&2
+  elif [ "${path%.bz2}" = "$path" ]; then
+    mv -f "$file.get" "$file.new"
+  elif ! bunzip2 -c < "$file.get" > "$file.new"; then
+    echo "---Maps: could not unpack ${path}---" >&2
+    rm -f "$file.new"
+  fi
+
+  rm -f "$file.get"
+}
+
+sync_game_maps() {
+  local own_root="$1"
+  local list="$own_root/$GAME_MAPS_LIST"
+  local wanted sha size path file
+
+  if [ -z "$GAME_MAPS_FILES" ] && [ ! -f "$list" ]; then
+    return 0
+  fi
+
+  if ! wanted="$(printf '%s' "$GAME_MAPS_FILES" | base64 -d 2>/dev/null)"; then
+    echo "---Maps: GAME_MAPS_FILES is not valid base64---" >&2
+    return 0
+  fi
+
+  mkdir -p "$own_root/maps"
+  rm -f "$own_root/maps"/*.bsp.get "$own_root/maps"/*.bsp.new
+  touch "$list"
+
+  # What left the rotation or changed in the panel goes. A file of another size
+  # was put there by hand, so it is the server's own from now on.
+  local kept=()
+  while read -r sha size path; do
+    if [[ ! "$path" =~ $GAME_MAP_PATH_RE ]]; then
+      continue
+    fi
+
+    file="$own_root/${path%.bz2}"
+    if [ "$(stat -c %s "$file" 2>/dev/null)" != "$size" ]; then
+      continue
+    fi
+    if grep -q "^$sha [0-9]* $path\$" <<< "$wanted"; then
+      kept+=("$sha $size $path")
+    else
+      rm -f "$file"
+    fi
+  done < "$list"
+  printf '%s\n' ${kept[@]+"${kept[@]}"} > "$list.new" && mv -f "$list.new" "$list"
+
+  local missing=()
+  while read -r sha size path; do
+    if [[ ! "$path" =~ $GAME_MAP_PATH_RE ]] || grep -q " $path\$" "$list"; then
+      continue
+    fi
+
+    file="$own_root/${path%.bz2}"
+    while [ "$(jobs -rp | wc -l)" -ge 4 ]; do
+      wait -n
+    done
+    fetch_game_map "$sha" "$path" "$file" &
+    missing+=("$sha $path")
+  done <<< "$wanted"
+  wait
+
+  local entry
+  for entry in ${missing[@]+"${missing[@]}"}; do
+    read -r sha path <<< "$entry"
+    file="$own_root/${path%.bz2}"
+
+    if [ -f "$file.new" ] && [ -e "$file" ] && ! cmp -s "$file.new" "$file"; then
+      echo "---Maps: the server's own ${path%.bz2} is set aside as ${file##*/}.own---"
+      mv --backup=numbered "$file" "$file.own" || continue
+    fi
+
+    # Listed first: a file that is there but not listed counts as the server's own.
+    if [ -f "$file.new" ] &&
+      printf '%s\n' "$sha $(stat -c %s "$file.new") $path" >> "$list" &&
+      mv -f "$file.new" "$file"; then
+      echo "---Maps: downloaded ${path%.bz2}---"
+    fi
+  done
+}
+
+# The rotation's maps this server has, one per line, in play order.
+playable_game_maps() {
+  local own_root="$1"
+  local map maps
+
+  read -ra maps <<< "$GAME_MAPS"
+  for map in ${maps[@]+"${maps[@]}"}; do
+    if [ -e "$own_root/maps/$map.bsp" ] || [ -e "$BASE_SERVER_DIR/$GAME_DIR/maps/$map.bsp" ]; then
+      printf '%s\n' "$map"
+    fi
+  done
+}
+
+# server.sh starts this map in place of one the server doesn't have: with no
+# map loaded nobody can join, and nothing says why.
+START_MAP_FILE=".5stack-start-map"
+
+set_start_map() {
+  local own_root="$1"
+  local playable="$2"
+  local wanted=""
+  local map_re=' \+map ([^ ]+) '
+
+  rm -f "$INSTANCE_SERVER_DIR/$START_MAP_FILE"
+  if [[ " $EXTRA_GAME_PARAMS " =~ $map_re ]]; then
+    wanted="${BASH_REMATCH[1]}"
+  fi
+
+  # A workshop path is the engine's to download.
+  if [ -z "$wanted" ] || [[ "$wanted" == */* ]] || [ -e "$own_root/maps/$wanted.bsp" ] ||
+    [ -e "$BASE_SERVER_DIR/$GAME_DIR/maps/$wanted.bsp" ]; then
+    return 0
+  fi
+
+  playable="${playable%%$'\n'*}"
+  echo "---Maps: ${wanted} is missing, starting on ${playable:-de_dust2}---" >&2
+  printf '%s\n' "${playable:-de_dust2}" > "$INSTANCE_SERVER_DIR/$START_MAP_FILE"
+}

@@ -136,7 +136,7 @@ ENV AMXMODX_URL=https://www.amxmodx.org/amxxdrop/1.9/amxmodx-1.9.0-git5303
 # as i386 multiarch packages, so no lib32* / libicu-dev here.
 RUN apt-get update && \
 	apt-get install -y --no-install-recommends \
-	wget locales procps jq ca-certificates curl unzip rsync lsof && \
+	wget locales procps jq ca-certificates curl unzip bzip2 rsync lsof && \
 	echo "en_US.UTF-8 UTF-8" > /etc/locale.gen && \
 	locale-gen && \
 	rm -rf /var/lib/apt/lists/*

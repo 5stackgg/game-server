@@ -14,6 +14,11 @@ fi
 echo "---Starting Server...--"
 cd ${INSTANCE_SERVER_DIR}
 
+# Written by setup when the server has no file for the map it was to start on.
+if [ -s .5stack-start-map ]; then
+    EXTRA_GAME_PARAMS="$(sed -E "s/(^| )\+map [^ ]+/\1+map $(cat .5stack-start-map)/" <<< "${EXTRA_GAME_PARAMS}")"
+fi
+
 # The match plugin's log, sent to the panel the way CS:GO sends its own.
 if [ "${SERVER_TYPE}" = "Ranked" ] && { [ "${GAME_ID}" = "232330" ] || [ "${GAME_ID}" = "90" ]; }; then
     match_dir="${INSTANCE_SERVER_DIR}/cstrike/5stack-match"

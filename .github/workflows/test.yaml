@@ -37,6 +37,9 @@ jobs:
       - name: Run the CS:S and CS 1.6 setup tests
         run: bash shared/scripts/test/setup-css-cs16.test.sh
 
+      - name: Test the panel's maps on the older games
+        run: bash shared/scripts/test/game-maps.test.sh
+
       - name: Test the match log sender
         run: bash shared/scripts/test/match-log.test.sh
 
