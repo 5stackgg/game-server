@@ -92,6 +92,13 @@ fi
 
 ln -s "/opt/custom-plugins/addons/sourcemod/configs" "${INSTANCE_SERVER_DIR}/${GAME_DIR}/addons/sourcemod/configs"
 
+# Plugins keep what players earned here, such as surf records.
+if [ "$SERVER_TYPE" != "Ranked" ]; then
+  mkdir -p "/opt/custom-plugins/addons/sourcemod/data/sqlite" "${INSTANCE_SERVER_DIR}/${GAME_DIR}/addons/sourcemod/data"
+  rm -rf "${INSTANCE_SERVER_DIR}/${GAME_DIR}/addons/sourcemod/data/sqlite"
+  ln -s "/opt/custom-plugins/addons/sourcemod/data/sqlite" "${INSTANCE_SERVER_DIR}/${GAME_DIR}/addons/sourcemod/data/sqlite"
+fi
+
 # Before the server's own files are linked, so new copies are linked with them.
 if [ "$SERVER_TYPE" != "Ranked" ]; then
   restore_sourcemod_configs "/opt/custom-plugins"

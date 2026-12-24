@@ -150,6 +150,13 @@ fi
 
 own_configs="$workdir/opt/custom-plugins/addons/sourcemod/configs"
 
+echo "setup-csgo.sh keeps SourceMod's local databases across restarts"
+echo "records" > "$sm/data/sqlite/timer.sq3"
+run_setup "${as_dedicated[@]}"
+if [ "$(cat "$sm/data/sqlite/timer.sq3" 2> /dev/null)" != "records" ]; then
+  fail "a restart lost a SourceMod database"
+fi
+
 echo "setup-csgo.sh gives the server the default configs of its plugins"
 if [ "$(cat "$sm/configs/wanted/wanted.ini" 2> /dev/null)" != "shipped" ] ||
   [ "$(cat "$sm/configs/wanted/spawns/de_dust2.txt" 2> /dev/null)" != "shipped" ]; then
