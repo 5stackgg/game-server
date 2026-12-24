@@ -22,6 +22,7 @@ public class EntityContractTests
             "best_of": 3,
             "tv_delay": 105,
             "round_restart_delay": 7,
+            "freeze_time": 25,
             "halftime_pausematch": true,
             "camera_required": true,
             "coaches": true,
@@ -102,6 +103,7 @@ public class EntityContractTests
         Assert.True(options.show_elo_ranks);
         Assert.False(options.default_models);
         Assert.Equal(7, options.round_restart_delay);
+        Assert.Equal(25, options.freeze_time);
         Assert.True(options.halftime_pausematch);
         Assert.True(options.camera_required);
         Assert.True(options.replay_relay);

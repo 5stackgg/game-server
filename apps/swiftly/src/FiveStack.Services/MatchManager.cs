@@ -885,6 +885,7 @@ public class MatchManager
 
     public void SetupMatch(MatchData match, bool missesOurStatus = false)
     {
+        MatchData? before = _matchData;
         _matchData = match;
 
         if (_matchData == null)
@@ -1021,6 +1022,13 @@ public class MatchManager
             _gameServer.SendCommands(MatchConfigExecCommands());
 
             ApplyWorkshopBlockedCvars();
+        }
+        // The knife round runs its own timers, and going live sets the match's.
+        else if (before != null && before.id == _matchData.id && !IsKnife())
+        {
+            _gameServer.SendCommands(
+                RoundTimers.Changes(before.options, _matchData.options, ConfigLayerTexts)
+            );
         }
 
         HibernationUtility.NextTick(() =>
@@ -1429,6 +1437,16 @@ public class MatchManager
         return keys;
     }
 
+    private IEnumerable<string> ConfigLayerTexts()
+    {
+        string configDirectory = Path.Join(_core.GameDirectory, "csgo", "cfg");
+
+        return ConfigLayerKeys()
+            .Select(key => Path.Join(configDirectory, $"5stack.{key.ToLower()}.cfg"))
+            .Where(File.Exists)
+            .Select(File.ReadAllText);
+    }
+
     public string[] MatchConfigExecCommands()
     {
         return MatchConfigExecCommands(
@@ -1456,9 +1474,7 @@ public class MatchManager
         string[] resets = ["mp_respawn_immunitytime -1"];
 
         // The type cfgs set this too, so the match's choice has to follow them.
-        string[] options = _matchData.options.round_restart_delay.HasValue
-            ? [$"mp_round_restart_delay {_matchData.options.round_restart_delay.Value}"]
-            : [];
+        string[] options = RoundTimers.Commands(_matchData.options);
 
         if (_matchData.options.IsRush())
         {
