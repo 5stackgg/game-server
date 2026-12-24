@@ -12,6 +12,7 @@ using static SwiftlyS2.Shared.Helper;
 using SwiftlyS2.Shared.GameEventDefinitions;
 using SwiftlyS2.Shared.Misc;
 using SwiftlyS2.Shared.Natives;
+using SwiftlyS2.Shared.ProtobufDefinitions;
 using SwiftlyS2.Shared.SchemaDefinitions;
 
 namespace UtilityPractice;
@@ -207,6 +208,12 @@ public partial class UtilityPracticePlugin : BasePlugin
 
         _tickHandler = OnGameTick;
         Core.Event.OnTick += _tickHandler;
+
+        if (_config.RenderMode)
+        {
+            HoldFrameWarningsBack();
+        }
+
         WireKeys();
         WireAfk();
 
@@ -456,6 +463,7 @@ public partial class UtilityPracticePlugin : BasePlugin
     {
         _tornDown = true;
 
+        LetFrameWarningsThrough();
         _director.Reset(null);
 
         // Any save still waiting on its smoke goes without it, rather than
@@ -2626,48 +2634,38 @@ public partial class UtilityPracticePlugin : BasePlugin
         "sv_grenade_trajectory_prac_trailtime 0",
     };
 
-    // What writes "Slow server frame" in red across a corner of the film. The
-    // console ignores both of these, so they are set on the cvars themselves.
-    private static readonly (string Name, string Value)[] FrameWarnings = new[]
-    {
-        ("engine_frametime_warnings_enable", "false"),
-        ("sv_long_frame_ms", "10000"),
-    };
+    // What writes "Slow server frame" in red across a corner of the film: the
+    // server tells the client. The cvars about slow frames do not stop it.
+    // Hooked both as a broadcast and as a message to one player.
+    private readonly List<Guid> _frameWarningHooks = new();
 
-    private void HideFrameWarnings()
+    private void HoldFrameWarningsBack()
     {
-        foreach ((string name, string value) in FrameWarnings)
-        {
-            try
-            {
-                Core.ConVar.FindAsString(name)?.SetInternalAsString(value);
-            }
-            catch (Exception error)
-            {
-                _logger.LogWarning(error, "unable to set {name}", name);
-            }
-        }
+        _frameWarningHooks.Add(
+            Core.NetMessage.HookServerMessage<CUserMessageServerFrameTime>(HoldBack)
+        );
+        _frameWarningHooks.Add(
+            Core.NetMessage.HookServerMessageInternal<CUserMessageServerFrameTime>(
+                (message, _) => HoldBack(message)
+            )
+        );
     }
 
-    // Said with every render server's log, so a film that still shows the
-    // warning says whether the setting took.
-    private void SayFrameWarnings()
+    private HookResult HoldBack(CUserMessageServerFrameTime message)
     {
-        foreach ((string name, _) in FrameWarnings)
+        _logger.LogInformation("kept a slow server frame off the film ({time})", message.FrameTime);
+
+        return HookResult.Stop;
+    }
+
+    private void LetFrameWarningsThrough()
+    {
+        foreach (Guid hook in _frameWarningHooks)
         {
-            string value = "not found";
-
-            try
-            {
-                value = Core.ConVar.FindAsString(name)?.ValueAsString ?? value;
-            }
-            catch (Exception error)
-            {
-                _logger.LogWarning(error, "unable to read {name}", name);
-            }
-
-            _logger.LogInformation("render server: {name} is {value}", name, value);
+            Core.NetMessage.Unhook(hook);
         }
+
+        _frameWarningHooks.Clear();
     }
 
     private void ApplyPracticeCfg()
@@ -2756,8 +2754,6 @@ public partial class UtilityPracticePlugin : BasePlugin
         if (_config.RenderMode)
         {
             Core.Engine.ExecuteCommand(string.Join(";", RenderCfg));
-            HideFrameWarnings();
-            Core.Scheduler.DelayBySeconds(1f, SayFrameWarnings);
         }
 
         // The cfg runs twice on a load; the second can land after a discovery
