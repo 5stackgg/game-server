@@ -86,7 +86,29 @@ public class GameDemos
             $"{GetMatchDemoPath()}/{MatchUtility.GetSafeMatchPrefix(match)}_{DateTime.Now.ToString("yyyyMMdd-HHmm")}-{Server.MapName}";
         _logger.LogInformation($"Recording demo to {demoPath}");
 
-        _gameServer.SendCommands([$"tv_record {demoPath}"]);
+        bool undelayed = DemoRecording.HasUndelayedTv();
+        _gameServer.SendCommands([DemoRecording.RecordCommand(demoPath, undelayed)]);
+
+        if (!undelayed)
+        {
+            return;
+        }
+
+        TimerUtility.AddTimer(
+            DemoRecording.CheckAfterSeconds,
+            () =>
+            {
+                if (File.Exists($"{demoPath}.dem") || !File.Exists(lockFilePath))
+                {
+                    return;
+                }
+
+                _logger.LogWarning(
+                    $"CSTV instance 1 wrote no demo to {demoPath}, recording from instance 0"
+                );
+                _gameServer.SendCommands([DemoRecording.RecordCommand(demoPath, false)]);
+            }
+        );
     }
 
     public void Stop()
@@ -107,7 +129,7 @@ public class GameDemos
             _logger.LogInformation(
                 $"Stopping demo recording (match {match.id}): {demoCount} file(s) in {demoPath}"
             );
-            _gameServer.SendCommands(["tv_stoprecord"]);
+            _gameServer.SendCommands(DemoRecording.StopCommands);
         });
     }
 

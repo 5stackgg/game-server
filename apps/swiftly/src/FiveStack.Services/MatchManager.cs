@@ -2083,6 +2083,10 @@ public class MatchManager
                 $"Could not set {ReplayRelay.Password}, so the replay relay stays off"
             );
         }
+        else if (plan.Lock)
+        {
+            SetConVar(ReplayRelay.Delay, 0);
+        }
 
         if (plan.Stop || (plan.Start && lockFailed))
         {
@@ -2106,7 +2110,6 @@ public class MatchManager
         string url = ReplayRelay.Url(relayUrl, _matchData.id);
         _logger.LogInformation($"Replay relay URL: {url}");
 
-        SetConVar(ReplayRelay.Delay, 0);
         SetConVar(ReplayRelay.BroadcastUrl, url);
         SetConVar(ReplayRelay.BroadcastOriginAuth, ReplayRelay.OriginAuth(_matchData));
 

@@ -2083,6 +2083,7 @@ public class MatchManager
             ConVar
                 .Find(ReplayRelay.Password)
                 ?.SetValue(ReplayRelay.NewPassword(_matchData?.password));
+            ConVar.Find(ReplayRelay.Delay)?.SetValue(0);
         }
 
         if (plan.Stop)
@@ -2107,7 +2108,6 @@ public class MatchManager
         string url = ReplayRelay.Url(relayUrl, _matchData.id);
         _logger.LogInformation($"Replay relay URL: {url}");
 
-        ConVar.Find(ReplayRelay.Delay)?.SetValue(0);
         ConVar.Find(ReplayRelay.BroadcastUrl)?.SetValue(url);
         ConVar.Find(ReplayRelay.BroadcastOriginAuth)?.SetValue(ReplayRelay.OriginAuth(_matchData));
 
