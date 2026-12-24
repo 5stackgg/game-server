@@ -57,12 +57,12 @@ public class RenderFilmWiringTests
     }
 
     [Fact]
-    public void ThePodIsToldHowLongTheServerStoodStillInTheFlight()
+    public void ThePodIsToldHowLongTheServerStoodStillFromTheThrowOn()
     {
         string director = Code("Services", "RenderDirector.cs");
 
         Assert.Matches(@"take\.GoTicks\+\+;\s*CountStall\(take\);", director);
-        Assert.Contains("take.StallMs = 0;", Method(director, "public bool ClaimProjectile(CEntityInstance entity)"));
+        Assert.Matches(@"take\.StallMs = 0;\s*Tell\(\s*take,\s*player,\s*""act"",", director);
         Assert.Matches(
             @"""detonated"",[^;]*\(""stall"", \(int\)Math\.Round\(take\.StallMs\)\)\s*\);",
             Method(director, "private void Landed(Take take, IPlayer player, Vec3 at)")

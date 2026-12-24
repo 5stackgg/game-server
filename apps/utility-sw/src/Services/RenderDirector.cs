@@ -757,6 +757,7 @@ public class RenderDirector
             case eRenderBeat.Throw:
                 ZoomTo(take, RenderDirectorUtility.DefaultFov);
                 Shot(take, player, "throw", "eyes");
+                take.StallMs = 0;
                 Tell(
                     take,
                     player,
@@ -961,7 +962,6 @@ public class RenderDirector
         take.Chase = new RenderChase(seedAt, _replay.CameraHit);
         take.Direction = RenderDirectorUtility.ChaseDirection(seedVelocity, take.Direction);
         take.Detached = false;
-        take.StallMs = 0;
 
         // The close-up also accepts the throw, so the zoom may still be in.
         if (take.ZoomTo != RenderDirectorUtility.DefaultFov)
