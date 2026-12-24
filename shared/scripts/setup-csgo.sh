@@ -100,7 +100,7 @@ create_symlinks "/opt/custom-plugins" "${INSTANCE_SERVER_DIR}/${GAME_DIR}"
 # those win. A Ranked server runs its match over RCON and loads none.
 if [ "$SERVER_TYPE" != "Ranked" ]; then
   link_sourcemod_plugins "${NODE_PLUGINS_DIR:-/opt/node-plugins}" "${INSTANCE_SERVER_DIR}/${GAME_DIR}"
-  set_aside_sourcemod_configs "${NODE_PLUGINS_DIR:-/opt/node-plugins}" "/opt/custom-plugins"
+  set_aside_sourcemod_configs "${NODE_PLUGINS_DIR:-/opt/node-plugins}" "/opt/custom-plugins" "${INSTANCE_SERVER_DIR}/${GAME_DIR}"
   if [ "$GAME_ID" = "232330" ]; then
     ensure_panel_cfg "/opt/custom-plugins/cfg/server.cfg" "${INSTANCE_SERVER_DIR}/${GAME_DIR}/cfg/5stack.cfg"
   fi

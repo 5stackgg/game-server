@@ -47,7 +47,7 @@ done
 restore_sourcemod_configs "$own"
 copy_sourcemod_configs "$node" "$own"
 link_sourcemod_plugins "$node" "$game"
-set_aside_sourcemod_configs "$node" "$own"
+set_aside_sourcemod_configs "$node" "$own" "$game"
 ensure_panel_cfg "$own/server.cfg" "$game/5stack.cfg"
 write_plugin_configs "$game"
 

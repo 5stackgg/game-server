@@ -236,6 +236,46 @@ if [ "$(cat "$own_configs/wanted/wanted.ini")" != "edited again" ]; then
   fail "an edit made after the panel's settings were cleared was lost"
 fi
 
+echo "setup-csgo.sh keeps the server's own file in a plugin's cfg folder"
+own_cfg="$workdir/opt/custom-plugins/cfg/sourcemod/own-plugin"
+mkdir -p "$own_cfg"
+echo "edited" > "$own_cfg/own.cfg"
+run_setup "${as_dedicated[@]}" PLUGIN_CONFIGS="$(jq -nc '{"cfg/sourcemod/own-plugin/own.cfg": "panel"}' | base64 -w0)"
+if [ "$(cat "$workdir/instance/csgo/cfg/sourcemod/own-plugin/own.cfg" 2> /dev/null)" != "panel" ]; then
+  fail "the panel's settings are not in the plugin's cfg folder"
+fi
+run_setup "${as_dedicated[@]}"
+if [ "$(cat "$own_cfg/own.cfg" 2> /dev/null)" != "edited" ]; then
+  fail "the server's own cfg file did not come back"
+fi
+if [ -n "$(find "$workdir/opt/custom-plugins" -name '*before-panel*' -o -name '.5stack-panel-configs')" ]; then
+  fail "the panel's bookkeeping was left behind"
+fi
+rm -rf "$own_cfg"
+
+echo "setup-csgo.sh leaves the server's own cfg file alone when the panel's copy stays in the pod"
+own_file="$workdir/opt/custom-plugins/cfg/own.cfg"
+in_pod="$(jq -nc '{"cfg/own.cfg": "panel"}' | base64 -w0)"
+run_setup "${as_dedicated[@]}" PLUGIN_CONFIGS="$in_pod"
+echo "owner v1" > "$own_file"
+run_setup "${as_dedicated[@]}" PLUGIN_CONFIGS="$in_pod"
+if [ "$(cat "$workdir/instance/csgo/cfg/own.cfg" 2> /dev/null)" != "panel" ]; then
+  fail "the panel's settings are not in the cfg folder"
+fi
+echo "owner v2" > "$own_file"
+run_setup "${as_dedicated[@]}" PLUGIN_CONFIGS="$in_pod"
+if [ "$(cat "$own_file" 2> /dev/null)" != "owner v2" ]; then
+  fail "the server's own cfg file was changed"
+fi
+run_setup "${as_dedicated[@]}"
+if [ "$(cat "$own_file" 2> /dev/null)" != "owner v2" ]; then
+  fail "the server's own cfg file did not survive clearing the settings"
+fi
+if [ -n "$(find "$workdir/opt/custom-plugins" -name '*before-panel*' -o -name '.5stack-panel-configs')" ]; then
+  fail "the panel's bookkeeping was left behind"
+fi
+rm -f "$own_file"
+
 echo "setup-csgo.sh keeps the server's config when a boot was cut short"
 run_setup "${as_dedicated[@]}" PLUGIN_CONFIGS="$(panel_configs first)"
 cp "$own_configs/wanted/wanted.ini.before-panel" "$own_configs/wanted/wanted.ini"

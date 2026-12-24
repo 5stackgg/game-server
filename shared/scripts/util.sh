@@ -671,6 +671,28 @@ panel_config_path() {
   case "$1" in
     *..*) return 1 ;;
     "${GAME_MOD:-addons/sourcemod}"/configs/?*) return 0 ;;
+    # A plugin's cfg folder can be the server's own, linked in whole.
+    cfg/?*) return 0 ;;
+  esac
+
+  return 1
+}
+
+# A cfg file written into a folder of the pod never touches the server's own
+# copy, so only a folder linked in whole from the server's directory counts.
+panel_config_lands_in_own() {
+  local game_root="$1" own_root="$2" file="$3"
+
+  case "$file" in
+    cfg/?*) ;;
+    *) return 0 ;;
+  esac
+
+  local folder own
+  folder="$(realpath -m "$game_root/$(dirname "$file")")"
+  own="$(realpath -m "$own_root")"
+  case "$folder/" in
+    "$own"/*) return 0 ;;
   esac
 
   return 1
@@ -733,6 +755,7 @@ restore_sourcemod_configs() {
 set_aside_sourcemod_configs() {
   local plugins_root="$1"
   local own_root="$2"
+  local game_root="$3"
 
   if [ -z "$PLUGIN_CONFIGS" ]; then
     return 0
@@ -740,7 +763,7 @@ set_aside_sourcemod_configs() {
 
   local list="$own_root/$PANEL_CONFIGS_LIST" file
   while IFS= read -r file; do
-    if ! panel_config_path "$file"; then
+    if ! panel_config_path "$file" || ! panel_config_lands_in_own "$game_root" "$own_root" "$file"; then
       continue
     fi
 
