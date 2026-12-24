@@ -107,6 +107,11 @@ public class RenderDirector
         public int SlowestAt;
         public eRenderBeat SlowestBeat;
         public int MostTraces;
+
+        // The longest the server went without a tick since go. The pod films
+        // the lineup again when it is long enough to be seen.
+        public long LastTickAt;
+        public double StallMs;
     }
 
     private Take? _take;
@@ -389,6 +394,7 @@ public class RenderDirector
         if (take.GoTicks >= 0)
         {
             take.GoTicks++;
+            CountStall(take);
         }
 
         if (take.RoundWait > 0)
@@ -430,6 +436,21 @@ public class RenderDirector
             take.SlowestAt = take.GoTicks;
             take.SlowestBeat = beat;
         }
+    }
+
+    private static void CountStall(Take take)
+    {
+        long now = Stopwatch.GetTimestamp();
+
+        if (take.LastTickAt != 0)
+        {
+            take.StallMs = Math.Max(
+                take.StallMs,
+                Stopwatch.GetElapsedTime(take.LastTickAt, now).TotalMilliseconds
+            );
+        }
+
+        take.LastTickAt = now;
     }
 
     private void SayWhatTheCameraCost(Take take)
@@ -1157,7 +1178,7 @@ public class RenderDirector
 
         if (take.Tick >= RenderDirectorUtility.Ticks(hold))
         {
-            Tell(take, player, "done");
+            Tell(take, player, "done", ("stall", (int)Math.Round(take.StallMs)));
             SayWhatTheCameraCost(take);
             take.Beat = eRenderBeat.Wrap;
             take.Tick = 0;
