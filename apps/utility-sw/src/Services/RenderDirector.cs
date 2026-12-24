@@ -961,6 +961,7 @@ public class RenderDirector
         take.Chase = new RenderChase(seedAt, _replay.CameraHit);
         take.Direction = RenderDirectorUtility.ChaseDirection(seedVelocity, take.Direction);
         take.Detached = false;
+        take.StallMs = 0;
 
         // The close-up also accepts the throw, so the zoom may still be in.
         if (take.ZoomTo != RenderDirectorUtility.DefaultFov)
@@ -1145,7 +1146,8 @@ public class RenderDirector
             ("utility", take.Lineup.utility_type),
             ("x", at.x),
             ("y", at.y),
-            ("z", at.z)
+            ("z", at.z),
+            ("stall", (int)Math.Round(take.StallMs))
         );
 
         Enter(take, eRenderBeat.Bloom);
@@ -1178,7 +1180,7 @@ public class RenderDirector
 
         if (take.Tick >= RenderDirectorUtility.Ticks(hold))
         {
-            Tell(take, player, "done", ("stall", (int)Math.Round(take.StallMs)));
+            Tell(take, player, "done");
             SayWhatTheCameraCost(take);
             take.Beat = eRenderBeat.Wrap;
             take.Tick = 0;
