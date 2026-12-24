@@ -183,6 +183,31 @@ public class ConfigLayerTests
         Assert.DoesNotContain(commands, command => command.StartsWith("mp_round_restart_delay"));
     }
 
+    [Fact]
+    public void The_Freeze_Time_Option_Lands_After_Every_Layer()
+    {
+        var match = Match(Layered);
+        match.options.freeze_time = 30;
+
+        string[] commands = MatchManager.MatchConfigExecCommands(match);
+
+        int freeze = Array.LastIndexOf(commands, "mp_freezetime 30");
+        int lastExec = Array.FindLastIndex(commands, command => command.StartsWith("exec "));
+
+        Assert.True(lastExec >= 0, string.Join("; ", commands));
+        Assert.True(freeze > lastExec, string.Join("; ", commands));
+    }
+
+    // A match under way is set up again when the panel says it changed.
+    [Fact]
+    public void A_Match_Set_Up_Again_Takes_Its_Changed_Timers_Outside_The_Knife_Round()
+    {
+        string method = ServiceMethod("MatchManager.cs", "public void SetupMatch(");
+
+        Assert.Contains("before.id == _matchData.id && !IsKnife()", method);
+        Assert.Contains("RoundTimers.Changes(", method);
+    }
+
     private static string ServiceMethod(
         string file,
         string signature,

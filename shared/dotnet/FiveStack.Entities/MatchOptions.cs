@@ -10,6 +10,7 @@ public class MatchOptions
     public int best_of { get; set; } = 1;
     public int tv_delay { get; set; } = 115;
     public int? round_restart_delay { get; set; } = null;
+    public int? freeze_time { get; set; } = null;
     public bool halftime_pausematch { get; set; } = false;
     public bool camera_required { get; set; } = false;
     public bool coaches { get; set; } = true;
