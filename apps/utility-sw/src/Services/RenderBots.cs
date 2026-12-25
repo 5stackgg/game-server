@@ -95,6 +95,9 @@ public class RenderBots
 
     public bool Active => _rehearsal != null;
 
+    // How many the film has to show. The pod films a flash again that shows none.
+    public int Due { get; private set; }
+
     // Ticks from the throw to when the camera goes to the bots. The filmed
     // throw is the rehearsed one again, so it takes as long. With no time left
     // to follow the grenade properly, it goes as soon as the bots are stood.
@@ -287,6 +290,11 @@ public class RenderBots
 
     private void LookAfterThem()
     {
+        if (_rehearsal!.Step == eRehearsalStep.Ready)
+        {
+            HoldQuota();
+        }
+
         if (_tick % StrayTicks == 0)
         {
             KickStrays();
@@ -322,6 +330,20 @@ public class RenderBots
         {
             FadeGlows();
         }
+    }
+
+    private void HoldQuota()
+    {
+        var quota = _core.ConVar.Find<int>("bot_quota");
+        int keep = _rehearsal!.Quota(Bots().Count());
+
+        if (quota == null || quota.Value == keep)
+        {
+            return;
+        }
+
+        _logger.LogInformation("the bot quota was {quota} with {bots} of them here", quota.Value, keep);
+        quota.Value = keep;
     }
 
     // The engine adds bots of its own when it thinks a side is short.
@@ -481,6 +503,14 @@ public class RenderBots
 
     private void Settle()
     {
+        // Gone since they were placed: what was read of them says nothing.
+        int gone = _placed.RemoveAll(placed => Find(placed.Bot) == null);
+
+        if (gone > 0)
+        {
+            _logger.LogInformation("{gone} flash bots left during the trial throw, {here} are still here", gone, _placed.Count);
+        }
+
         List<FlashSpots.Blinded> readings = _placed
             .Select(placed => new FlashSpots.Blinded(placed.Bot, placed.Spot, placed.Yaw, placed.Seconds))
             .ToList();
@@ -504,25 +534,24 @@ public class RenderBots
 
         if (_placed.Count == 0)
         {
-            GiveUp("nobody it blinds for long can be shown");
+            GiveUp("nobody it blinds for long can be shown", missed: gone > 0);
             return;
         }
 
-        foreach (IPlayer bot in Bots())
-        {
-            if (!kept.Contains(bot.PlayerID))
-            {
-                Kick(bot);
-            }
-        }
+        HoldQuota();
 
-        _core.Engine.ExecuteCommand($"bot_quota {kept.Count}");
+        foreach (IPlayer bot in Bots().Where(bot => !kept.Contains(bot.PlayerID)).ToList())
+        {
+            Kick(bot);
+        }
 
         if (!Hide())
         {
-            GiveUp("a bot would be seen waiting");
+            GiveUp("a bot would be seen waiting", missed: false);
             return;
         }
+
+        Due = _placed.Count;
 
         foreach (Placed placed in _placed)
         {
@@ -756,6 +785,7 @@ public class RenderBots
         _whiteFor = null;
         _filming = false;
         _failed = false;
+        Due = 0;
 
         if (_rehearsal == null)
         {
@@ -766,10 +796,14 @@ public class RenderBots
         _core.Engine.ExecuteCommand("bot_quota 0;bot_kick;bot_join_team any");
     }
 
-    private void GiveUp(string why)
+    // Missed: there was somebody to show, and it went wrong.
+    private void GiveUp(string why, bool missed = true)
     {
+        int due = missed ? _spots.Count : 0;
+
         _logger.LogInformation("filming this flash without bots: {why}", why);
         Clear();
+        Due = due;
     }
 
     private IEnumerable<IPlayer> Bots()

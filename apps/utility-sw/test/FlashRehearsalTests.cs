@@ -94,6 +94,29 @@ public class FlashRehearsalTests
         Assert.InRange(ticks, 0, RenderDirectorUtility.Ticks(FlashRehearsal.MostSeconds));
     }
 
+    [Fact]
+    public void TheQuotaFollowsTheBotsOnceTheExtrasAreKicked()
+    {
+        var rehearsal = new FlashRehearsal(12);
+
+        while (rehearsal.Step != eRehearsalStep.Flying)
+        {
+            Assert.Equal(12, rehearsal.Quota(3));
+            rehearsal.Next(12);
+        }
+
+        rehearsal.Burst();
+
+        while (!rehearsal.Over)
+        {
+            Assert.Equal(12, rehearsal.Quota(12));
+            rehearsal.Next(12);
+        }
+
+        Assert.Equal(15, rehearsal.Quota(15));
+        Assert.Equal(7, rehearsal.Quota(7));
+    }
+
     [Theory]
     [InlineData("weapon_smokegrenade", "Flash", false)]
     [InlineData("weapon_flashbang", "Flash", true)]

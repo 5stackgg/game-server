@@ -51,6 +51,13 @@ public class FlashRehearsal
         _wanted = wanted;
     }
 
+    // What the engine is told to keep. Once the extras are kicked it follows the
+    // bots: a kick can lower it too, and the engine then kicks those who stay.
+    public int Quota(int here)
+    {
+        return Step == eRehearsalStep.Ready ? here : _wanted;
+    }
+
     public bool Over => Step is eRehearsalStep.Ready or eRehearsalStep.GaveUp;
 
     public eRehearsalAct Next(int alive)
