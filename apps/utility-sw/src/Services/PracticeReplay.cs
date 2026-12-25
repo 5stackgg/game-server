@@ -1308,7 +1308,10 @@ public partial class PracticeReplay
     // teleported back onto the spot each time takes the walk-up away.
     public void GiveUtility(IPlayer player, string utilityType)
     {
-        string? weapon = PracticeLineupUtility.WeaponForUtilityType(utilityType);
+        string? weapon = PracticeLineupUtility.WeaponForUtilityType(
+            utilityType,
+            player.Controller.Team == Team.CT
+        );
         CCSPlayerPawn? pawn = player.PlayerPawn;
 
         if (weapon == null || pawn == null || !pawn.IsValid)
