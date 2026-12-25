@@ -24,6 +24,8 @@ public static class FlashSpots
 
     public const float HeadHeight = 60f;
     public const float BodyHeight = 74f;
+    public const float JumpingEyeHeight = 150f;
+    private const int WalkedParts = 4;
 
     // The middle of the picture. A short keeps only the middle third of it, and
     // a time is wider than the body under it.
@@ -234,10 +236,53 @@ public static class FlashSpots
     }
 
     /// <summary>
-    /// Where the bots wait to be filmed, first choice first: as many as asked
-    /// for, or as many as there are out of sight and clear of each other.
+    /// Where the thrower is from the opening shot to the throw: the start of
+    /// the run-up, a few places along it, and where they let go.
     /// </summary>
-    public static List<Vec3> WaitingPlaces(IEnumerable<Vec3> places, int most, Func<Vec3, bool> seen)
+    public static List<Vec3> Walked(Vec3 stance, IReadOnlyList<ApproachSample>? approach)
+    {
+        var walked = new List<Vec3> { RenderDirectorUtility.StageAt(stance, approach) };
+
+        if (approach != null && approach.Count >= 2)
+        {
+            for (int part = 1; part < WalkedParts; part++)
+            {
+                walked.Add(approach[part * (approach.Count - 1) / WalkedParts].pos);
+            }
+
+            walked.Add(stance);
+        }
+
+        return walked;
+    }
+
+    /// <summary>
+    /// Every place the film looks from before the bots are stood: the eyes all
+    /// the way to the throw, as high as a jump takes them, and the camera of
+    /// the opening shot.
+    /// </summary>
+    public static List<Vec3> Watching(IReadOnlyList<Vec3> walked, float yaw, Func<Vec3, Vec3, Vec3> clear)
+    {
+        return walked
+            .SelectMany(feet => new[] { RenderDirectorUtility.StandingEyeHeight, JumpingEyeHeight }.Select(height =>
+                feet + new Vec3(0f, 0f, height)
+            ))
+            .Append(RenderDirectorUtility.SpotShot(walked[0], yaw, clear).eye)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Where the bots wait to be filmed, first choice first: as many as asked
+    /// for, or as many as there are out of sight, clear of each other and clear
+    /// of the thrower.
+    /// </summary>
+    public static List<Vec3> WaitingPlaces(
+        IEnumerable<Vec3> places,
+        int most,
+        IReadOnlyList<Vec3> walked,
+        IReadOnlyList<Vec3> watching,
+        Func<Vec3, Vec3, bool> sees
+    )
     {
         var taken = new List<Vec3>();
 
@@ -248,7 +293,12 @@ public static class FlashSpots
                 break;
             }
 
-            if (taken.All(other => (other - place).Length() >= Apart) && !seen(place))
+            if (
+                taken.Concat(walked).All(other => (other - place).Length() >= Apart)
+                && !watching.Any(eye =>
+                    sees(eye, place + new Vec3(0f, 0f, HeadHeight)) || sees(eye, place + new Vec3(0f, 0f, 8f))
+                )
+            )
             {
                 taken.Add(place);
             }

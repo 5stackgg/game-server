@@ -323,6 +323,34 @@ public static class RenderDirectorUtility
         }
     }
 
+    // The first of those with a clear view, or the one that gets furthest.
+    // clear: how far a camera gets from its subject before a wall.
+    public static (Vec3 eye, Vec3 look) SpotShot(Vec3 feet, float yaw, Func<Vec3, Vec3, Vec3> clear)
+    {
+        Vec3 above = feet + new Vec3(0f, 0f, AboveHead);
+        (Vec3 eye, Vec3 look) best = default;
+        float bestReach = -1f;
+
+        foreach ((Vec3 eye, Vec3 look) in SpotCandidates(feet, yaw))
+        {
+            Vec3 seen = clear(above, eye);
+            float reach = (seen - above).Length();
+
+            if (reach > bestReach)
+            {
+                bestReach = reach;
+                best = (seen, look);
+            }
+
+            if (Reaches(above, eye, seen))
+            {
+                break;
+            }
+        }
+
+        return best;
+    }
+
     // Just in front of the eyes, so the camera never sees the inside of the
     // thrower's own head.
     public const float EyesAhead = 6f;

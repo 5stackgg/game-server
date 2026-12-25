@@ -35,7 +35,6 @@ public class RenderBots
     private const float UnderTheMap = -8000f;
     private const int PlacedAgain = 2;
     private const float SettledWithin = 24f;
-    private const float OpeningShotHeight = 150f;
     private const int GlowSteps = 24;
     private const float WhiteSeconds = 0.05f;
     private const float WhiteFadeSeconds = 0.45f;
@@ -602,28 +601,20 @@ public class RenderBots
         }
     }
 
-    // Back where they spawned, or at any other spawn out of sight of the throw.
-    // Only those left without a place are left out, the shortest blinded first.
+    // At a spawn of either side the film does not see before the throw, or else
+    // on a flash spot. Only those left without a place are left out, the
+    // shortest blinded first.
     private bool Hide()
     {
-        Vec3 feet = _lineup!.release.feet_position;
-        Vec3[] watching =
-        {
-            feet + new Vec3(0f, 0f, RenderDirectorUtility.StandingEyeHeight),
-            feet + new Vec3(0f, 0f, OpeningShotHeight),
-        };
+        Vec3 stance = _lineup!.release.feet_position;
+        List<Vec3> walked = FlashSpots.Walked(stance, _lineup.approach);
+        List<Vec3> watching = FlashSpots.Watching(walked, _lineup.release.yaw, _replay.CameraClear);
         IEnumerable<Vec3> places = _placed
             .Select(placed => placed.Waits)
             .Concat(_system.SpawnPoints(int.MaxValue).Select(spawn => spawn.feet_position))
+            .OrderByDescending(place => (place - walked[0]).Length())
             .Concat(_spots.Select(FlashSpots.At));
-        List<Vec3> unseen = FlashSpots.WaitingPlaces(
-            places,
-            _placed.Count,
-            place => watching.Any(eye =>
-                _replay.Sees(eye, place + new Vec3(0f, 0f, FlashSpots.HeadHeight))
-                || _replay.Sees(eye, place + new Vec3(0f, 0f, 8f))
-            )
-        );
+        List<Vec3> unseen = FlashSpots.WaitingPlaces(places, _placed.Count, walked, watching, _replay.Sees);
         List<Placed> longestFirst = _placed.OrderByDescending(placed => placed.Seconds).ToList();
 
         foreach ((Placed placed, Vec3 place) in longestFirst.Zip(unseen))
