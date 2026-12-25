@@ -256,6 +256,24 @@ public partial class UtilityPracticePlugin : BasePlugin
             return HookResult.Continue;
         });
 
+        // The films keep the kill notices on screen, and a flash bot that is
+        // put aside dies of changing team.
+        if (_config.RenderMode)
+        {
+            Core.GameEvent.HookPre<EventPlayerDeath>(@event =>
+            {
+                @event.DontBroadcast |= @event.UserIdPlayer is { IsFakeClient: true };
+
+                return HookResult.Continue;
+            });
+            Core.GameEvent.HookPre<EventPlayerTeam>(@event =>
+            {
+                @event.DontBroadcast |= @event.UserIdPlayer is { IsFakeClient: true };
+
+                return HookResult.Continue;
+            });
+        }
+
         // The grenade models floated over each lineup have to be in the map's
         // precache list or they render as ERROR. This fires at map load, which
         // is why a plugin hot-reloaded mid-map cannot show them until the next

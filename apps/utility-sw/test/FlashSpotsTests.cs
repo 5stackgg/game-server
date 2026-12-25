@@ -345,4 +345,13 @@ public class FlashSpotsTests
         Assert.Equal(0f, FlashSpots.Glow(3f, 9f));
         Assert.Equal(0f, FlashSpots.Glow(0f, 0f));
     }
+
+    [Theory]
+    [InlineData(24, 1, 22)]
+    [InlineData(24, 3, 20)]
+    [InlineData(2, 3, 0)]
+    public void LeavesASlotFreeForAPlayerToJoin(int slots, int others, int expected)
+    {
+        Assert.Equal(expected, FlashSpots.Room(slots, others));
+    }
 }

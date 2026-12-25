@@ -1484,6 +1484,11 @@ public class RenderDirector
         }
     }
 
+    public void LeaveMap()
+    {
+        _bots.SendAway();
+    }
+
     /// <summary>
     /// Hands the view back and forgets the take. Safe with nothing in progress.
     /// </summary>
