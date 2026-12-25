@@ -894,31 +894,11 @@ public class RenderDirector
 
     private bool FrameSpot(Take take, CCSPlayerPawn pawn)
     {
-        Vec3 above = take.Feet + new Vec3(0f, 0f, RenderDirectorUtility.AboveHead);
-        float bestReach = -1f;
-
-        foreach (
-            (Vec3 eye, Vec3 look) in RenderDirectorUtility.SpotCandidates(
-                take.Feet,
-                take.Lineup.release.yaw
-            )
-        )
-        {
-            Vec3 clear = _replay.CameraClear(above, eye);
-            float reach = (clear - above).Length();
-
-            if (reach > bestReach)
-            {
-                bestReach = reach;
-                take.Eye = clear;
-                take.Look = look;
-            }
-
-            if (reach >= (eye - above).Length() * 0.97f)
-            {
-                break;
-            }
-        }
+        (take.Eye, take.Look) = RenderDirectorUtility.SpotShot(
+            take.Feet,
+            take.Lineup.release.yaw,
+            _replay.CameraClear
+        );
 
         return ViewThroughCamera(take, pawn);
     }
@@ -1255,7 +1235,7 @@ public class RenderDirector
             FrameBloom(take);
         }
 
-        bool bots = take.BotView != null;
+        bool bots = take.BotView is { Bots.Count: > 0 };
         float still = bots
             ? FlashSpots.StillSeconds
             : RenderDirectorUtility.LandingStillSeconds(take.Lineup.utility_type);

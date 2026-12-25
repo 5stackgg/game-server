@@ -54,6 +54,19 @@ public class RenderFilmWiringTests
     }
 
     [Fact]
+    public void ABotNobodyCanHideIsLeftOutAndTheRestAreFilmed()
+    {
+        string bots = Code("Services", "RenderBots.cs");
+        string hide = Method(bots, "private bool Hide()");
+
+        Assert.Contains("_system.SpawnPoints(int.MaxValue)", hide);
+        Assert.Contains("FlashSpots.Walked(stance, _lineup.approach)", hide);
+        Assert.Contains("return _placed.Count > 0;", hide);
+        Assert.DoesNotContain("return false;", hide);
+        Assert.Contains("FlashSpots.Ground(", Method(bots, "private void GiveUp("));
+    }
+
+    [Fact]
     public void ABenchedBotIsOutOfSightAndEarshotBeforeItChangesTeam()
     {
         string bench = Method(Code("Services", "RenderBots.cs"), "private void Bench(IPlayer bot)");

@@ -336,6 +336,102 @@ public class FlashSpotsTests
         Assert.InRange(traces, 1, 1000);
     }
 
+    private static readonly Vec3[] FarAway = { new(-9000f, 0f, 0f) };
+
+    private static float[] Waiting(Vec3[] places, int most, Func<Vec3, Vec3, bool> sees)
+    {
+        return FlashSpots.WaitingPlaces(places, most, FarAway, FarAway, sees).Select(place => place.x).ToArray();
+    }
+
+    [Fact]
+    public void BotsWaitWhereTheThrowCannotSeeThemAndNotInEachOther()
+    {
+        Vec3[] places = { new(0f, 0f, 0f), new(500f, 0f, 0f), new(530f, 0f, 0f), new(900f, 0f, 0f), new(1200f, 0f, 0f) };
+
+        Assert.Equal(new[] { 500f, 900f }, Waiting(places, 2, (_, place) => place.x < 100f));
+    }
+
+    [Fact]
+    public void OneBotWithNowhereToWaitDoesNotCostTheOthersTheirPlace()
+    {
+        Vec3[] places = { new(0f, 0f, 0f), new(500f, 0f, 0f), new(900f, 0f, 0f) };
+
+        Assert.Equal(new[] { 500f }, Waiting(places, 3, (_, place) => place.x != 500f));
+        Assert.Empty(Waiting(places, 3, (_, _) => true));
+    }
+
+    // Eleven samples from x = -500 to the throw at x = 0.
+    private static readonly ApproachSample[] RunUp = Enumerable
+        .Range(0, 11)
+        .Select(i => new ApproachSample { t = (i - 10) * 100, pos = new Vec3((i - 10) * 50f, 0f, 0f) })
+        .ToArray();
+
+    [Fact]
+    public void ARunUpIsWatchedFromItsStartAlongItAndFromTheOpeningCamera()
+    {
+        List<Vec3> walked = FlashSpots.Walked(new Vec3(0f, 0f, 0f), RunUp);
+        List<Vec3> watching = FlashSpots.Watching(walked, 0f, (_, eye) => eye);
+        Vec3 camera = RenderDirectorUtility.SpotShot(new Vec3(-500f, 0f, 0f), 0f, (_, eye) => eye).eye;
+
+        Assert.Equal(new[] { -500f, -400f, -250f, -150f, 0f }, walked.Select(feet => feet.x));
+        Assert.All(walked, feet => Assert.Equal(new[] { 64f, 150f }, watching.Take(10).Where(eye => eye.x == feet.x).Select(eye => eye.z)));
+        Assert.Equal(11, watching.Count);
+        Assert.Equal(camera, watching[^1]);
+        Assert.True(camera.x < -600f, "behind the start of the run-up, not behind the throw");
+    }
+
+    [Fact]
+    public void AThrowWithoutARunUpIsWatchedFromTheOneSpot()
+    {
+        List<Vec3> walked = FlashSpots.Walked(new Vec3(10f, 0f, 0f), null);
+
+        Assert.Equal(new[] { 10f }, walked.Select(feet => feet.x));
+        Assert.Equal(3, FlashSpots.Watching(walked, 0f, (_, eye) => eye).Count);
+    }
+
+    [Theory]
+    [InlineData(-500f)]
+    [InlineData(-250f)]
+    [InlineData(-675f)]
+    public void ABotSeenOnlyFromOnePartOfTheRunUpDoesNotWaitThere(float seenFrom)
+    {
+        List<Vec3> walked = FlashSpots.Walked(new Vec3(0f, 0f, 0f), RunUp);
+        List<Vec3> watching = FlashSpots.Watching(walked, 0f, (_, eye) => eye);
+        Vec3[] places = { new(0f, 3000f, 0f), new(0f, 4000f, 0f) };
+
+        List<Vec3> waiting = FlashSpots.WaitingPlaces(
+            places,
+            2,
+            walked,
+            watching,
+            (eye, place) => MathF.Abs(eye.x - seenFrom) < 1f && place.y == 3000f
+        );
+
+        Assert.Equal(new[] { 4000f }, waiting.Select(place => place.y));
+    }
+
+    [Fact]
+    public void NoBotWaitsOnOrBesideTheThrower()
+    {
+        List<Vec3> walked = FlashSpots.Walked(new Vec3(0f, 0f, 0f), RunUp);
+        Vec3[] places = { new(-500f, 0f, 0f), new(-500f, 40f, 0f), new(0f, 0f, 0f), new(-500f, 100f, 0f) };
+
+        List<Vec3> waiting = FlashSpots.WaitingPlaces(places, 4, walked, walked, (_, _) => false);
+
+        Assert.Equal(new[] { 100f }, waiting.Select(place => place.y));
+    }
+
+    [Fact]
+    public void WithoutBotsTheCameraLooksDownAtTheGroundTheFlashReaches()
+    {
+        FlashSpots.View? ground = FlashSpots.Ground(new[] { Spot(-100f), Spot(100f) }, High, Hit, Floor);
+
+        Assert.NotNull(ground);
+        Assert.Empty(ground.Value.Bots);
+        Assert.True(ground.Value.Look.z < ground.Value.Eye.z);
+        Assert.Null(FlashSpots.Ground(Array.Empty<LineupBot>(), High, Hit, Floor));
+    }
+
     [Fact]
     public void TheGlowIsGoneWhenTheySeeAgain()
     {
