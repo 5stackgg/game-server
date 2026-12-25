@@ -69,6 +69,7 @@ public class RenderDirector
         public bool RoundStarted;
         public int RoundWait;
         public int WrongHand;
+        public bool SwitchedAgain;
         public FlashSpots.View? BotView;
         public Vec3 Feet;
         public bool StillSent;
@@ -236,6 +237,24 @@ public class RenderDirector
         }
 
         return true;
+    }
+
+    private static bool OnTheWrongSide(Take take, IPlayer player)
+    {
+        return SideFor(take.Lineup) is Team side && player.Controller.Team != side;
+    }
+
+    // A jointeam of the pod's own can land after the switch. From the start:
+    // the bots stand on the side opposite the thrower.
+    private void SwitchAgain(Take take, IPlayer player)
+    {
+        take.SwitchedAgain = true;
+        take.Cleared = false;
+        take.Rehearsed = false;
+        take.WrongHand = 0;
+        _bots.Clear();
+        TakeTheSide(player, take.Lineup);
+        Restage(take, player);
     }
 
     private void Restage(Take take, IPlayer player)
@@ -622,6 +641,12 @@ public class RenderDirector
 
     private void Staging(Take take, IPlayer player, CCSPlayerPawn pawn)
     {
+        if (!take.SwitchedAgain && OnTheWrongSide(take, player))
+        {
+            SwitchAgain(take, player);
+            return;
+        }
+
         if (!take.Cleared)
         {
             take.Tick = 0;
@@ -687,7 +712,7 @@ public class RenderDirector
                 return;
             }
 
-            if (SideFor(take.Lineup) is Team side && player.Controller.Team != side)
+            if (OnTheWrongSide(take, player))
             {
                 Fail(take, player, "wrong_side");
                 return;

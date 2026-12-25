@@ -60,9 +60,24 @@ public class RenderFilmWiringTests
             Method(director, "public void Stage(IPlayer player, string lineupId, bool refreshed = false)")
         );
         Assert.Matches(
-            @"player\.Controller\.Team != side\)\s*\{\s*Fail\(take, player, ""wrong_side""\);\s*return;",
+            @"if \(OnTheWrongSide\(take, player\)\)\s*\{\s*Fail\(take, player, ""wrong_side""\);\s*return;",
             Method(director, "private void Staging(Take take, IPlayer player, CCSPlayerPawn pawn)")
         );
+    }
+
+    [Fact]
+    public void APlayerPutBackOnTheOtherSideIsSwitchedOnceMoreBeforeTheFilmIsGivenUp()
+    {
+        string director = Code("Services", "RenderDirector.cs");
+        string again = Method(director, "private void SwitchAgain(Take take, IPlayer player)");
+
+        Assert.Matches(
+            @"\{\s*if \(!take\.SwitchedAgain && OnTheWrongSide\(take, player\)\)\s*\{\s*SwitchAgain\(take, player\);\s*return;",
+            Method(director, "private void Staging(Take take, IPlayer player, CCSPlayerPawn pawn)")
+        );
+        Assert.Contains("take.SwitchedAgain = true;", again);
+        Assert.Contains("take.Cleared = false;", again);
+        Assert.Matches(@"_bots\.Clear\(\);\s*TakeTheSide\(player, take\.Lineup\);\s*Restage\(take, player\);", again);
     }
 
     [Fact]
