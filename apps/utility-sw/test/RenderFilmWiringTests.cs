@@ -49,4 +49,28 @@ public class RenderFilmWiringTests
             Method(director, "private void Landed(Take take, IPlayer player, Vec3 at)")
         );
     }
+
+    [Fact]
+    public void ThePlayerIsOnTheLineupsSideBeforeTheyAreRespawnedOnTheSpot()
+    {
+        string director = Code("Services", "RenderDirector.cs");
+
+        Assert.Matches(
+            @"TakeTheSide\(player, lineup\);\s*_system\.RespawnAt\(",
+            Method(director, "public void Stage(IPlayer player, string lineupId, bool refreshed = false)")
+        );
+        Assert.Matches(
+            @"player\.Controller\.Team != side\)\s*\{\s*Fail\(take, player, ""wrong_side""\);\s*return;",
+            Method(director, "private void Staging(Take take, IPlayer player, CCSPlayerPawn pawn)")
+        );
+    }
+
+    [Fact]
+    public void OnlyARenderServerPicksThePlayersTeam()
+    {
+        string plugin = Code("UtilityPracticePlugin.cs");
+
+        Assert.Matches(@"if \(_config\.RenderMode\)\s*\{\s*_director\.JoinATeam\(\);", plugin);
+        Assert.Single(Regex.Matches(plugin, @"JoinATeam\("));
+    }
 }
