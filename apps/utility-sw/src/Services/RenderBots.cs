@@ -74,6 +74,7 @@ public class RenderBots
     private uint? _trial;
     private int _thrownAt;
     private int _flight;
+    private Func<Vec3, Vec3, float, Vec3?> _hit;
     private FlashSpots.View? _view;
     private FlashSpots.View? _ground;
     private Vec3 _burst;
@@ -94,6 +95,7 @@ public class RenderBots
         _core = core;
         _logger = logger;
         _replay = replay;
+        _hit = replay.CameraHit;
         _emitter = emitter;
         _placing = placing;
         _system = system;
@@ -156,7 +158,13 @@ public class RenderBots
             }
         }
 
-        List<LineupBot> tried = FlashSpots.Tried(_spots, room, lineup.detonation_position, _replay.CameraHit);
+        (List<LineupBot> tried, _hit) = FlashSpots.Tried(
+            _spots,
+            room,
+            lineup.detonation_position,
+            _replay.CameraHit,
+            _replay.SightHit
+        );
 
         _spots.Clear();
         _spots.AddRange(tried);
@@ -559,7 +567,7 @@ public class RenderBots
             .Select(placed => new FlashSpots.Blinded(placed.Bot, placed.Spot, placed.Yaw, placed.Seconds))
             .ToList();
 
-        _view = FlashSpots.Vantage(readings, _burst, _replay.CameraHit, _replay.FloorUnder);
+        _view = FlashSpots.Vantage(readings, _burst, _hit, _replay.SightHit, _replay.FloorUnder);
 
         HashSet<int> kept = (_view?.Bots ?? []).Select(bot => bot.Bot).ToHashSet();
 
@@ -614,7 +622,7 @@ public class RenderBots
             .Concat(_system.SpawnPoints(int.MaxValue).Select(spawn => spawn.feet_position))
             .OrderByDescending(place => (place - walked[0]).Length())
             .Concat(_spots.Select(FlashSpots.At));
-        List<Vec3> unseen = FlashSpots.WaitingPlaces(places, _placed.Count, walked, watching, _replay.Sees);
+        List<Vec3> unseen = FlashSpots.WaitingPlaces(places, _placed.Count, walked, watching, _replay.InSight);
         List<Placed> longestFirst = _placed.OrderByDescending(placed => placed.Seconds).ToList();
 
         foreach ((Placed placed, Vec3 place) in longestFirst.Zip(unseen))
@@ -860,7 +868,8 @@ public class RenderBots
         FlashSpots.View? ground = FlashSpots.Ground(
             _spots,
             _lineup!.detonation_position,
-            _replay.CameraHit,
+            _hit,
+            _replay.SightHit,
             _replay.FloorUnder
         );
 

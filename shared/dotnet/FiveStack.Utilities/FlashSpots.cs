@@ -22,6 +22,10 @@ public static class FlashSpots
     public const float HoldSeconds = 4f;
     public const float StillSeconds = 0.8f;
 
+    // The game's layers for player clips (4) and NPC clips (5): the invisible
+    // walls that keep bodies off the roofs and stop nothing else.
+    public const ulong SeenThrough = (1ul << 4) | (1ul << 5);
+
     public const float HeadHeight = 60f;
     public const float BodyHeight = 74f;
     public const float JumpingEyeHeight = 150f;
@@ -105,6 +109,23 @@ public static class FlashSpots
         }
 
         return tried;
+    }
+
+    /// <summary>
+    /// The places worth a bot, and the check that found them: the one that
+    /// stops at clips, or the one that sees through them when that finds none.
+    /// </summary>
+    public static (List<LineupBot> spots, Func<Vec3, Vec3, float, Vec3?> hit) Tried(
+        IReadOnlyList<LineupBot> sent,
+        int most,
+        Vec3 burst,
+        Func<Vec3, Vec3, float, Vec3?> hit,
+        Func<Vec3, Vec3, float, Vec3?> sight
+    )
+    {
+        List<LineupBot> tried = Tried(sent, most, burst, hit);
+
+        return tried.Count > 0 ? (tried, hit) : (Tried(sent, most, burst, sight), sight);
     }
 
     // The game's own steps: how squarely it is looked at, then how far it is.
@@ -219,6 +240,18 @@ public static class FlashSpots
         return best;
     }
 
+    // Through the clips only when there is no view that stops at them.
+    public static View? Vantage(
+        IReadOnlyList<Blinded> readings,
+        Vec3 burst,
+        Func<Vec3, Vec3, float, Vec3?> hit,
+        Func<Vec3, Vec3, float, Vec3?> sight,
+        Func<Vec3, float?> floorUnder
+    )
+    {
+        return Vantage(readings, burst, hit, floorUnder) ?? Vantage(readings, burst, sight, floorUnder);
+    }
+
     /// <summary>
     /// Where the camera goes when no bot can be shown: over the ground the
     /// flash reaches, as if somebody stood on every place tried.
@@ -227,12 +260,13 @@ public static class FlashSpots
         IReadOnlyList<LineupBot> spots,
         Vec3 burst,
         Func<Vec3, Vec3, float, Vec3?> hit,
+        Func<Vec3, Vec3, float, Vec3?> sight,
         Func<Vec3, float?> floorUnder
     )
     {
         List<Blinded> stood = spots.Select((spot, bot) => new Blinded(bot, At(spot), spot.yaw, ShortestBlind)).ToList();
 
-        return Vantage(stood, burst, hit, floorUnder) is View view ? view with { Bots = [] } : null;
+        return Vantage(stood, burst, hit, sight, floorUnder) is View view ? view with { Bots = [] } : null;
     }
 
     /// <summary>

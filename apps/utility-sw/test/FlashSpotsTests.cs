@@ -421,15 +421,121 @@ public class FlashSpotsTests
         Assert.Equal(new[] { 100f }, waiting.Select(place => place.y));
     }
 
+    // One flat sheet across the whole map, 300 up, that is any number of layers.
+    // The game leaves out a shape whose own layers match those a trace excludes.
+    private static Func<Vec3, Vec3, float, Vec3?> Under(ulong layers, ulong excluded)
+    {
+        return (from, to, _) =>
+        {
+            if ((layers & excluded) != 0 || (from.z > 300f) == (to.z > 300f))
+            {
+                return null;
+            }
+
+            return RenderDirectorUtility.Lerp(from, to, (300f - from.z) / (to.z - from.z));
+        };
+    }
+
+    private const ulong Solid = 1ul << 0;
+    private const ulong PlayerClip = 1ul << 4;
+    private const ulong NpcClip = 1ul << 5;
+    private const ulong PassBullets = 1ul << 13;
+
+    [Theory]
+    [InlineData(PlayerClip | NpcClip)]
+    [InlineData(PlayerClip)]
+    [InlineData(NpcClip)]
+    [InlineData(Solid | PlayerClip | NpcClip)]
+    public void ASpotUnderAClipStillSeesABurstOverIt(ulong clip)
+    {
+        LineupBot[] spots = { Spot(-300f), Spot(300f) };
+
+        Assert.Empty(FlashSpots.Tried(spots, 10, High, Under(clip, 0)));
+        Assert.Equal(2, FlashSpots.Tried(spots, 10, High, Under(clip, FlashSpots.SeenThrough)).Count);
+    }
+
+    [Theory]
+    [InlineData(Solid)]
+    [InlineData(Solid | PassBullets)]
+    public void ASpotUnderARoofDoesNot(ulong roof)
+    {
+        Assert.Empty(FlashSpots.Tried(new[] { Spot(-300f), Spot(300f) }, 10, High, Under(roof, FlashSpots.SeenThrough)));
+    }
+
+    [Fact]
+    public void AClipHidesNoWaitingBotAndARoofDoes()
+    {
+        Vec3[] places = { new(0f, 0f, 0f) };
+        Vec3[] eyes = { new(500f, 0f, 400f) };
+
+        int Hidden(ulong layers, ulong excluded)
+        {
+            Func<Vec3, Vec3, float, Vec3?> hit = Under(layers, excluded);
+
+            return FlashSpots.WaitingPlaces(places, 1, FarAway, eyes, (eye, place) => hit(eye, place, 0f) == null).Count;
+        }
+
+        Assert.Equal(1, Hidden(PlayerClip | NpcClip, 0));
+        Assert.Equal(0, Hidden(PlayerClip | NpcClip, FlashSpots.SeenThrough));
+        Assert.Equal(1, Hidden(Solid, FlashSpots.SeenThrough));
+    }
+
+    [Fact]
+    public void AFlashThatWorksWithoutLookingThroughClipsKeepsItsSpotsAndItsCamera()
+    {
+        LineupBot[] spots = { Spot(-300f), Spot(100f), Spot(300f) };
+        FlashSpots.Blinded[] blinded = { Blinded(0, 100f, 0f, 3f), Blinded(1, 300f, 0f, 3f) };
+        Vec3 through = FlashSpots.Vantage(blinded, High, Hit, Floor)!.Value.Eye;
+
+        // Clips over one spot, and round the best view there is through them.
+        Vec3? Clipped(Vec3 from, Vec3 to, float half)
+        {
+            return Hit(from, to, half) ?? (to.x == -300f || (to - through).Length() < 50f ? to : null);
+        }
+
+        List<LineupBot> before = FlashSpots.Tried(spots, 10, High, Clipped);
+        FlashSpots.View? view = FlashSpots.Vantage(blinded, High, Clipped, Floor);
+
+        Assert.Equal(2, before.Count);
+        Assert.Equal(3, FlashSpots.Tried(spots, 10, High, Hit).Count);
+        Assert.NotNull(view);
+        Assert.NotEqual(through, view.Value.Eye);
+
+        (List<LineupBot> after, Func<Vec3, Vec3, float, Vec3?> hit) = FlashSpots.Tried(spots, 10, High, Clipped, Hit);
+        FlashSpots.View? same = FlashSpots.Vantage(blinded, High, hit, Hit, Floor);
+
+        Assert.Equal(before, after);
+        Assert.Equal(view.Value.Eye, same!.Value.Eye);
+        Assert.Equal(view.Value.Look, same.Value.Look);
+        Assert.Equal(view.Value.Bots, same.Value.Bots);
+        Assert.Equal(view.Value.ShowsBurst, same.Value.ShowsBurst);
+    }
+
+    [Fact]
+    public void OnlyAFlashWithNoSpotOrNoViewIsLookedAtThroughClips()
+    {
+        Func<Vec3, Vec3, float, Vec3?> blocked = (_, to, _) => to;
+        LineupBot[] spots = { Spot(-100f), Spot(100f) };
+        FlashSpots.Blinded[] blinded = { Blinded(0, -100f, 0f, 3f), Blinded(1, 100f, 0f, 3f) };
+
+        (List<LineupBot> tried, Func<Vec3, Vec3, float, Vec3?> hit) = FlashSpots.Tried(spots, 10, High, blocked, Hit);
+
+        Assert.Equal(2, tried.Count);
+        Assert.Null(hit(High, new Vec3(0f, 0f, 60f), 0f));
+        Assert.Null(FlashSpots.Vantage(blinded, High, blocked, Floor));
+        Assert.NotNull(FlashSpots.Vantage(blinded, High, blocked, Hit, Floor));
+        Assert.NotNull(FlashSpots.Ground(spots, High, blocked, Hit, Floor));
+    }
+
     [Fact]
     public void WithoutBotsTheCameraLooksDownAtTheGroundTheFlashReaches()
     {
-        FlashSpots.View? ground = FlashSpots.Ground(new[] { Spot(-100f), Spot(100f) }, High, Hit, Floor);
+        FlashSpots.View? ground = FlashSpots.Ground(new[] { Spot(-100f), Spot(100f) }, High, Hit, Hit, Floor);
 
         Assert.NotNull(ground);
         Assert.Empty(ground.Value.Bots);
         Assert.True(ground.Value.Look.z < ground.Value.Eye.z);
-        Assert.Null(FlashSpots.Ground(Array.Empty<LineupBot>(), High, Hit, Floor));
+        Assert.Null(FlashSpots.Ground(Array.Empty<LineupBot>(), High, Hit, Hit, Floor));
     }
 
     [Fact]
