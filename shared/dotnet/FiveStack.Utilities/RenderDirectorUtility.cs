@@ -142,6 +142,17 @@ public static class RenderDirectorUtility
             && SameUtility(PracticeLineupUtility.UtilityTypeForWeapon(weapon), lineupType);
     }
 
+    // Null when the lineup is for either side.
+    public static bool? FilmedAsCt(string? side)
+    {
+        return side?.ToUpperInvariant() switch
+        {
+            "CT" => true,
+            "TERRORIST" => false,
+            _ => null,
+        };
+    }
+
     public static float BloomHoldSeconds(string? utilityType)
     {
         return utilityType switch

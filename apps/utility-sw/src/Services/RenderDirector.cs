@@ -69,6 +69,7 @@ public class RenderDirector
         public bool RoundStarted;
         public int RoundWait;
         public int WrongHand;
+        public bool SwitchedAgain;
         public FlashSpots.View? BotView;
         public Vec3 Feet;
         public bool StillSent;
@@ -138,6 +139,59 @@ public class RenderDirector
 
     public bool HasBots => _bots.Active;
 
+    // The pod's own jointeam does not get past the team menu, and the game's
+    // own pick is slow and lands on any side. Staging puts the player on the
+    // lineup's side; this only gets them into the game.
+    public void JoinATeam()
+    {
+        foreach (IPlayer player in _core.PlayerManager.GetAllPlayers())
+        {
+            // Not IPlayer.IsValid: that also wants a pawn, which a player who
+            // has not joined a team can be without.
+            CCSPlayerController? controller = player?.Controller;
+
+            if (
+                player == null
+                || controller == null
+                || !controller.IsValid
+                || controller.IsHLTV
+                || player.IsFakeClient
+                || controller.Connected != PlayerConnectedState.Connected
+                || controller.Team is Team.CT or Team.T
+            )
+            {
+                continue;
+            }
+
+            _logger.LogInformation("putting {steam} on T to film", player.SteamID);
+            player.ChangeTeam(Team.T);
+        }
+    }
+
+    private static Team? SideFor(LineupRecord lineup)
+    {
+        return RenderDirectorUtility.FilmedAsCt(lineup.side) switch
+        {
+            true => Team.CT,
+            false => Team.T,
+            null => null,
+        };
+    }
+
+    // Before the respawn that stages the lineup, which is what dresses the
+    // player for the side. What they held belongs to the other one.
+    private void TakeTheSide(IPlayer player, LineupRecord lineup)
+    {
+        if (SideFor(lineup) is not Team side || player.Controller.Team == side)
+        {
+            return;
+        }
+
+        _logger.LogInformation("{lineup} is thrown from {side}; switching the player to it", lineup.id, side);
+        player.PlayerPawn?.ItemServices?.RemoveItems();
+        player.SwitchTeam(side);
+    }
+
     // Everybody is back at their spawn with a new set of grenades, and what the
     // plugin had put in the world can be gone, the camera with it.
     public void OnRoundStarted()
@@ -183,6 +237,24 @@ public class RenderDirector
         }
 
         return true;
+    }
+
+    private static bool OnTheWrongSide(Take take, IPlayer player)
+    {
+        return SideFor(take.Lineup) is Team side && player.Controller.Team != side;
+    }
+
+    // A jointeam of the pod's own can land after the switch. From the start:
+    // the bots stand on the side opposite the thrower.
+    private void SwitchAgain(Take take, IPlayer player)
+    {
+        take.SwitchedAgain = true;
+        take.Cleared = false;
+        take.Rehearsed = false;
+        take.WrongHand = 0;
+        _bots.Clear();
+        TakeTheSide(player, take.Lineup);
+        Restage(take, player);
     }
 
     private void Restage(Take take, IPlayer player)
@@ -323,6 +395,8 @@ public class RenderDirector
             Say(player, RenderDirectorUtility.Line("error", ("reason", "no_seed"), ("lineup", lineupId)));
             return;
         }
+
+        TakeTheSide(player, lineup);
 
         // Spawned on the spot first, then placed exactly: the spawn is what
         // squares the body up, staging is what puts the eyes on the line.
@@ -567,6 +641,12 @@ public class RenderDirector
 
     private void Staging(Take take, IPlayer player, CCSPlayerPawn pawn)
     {
+        if (!take.SwitchedAgain && OnTheWrongSide(take, player))
+        {
+            SwitchAgain(take, player);
+            return;
+        }
+
         if (!take.Cleared)
         {
             take.Tick = 0;
@@ -629,6 +709,12 @@ public class RenderDirector
             // Not for ever: the pod only waits so long to hear it is staged.
             if (!HasTheGrenade(take, player, pawn) && take.WrongHand < HandTicks)
             {
+                return;
+            }
+
+            if (OnTheWrongSide(take, player))
+            {
+                Fail(take, player, "wrong_side");
                 return;
             }
 

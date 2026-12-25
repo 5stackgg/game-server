@@ -1886,6 +1886,12 @@ public partial class UtilityPracticePlugin : BasePlugin
         _session.RetryIfMissing(TimeSpan.FromSeconds(15));
         EndWarmup();
         KeepTheRoundClock();
+
+        if (_config.RenderMode)
+        {
+            _director.JoinATeam();
+        }
+
         RespawnTheDead();
         KeepBotsStanding();
         PruneLive();

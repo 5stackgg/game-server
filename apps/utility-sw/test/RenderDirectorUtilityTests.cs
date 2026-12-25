@@ -527,4 +527,16 @@ public class RenderDirectorUtilityTests
                 < RenderDirectorUtility.BloomHoldSeconds("Smoke")
         );
     }
+
+    [Theory]
+    [InlineData("CT", true)]
+    [InlineData("ct", true)]
+    [InlineData("TERRORIST", false)]
+    [InlineData("None", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void FilmsALineupFromItsOwnSide(string? side, bool? isCt)
+    {
+        Assert.Equal(isCt, RenderDirectorUtility.FilmedAsCt(side));
+    }
 }

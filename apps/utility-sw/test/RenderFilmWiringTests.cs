@@ -49,4 +49,43 @@ public class RenderFilmWiringTests
             Method(director, "private void Landed(Take take, IPlayer player, Vec3 at)")
         );
     }
+
+    [Fact]
+    public void ThePlayerIsOnTheLineupsSideBeforeTheyAreRespawnedOnTheSpot()
+    {
+        string director = Code("Services", "RenderDirector.cs");
+
+        Assert.Matches(
+            @"TakeTheSide\(player, lineup\);\s*_system\.RespawnAt\(",
+            Method(director, "public void Stage(IPlayer player, string lineupId, bool refreshed = false)")
+        );
+        Assert.Matches(
+            @"if \(OnTheWrongSide\(take, player\)\)\s*\{\s*Fail\(take, player, ""wrong_side""\);\s*return;",
+            Method(director, "private void Staging(Take take, IPlayer player, CCSPlayerPawn pawn)")
+        );
+    }
+
+    [Fact]
+    public void APlayerPutBackOnTheOtherSideIsSwitchedOnceMoreBeforeTheFilmIsGivenUp()
+    {
+        string director = Code("Services", "RenderDirector.cs");
+        string again = Method(director, "private void SwitchAgain(Take take, IPlayer player)");
+
+        Assert.Matches(
+            @"\{\s*if \(!take\.SwitchedAgain && OnTheWrongSide\(take, player\)\)\s*\{\s*SwitchAgain\(take, player\);\s*return;",
+            Method(director, "private void Staging(Take take, IPlayer player, CCSPlayerPawn pawn)")
+        );
+        Assert.Contains("take.SwitchedAgain = true;", again);
+        Assert.Contains("take.Cleared = false;", again);
+        Assert.Matches(@"_bots\.Clear\(\);\s*TakeTheSide\(player, take\.Lineup\);\s*Restage\(take, player\);", again);
+    }
+
+    [Fact]
+    public void OnlyARenderServerPicksThePlayersTeam()
+    {
+        string plugin = Code("UtilityPracticePlugin.cs");
+
+        Assert.Matches(@"if \(_config\.RenderMode\)\s*\{\s*_director\.JoinATeam\(\);", plugin);
+        Assert.Single(Regex.Matches(plugin, @"JoinATeam\("));
+    }
 }
