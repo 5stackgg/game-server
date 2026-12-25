@@ -229,7 +229,10 @@ public class PracticeSystem
             return;
         }
 
-        string? weapon = PracticeLineupUtility.WeaponForUtilityType(utilityType);
+        string? weapon = PracticeLineupUtility.WeaponForUtilityType(
+            utilityType,
+            Find(steamId)?.Controller.Team == Team.CT
+        );
 
         if (weapon == null)
         {
