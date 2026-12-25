@@ -38,6 +38,45 @@ public class RenderFilmWiringTests
     }
 
     [Fact]
+    public void FlashBotsAreBenchedBetweenTakesAndOnlyKickedBeforeTheMapChanges()
+    {
+        string bots = Code("Services", "RenderBots.cs");
+
+        Assert.DoesNotContain(".Kick(", bots);
+        Assert.Single(Regex.Matches(bots, "bot_kick"));
+        Assert.Contains("bot_kick", Method(bots, "public void SendAway()"));
+        Assert.Contains("Bench(bot);", Method(bots, "public void Clear()"));
+        Assert.Contains("Bench(bot);", Method(bots, "private void Settle()"));
+        Assert.Matches(
+            @"if \(_config\.RenderMode\)\s*\{\s*_director\.LeaveMap\(\);",
+            Code("Commands", "Practice.cs")
+        );
+    }
+
+    [Fact]
+    public void ABenchedBotIsOutOfSightAndEarshotBeforeItChangesTeam()
+    {
+        string bench = Method(Code("Services", "RenderBots.cs"), "private void Bench(IPlayer bot)");
+
+        Assert.Matches(@"UnderTheMap[^;]*;\s*\}\s*_core\.Scheduler\.Delay\(\s*BenchTicks,[\s\S]*ChangeTeam\(Team\.Spectator\)", bench);
+    }
+
+    [Fact]
+    public void ABotOfAFilmDiesAndChangesTeamWithoutANoticeAndOnlyOnARenderServer()
+    {
+        string quiet = @"\(@event =>\s*\{\s*@event\.DontBroadcast \|= @event\.UserIdPlayer is \{ IsFakeClient: true \};[^}]*\}\);\s*";
+
+        Assert.Matches(
+            @"if \(_config\.RenderMode\)\s*\{\s*Core\.GameEvent\.HookPre<EventPlayerDeath>"
+                + quiet
+                + @"Core\.GameEvent\.HookPre<EventPlayerTeam>"
+                + quiet
+                + @"\}",
+            Code("UtilityPracticePlugin.cs")
+        );
+    }
+
+    [Fact]
     public void ThePodIsToldHowLongTheServerStoodStillFromTheThrowOn()
     {
         string director = Code("Services", "RenderDirector.cs");

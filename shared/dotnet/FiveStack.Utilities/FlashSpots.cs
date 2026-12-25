@@ -61,6 +61,13 @@ public static class FlashSpots
 
     private readonly record struct Seen(Blinded Bot, float Away, float Yaw, float Pitch, float Top);
 
+    // One slot stays free: the engine keeps one for a player to join, and kicks
+    // a bot that takes it.
+    public static int Room(int slots, int others)
+    {
+        return Math.Max(0, slots - others - 1);
+    }
+
     public static Vec3 At(LineupBot spot)
     {
         return new Vec3(spot.x, spot.y, spot.z);

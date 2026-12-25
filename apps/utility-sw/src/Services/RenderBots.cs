@@ -31,6 +31,8 @@ public class RenderBots
 
     private const int RespawnTicks = 16;
     private const int StrayTicks = 16;
+    private const int BenchTicks = 8;
+    private const float UnderTheMap = -8000f;
     private const int PlacedAgain = 2;
     private const float SettledWithin = 24f;
     private const float OpeningShotHeight = 150f;
@@ -58,6 +60,7 @@ public class RenderBots
     private readonly List<LineupBot> _spots = new();
     private readonly List<Placed> _placed = new();
     private readonly Dictionary<int, int> _respawned = new();
+    private readonly HashSet<int> _leaving = new();
     private readonly Queue<Placed> _toStand = new();
     private readonly Queue<Placed> _toDress = new();
     private readonly List<CDynamicProp> _glows = new();
@@ -95,6 +98,9 @@ public class RenderBots
 
     public bool Active => _rehearsal != null;
 
+    // How many the film has to show. The pod films a flash again that shows none.
+    public int Due { get; private set; }
+
     // Ticks from the throw to when the camera goes to the bots. The filmed
     // throw is the rehearsed one again, so it takes as long. With no time left
     // to follow the grenade properly, it goes as soon as the bots are stood.
@@ -128,10 +134,12 @@ public class RenderBots
             return false;
         }
 
-        int people = _core.PlayerManager.GetAllPlayers().Count(other =>
-            other != null && other.IsValid && !other.IsFakeClient
+        int others = _core.PlayerManager.GetAllPlayers().Count(other =>
+            other?.Controller is CCSPlayerController controller
+            && controller.IsValid
+            && (controller.IsHLTV || !other.IsFakeClient)
         );
-        int room = _core.Engine.GlobalVars.MaxClients - people;
+        int room = FlashSpots.Room(_core.Engine.GlobalVars.MaxClients, others);
 
         foreach (LineupBot spot in lineup.flash_spots)
         {
@@ -162,10 +170,22 @@ public class RenderBots
         _core.Engine.ExecuteCommand($"{StandStill};bot_join_team {side}");
         _placing.MakeRoomOn(_side, _spots.Count);
 
-        // The quota said outright: one more than were added, and the engine
-        // tops the bots up itself, on whichever side it likes.
+        List<IPlayer> here = Bots().ToList();
+        int missing = Math.Max(0, _spots.Count - here.Count);
+
+        foreach (IPlayer bot in here.Take(_spots.Count))
+        {
+            Fetch(bot);
+        }
+
+        // The quota said outright: one more than are here, and the engine tops
+        // the bots up itself, on whichever side it likes. One fewer, and it
+        // kicks one a tick.
         _core.Engine.ExecuteCommand(
-            string.Join(";", _spots.Select(_ => $"bot_add_{side}").Append($"bot_quota {_spots.Count}"))
+            string.Join(
+                ";",
+                Enumerable.Repeat($"bot_add_{side}", missing).Append($"bot_quota {here.Count + missing}")
+            )
         );
 
         _lineup = lineup;
@@ -289,7 +309,7 @@ public class RenderBots
     {
         if (_tick % StrayTicks == 0)
         {
-            KickStrays();
+            BenchStrays();
         }
 
         if (_roundWait > 0 && --_roundWait == 0)
@@ -325,25 +345,68 @@ public class RenderBots
     }
 
     // The engine adds bots of its own when it thinks a side is short.
-    private void KickStrays()
+    private void BenchStrays()
     {
         bool ready = _rehearsal!.Step == eRehearsalStep.Ready;
 
         foreach (IPlayer bot in Bots().Where(bot => bot.Controller.Team is Team.CT or Team.T).ToList())
         {
-            if (bot.Controller.Team == _side && (!ready || _placed.Any(placed => placed.Bot == bot.PlayerID)))
+            if (
+                _leaving.Contains(bot.PlayerID)
+                || (bot.Controller.Team == _side && (!ready || _placed.Any(placed => placed.Bot == bot.PlayerID)))
+            )
             {
                 continue;
             }
 
-            _logger.LogInformation("a bot nobody asked for joined {team}; kicking it", bot.Controller.Team);
-            Kick(bot);
+            _logger.LogInformation("a bot nobody asked for is on {team}; benching it", bot.Controller.Team);
+            Bench(bot);
         }
     }
 
-    private static void Kick(IPlayer bot)
+    // To the spectators, not kicked: after a take that kicked its bots, the
+    // engine kicks every bot of the next one. Changing team kills them, so they
+    // go under the map first, where the film neither sees nor hears it.
+    private void Bench(IPlayer bot)
     {
-        bot.Kick("not in this preview", ENetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED);
+        int id = bot.PlayerID;
+
+        if (bot.Controller.Team is not (Team.CT or Team.T) || !_leaving.Add(id))
+        {
+            return;
+        }
+
+        if (bot.IsAlive && Feet(bot) is Vec3 at)
+        {
+            bot.Teleport(new Vector(at.x, at.y, UnderTheMap), null, new Vector(0, 0, 0));
+        }
+
+        _core.Scheduler.Delay(
+            BenchTicks,
+            () =>
+            {
+                if (!_leaving.Remove(id))
+                {
+                    return;
+                }
+
+                Bots().FirstOrDefault(other => other.PlayerID == id)?.ChangeTeam(Team.Spectator);
+            }
+        );
+    }
+
+    private void Fetch(IPlayer bot)
+    {
+        _leaving.Remove(bot.PlayerID);
+        _respawned[bot.PlayerID] = _tick;
+
+        if (bot.Controller.Team != _side)
+        {
+            bot.ChangeTeam(_side);
+            return;
+        }
+
+        bot.Respawn();
     }
 
     private List<IPlayer> Standing()
@@ -481,6 +544,14 @@ public class RenderBots
 
     private void Settle()
     {
+        // Gone since they were placed: what was read of them says nothing.
+        int gone = _placed.RemoveAll(placed => Find(placed.Bot) == null);
+
+        if (gone > 0)
+        {
+            _logger.LogInformation("{gone} flash bots left during the trial throw, {here} are still here", gone, _placed.Count);
+        }
+
         List<FlashSpots.Blinded> readings = _placed
             .Select(placed => new FlashSpots.Blinded(placed.Bot, placed.Spot, placed.Yaw, placed.Seconds))
             .ToList();
@@ -504,25 +575,22 @@ public class RenderBots
 
         if (_placed.Count == 0)
         {
-            GiveUp("nobody it blinds for long can be shown");
+            GiveUp("nobody it blinds for long can be shown", missed: gone > 0);
             return;
         }
 
-        foreach (IPlayer bot in Bots())
+        foreach (IPlayer bot in Bots().Where(bot => !kept.Contains(bot.PlayerID)).ToList())
         {
-            if (!kept.Contains(bot.PlayerID))
-            {
-                Kick(bot);
-            }
+            Bench(bot);
         }
-
-        _core.Engine.ExecuteCommand($"bot_quota {kept.Count}");
 
         if (!Hide())
         {
-            GiveUp("a bot would be seen waiting");
+            GiveUp("a bot would be seen waiting", missed: false);
             return;
         }
+
+        Due = _placed.Count;
 
         foreach (Placed placed in _placed)
         {
@@ -756,6 +824,7 @@ public class RenderBots
         _whiteFor = null;
         _filming = false;
         _failed = false;
+        Due = 0;
 
         if (_rehearsal == null)
         {
@@ -763,13 +832,29 @@ public class RenderBots
         }
 
         _rehearsal = null;
+
+        foreach (IPlayer bot in Bots().ToList())
+        {
+            Bench(bot);
+        }
+    }
+
+    // Before the level changes, a tick with no bot added in it.
+    public void SendAway()
+    {
+        Clear();
+        _leaving.Clear();
         _core.Engine.ExecuteCommand("bot_quota 0;bot_kick;bot_join_team any");
     }
 
-    private void GiveUp(string why)
+    // Missed: there was somebody to show, and it went wrong.
+    private void GiveUp(string why, bool missed = true)
     {
+        int due = missed ? _spots.Count : 0;
+
         _logger.LogInformation("filming this flash without bots: {why}", why);
         Clear();
+        Due = due;
     }
 
     private IEnumerable<IPlayer> Bots()

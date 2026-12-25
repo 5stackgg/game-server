@@ -46,7 +46,8 @@ public static class RenderDirectorUtility
         float recordedZ,
         float pitch,
         float yaw,
-        float lean
+        float lean,
+        int bots
     )
     {
         return new (string key, object? value)[]
@@ -59,6 +60,7 @@ public static class RenderDirectorUtility
             ("pitch", pitch),
             ("yaw", yaw),
             ("lean", lean),
+            ("bots", bots),
             ("v", Version),
         };
     }

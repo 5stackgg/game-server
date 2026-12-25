@@ -748,7 +748,8 @@ public class RenderDirector
                     take.Lineup.release.feet_position.z,
                     eyes.X,
                     eyes.Y,
-                    body.X
+                    body.X,
+                    _bots.Due
                 )
             );
             return;
@@ -1567,6 +1568,11 @@ public class RenderDirector
         {
             SayWhatTheCameraCost(take);
         }
+    }
+
+    public void LeaveMap()
+    {
+        _bots.SendAway();
     }
 
     /// <summary>
