@@ -1255,7 +1255,7 @@ public class RenderDirector
             FrameBloom(take);
         }
 
-        bool bots = take.BotView != null;
+        bool bots = take.BotView is { Bots.Count: > 0 };
         float still = bots
             ? FlashSpots.StillSeconds
             : RenderDirectorUtility.LandingStillSeconds(take.Lineup.utility_type);

@@ -56,6 +56,7 @@ public class RenderBots
     private readonly PracticeReplay _replay;
     private readonly GrenadeEmitter _emitter;
     private readonly BotPlacing _placing;
+    private readonly PracticeSystem _system;
 
     private readonly List<LineupBot> _spots = new();
     private readonly List<Placed> _placed = new();
@@ -75,6 +76,7 @@ public class RenderBots
     private int _thrownAt;
     private int _flight;
     private FlashSpots.View? _view;
+    private FlashSpots.View? _ground;
     private Vec3 _burst;
     private int _whiteAt;
     private IPlayer? _whiteFor;
@@ -86,7 +88,8 @@ public class RenderBots
         ILogger<RenderBots> logger,
         PracticeReplay replay,
         GrenadeEmitter emitter,
-        BotPlacing placing
+        BotPlacing placing,
+        PracticeSystem system
     )
     {
         _core = core;
@@ -94,6 +97,7 @@ public class RenderBots
         _replay = replay;
         _emitter = emitter;
         _placing = placing;
+        _system = system;
     }
 
     public bool Active => _rehearsal != null;
@@ -586,7 +590,7 @@ public class RenderBots
 
         if (!Hide())
         {
-            GiveUp("a bot would be seen waiting", missed: false);
+            GiveUp("there is nowhere for a bot to wait unseen", missed: false);
             return;
         }
 
@@ -598,7 +602,8 @@ public class RenderBots
         }
     }
 
-    // Back where they spawned, unless that is in sight of the throw.
+    // Back where they spawned, or at any other spawn out of sight of the throw.
+    // Only those left without a place are left out, the shortest blinded first.
     private bool Hide()
     {
         Vec3 feet = _lineup!.release.feet_position;
@@ -607,35 +612,43 @@ public class RenderBots
             feet + new Vec3(0f, 0f, RenderDirectorUtility.StandingEyeHeight),
             feet + new Vec3(0f, 0f, OpeningShotHeight),
         };
-        List<Vec3> places = _placed.Select(placed => placed.Waits).Concat(_spots.Select(FlashSpots.At)).ToList();
-        var taken = new List<Vec3>();
+        IEnumerable<Vec3> places = _placed
+            .Select(placed => placed.Waits)
+            .Concat(_system.SpawnPoints(int.MaxValue).Select(spawn => spawn.feet_position))
+            .Concat(_spots.Select(FlashSpots.At));
+        List<Vec3> unseen = FlashSpots.WaitingPlaces(
+            places,
+            _placed.Count,
+            place => watching.Any(eye =>
+                _replay.Sees(eye, place + new Vec3(0f, 0f, FlashSpots.HeadHeight))
+                || _replay.Sees(eye, place + new Vec3(0f, 0f, 8f))
+            )
+        );
+        List<Placed> longestFirst = _placed.OrderByDescending(placed => placed.Seconds).ToList();
 
-        foreach (Placed placed in _placed)
+        foreach ((Placed placed, Vec3 place) in longestFirst.Zip(unseen))
         {
-            int free = places.FindIndex(place =>
-                taken.All(other => (other - place).Length() >= FlashSpots.Apart)
-                && !watching.Any(eye =>
-                    _replay.Sees(eye, place + new Vec3(0f, 0f, FlashSpots.HeadHeight))
-                    || _replay.Sees(eye, place + new Vec3(0f, 0f, 8f))
-                )
-            );
-
-            if (free < 0)
-            {
-                return false;
-            }
-
-            placed.Waits = places[free];
-            taken.Add(places[free]);
-            Stand(placed, placed.Waits);
+            placed.Waits = place;
+            Stand(placed, place);
         }
 
-        return true;
+        foreach (Placed placed in longestFirst.Skip(unseen.Count))
+        {
+            _logger.LogInformation("a flash bot has nowhere to wait unseen; leaving it out");
+            _placed.Remove(placed);
+
+            if (Find(placed.Bot) is IPlayer bot)
+            {
+                Bench(bot);
+            }
+        }
+
+        return _placed.Count > 0;
     }
 
     public FlashSpots.View? FindView()
     {
-        return _rehearsal?.Step == eRehearsalStep.Ready ? _view : null;
+        return _rehearsal?.Step == eRehearsalStep.Ready ? _view : _ground;
     }
 
     public void TakeTheirPlaces()
@@ -810,6 +823,7 @@ public class RenderBots
 
         _glows.Clear();
         _view = null;
+        _ground = null;
         _flight = 0;
         _spots.Clear();
         _placed.Clear();
@@ -851,10 +865,21 @@ public class RenderBots
     private void GiveUp(string why, bool missed = true)
     {
         int due = missed ? _spots.Count : 0;
+        int flight = _flight;
+        FlashSpots.View? ground = FlashSpots.Ground(
+            _spots,
+            _lineup!.detonation_position,
+            _replay.CameraHit,
+            _replay.FloorUnder
+        );
 
         _logger.LogInformation("filming this flash without bots: {why}", why);
         Clear();
         Due = due;
+        _flight = flight;
+
+        // How long it flies is only known from the trial throw.
+        _ground = flight > 0 ? ground : ground is FlashSpots.View view ? view with { ShowsBurst = false } : null;
     }
 
     private IEnumerable<IPlayer> Bots()

@@ -217,6 +217,46 @@ public static class FlashSpots
         return best;
     }
 
+    /// <summary>
+    /// Where the camera goes when no bot can be shown: over the ground the
+    /// flash reaches, as if somebody stood on every place tried.
+    /// </summary>
+    public static View? Ground(
+        IReadOnlyList<LineupBot> spots,
+        Vec3 burst,
+        Func<Vec3, Vec3, float, Vec3?> hit,
+        Func<Vec3, float?> floorUnder
+    )
+    {
+        List<Blinded> stood = spots.Select((spot, bot) => new Blinded(bot, At(spot), spot.yaw, ShortestBlind)).ToList();
+
+        return Vantage(stood, burst, hit, floorUnder) is View view ? view with { Bots = [] } : null;
+    }
+
+    /// <summary>
+    /// Where the bots wait to be filmed, first choice first: as many as asked
+    /// for, or as many as there are out of sight and clear of each other.
+    /// </summary>
+    public static List<Vec3> WaitingPlaces(IEnumerable<Vec3> places, int most, Func<Vec3, bool> seen)
+    {
+        var taken = new List<Vec3>();
+
+        foreach (Vec3 place in places)
+        {
+            if (taken.Count >= most)
+            {
+                break;
+            }
+
+            if (taken.All(other => (other - place).Length() >= Apart) && !seen(place))
+            {
+                taken.Add(place);
+            }
+        }
+
+        return taken;
+    }
+
     // Each of the longest blinded, and halfway between two who fit one picture:
     // those nearest the middle of everybody.
     private static IEnumerable<Vec3> Centres(IReadOnlyList<Blinded> bots)

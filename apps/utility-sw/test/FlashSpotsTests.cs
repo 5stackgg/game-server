@@ -337,6 +337,34 @@ public class FlashSpotsTests
     }
 
     [Fact]
+    public void BotsWaitWhereTheThrowCannotSeeThemAndNotInEachOther()
+    {
+        Vec3[] places = { new(0f, 0f, 0f), new(500f, 0f, 0f), new(530f, 0f, 0f), new(900f, 0f, 0f), new(1200f, 0f, 0f) };
+
+        Assert.Equal(new[] { 500f, 900f }, FlashSpots.WaitingPlaces(places, 2, place => place.x < 100f).Select(place => place.x));
+    }
+
+    [Fact]
+    public void OneBotWithNowhereToWaitDoesNotCostTheOthersTheirPlace()
+    {
+        Vec3[] places = { new(0f, 0f, 0f), new(500f, 0f, 0f), new(900f, 0f, 0f) };
+
+        Assert.Equal(new[] { 500f }, FlashSpots.WaitingPlaces(places, 3, place => place.x != 500f).Select(place => place.x));
+        Assert.Empty(FlashSpots.WaitingPlaces(places, 3, _ => true));
+    }
+
+    [Fact]
+    public void WithoutBotsTheCameraLooksDownAtTheGroundTheFlashReaches()
+    {
+        FlashSpots.View? ground = FlashSpots.Ground(new[] { Spot(-100f), Spot(100f) }, High, Hit, Floor);
+
+        Assert.NotNull(ground);
+        Assert.Empty(ground.Value.Bots);
+        Assert.True(ground.Value.Look.z < ground.Value.Eye.z);
+        Assert.Null(FlashSpots.Ground(Array.Empty<LineupBot>(), High, Hit, Floor));
+    }
+
+    [Fact]
     public void TheGlowIsGoneWhenTheySeeAgain()
     {
         Assert.Equal(1f, FlashSpots.Glow(3f, 0f));
