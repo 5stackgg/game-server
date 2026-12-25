@@ -67,7 +67,7 @@ public class RenderFilmWiringTests
     }
 
     [Fact]
-    public void TheFlashBotsAreLookedForWithSightThatPassesClips()
+    public void TheFlashBotsAreLookedForThroughClipsOnlyWhenNothingElseIsFound()
     {
         string bots = Code("Services", "RenderBots.cs");
         string replay = Code("Services", "PracticeReplay.cs");
@@ -76,9 +76,13 @@ public class RenderFilmWiringTests
         Assert.Contains("parameters.InteractExclude = (MaskTrace)FlashSpots.SeenThrough;", sight);
         Assert.Contains("return Stopped(from, to, half, parameters);", sight);
         Assert.Contains("SightHit(eye, point, 0f)", Method(replay, "public bool InSight("));
-        Assert.Equal(3, Regex.Matches(bots, @"_replay\.SightHit").Count);
+        Assert.Matches(
+            @"\(List<LineupBot> tried, _hit\) = FlashSpots\.Tried\([^;]*_replay\.CameraHit,\s*_replay\.SightHit\s*\);",
+            Method(bots, "public bool Start(")
+        );
+        Assert.Matches(@"FlashSpots\.Vantage\([^;]*_hit, _replay\.SightHit,", Method(bots, "private void Settle()"));
+        Assert.Matches(@"FlashSpots\.Ground\([^;]*_hit,\s*_replay\.SightHit,", Method(bots, "private void GiveUp("));
         Assert.Contains("_replay.InSight", Method(bots, "private bool Hide()"));
-        Assert.DoesNotContain("_replay.CameraHit", bots);
         Assert.DoesNotContain("_replay.Sees", bots);
     }
 
