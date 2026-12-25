@@ -421,6 +421,65 @@ public class FlashSpotsTests
         Assert.Equal(new[] { 100f }, waiting.Select(place => place.y));
     }
 
+    // One flat sheet across the whole map, 300 up, that is any number of layers.
+    // The game leaves out a shape whose own layers match those a trace excludes.
+    private static Func<Vec3, Vec3, float, Vec3?> Under(ulong layers, ulong excluded)
+    {
+        return (from, to, _) =>
+        {
+            if ((layers & excluded) != 0 || (from.z > 300f) == (to.z > 300f))
+            {
+                return null;
+            }
+
+            return RenderDirectorUtility.Lerp(from, to, (300f - from.z) / (to.z - from.z));
+        };
+    }
+
+    private const ulong Solid = 1ul << 0;
+    private const ulong PlayerClip = 1ul << 4;
+    private const ulong NpcClip = 1ul << 5;
+    private const ulong PassBullets = 1ul << 13;
+
+    [Theory]
+    [InlineData(PlayerClip | NpcClip)]
+    [InlineData(PlayerClip)]
+    [InlineData(NpcClip)]
+    [InlineData(Solid | PlayerClip | NpcClip)]
+    public void ASpotUnderAClipStillSeesABurstOverIt(ulong clip)
+    {
+        LineupBot[] spots = { Spot(-300f), Spot(300f) };
+
+        Assert.Empty(FlashSpots.Tried(spots, 10, High, Under(clip, 0)));
+        Assert.Equal(2, FlashSpots.Tried(spots, 10, High, Under(clip, FlashSpots.SeenThrough)).Count);
+    }
+
+    [Theory]
+    [InlineData(Solid)]
+    [InlineData(Solid | PassBullets)]
+    public void ASpotUnderARoofDoesNot(ulong roof)
+    {
+        Assert.Empty(FlashSpots.Tried(new[] { Spot(-300f), Spot(300f) }, 10, High, Under(roof, FlashSpots.SeenThrough)));
+    }
+
+    [Fact]
+    public void AClipHidesNoWaitingBotAndARoofDoes()
+    {
+        Vec3[] places = { new(0f, 0f, 0f) };
+        Vec3[] eyes = { new(500f, 0f, 400f) };
+
+        int Hidden(ulong layers, ulong excluded)
+        {
+            Func<Vec3, Vec3, float, Vec3?> hit = Under(layers, excluded);
+
+            return FlashSpots.WaitingPlaces(places, 1, FarAway, eyes, (eye, place) => hit(eye, place, 0f) == null).Count;
+        }
+
+        Assert.Equal(1, Hidden(PlayerClip | NpcClip, 0));
+        Assert.Equal(0, Hidden(PlayerClip | NpcClip, FlashSpots.SeenThrough));
+        Assert.Equal(1, Hidden(Solid, FlashSpots.SeenThrough));
+    }
+
     [Fact]
     public void WithoutBotsTheCameraLooksDownAtTheGroundTheFlashReaches()
     {

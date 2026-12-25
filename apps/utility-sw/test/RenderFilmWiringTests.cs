@@ -67,6 +67,37 @@ public class RenderFilmWiringTests
     }
 
     [Fact]
+    public void TheFlashBotsAreLookedForWithSightThatPassesClips()
+    {
+        string bots = Code("Services", "RenderBots.cs");
+        string replay = Code("Services", "PracticeReplay.cs");
+        string sight = Method(replay, "public Vec3? SightHit(");
+
+        Assert.Contains("parameters.InteractExclude = (MaskTrace)FlashSpots.SeenThrough;", sight);
+        Assert.Contains("return Stopped(from, to, half, parameters);", sight);
+        Assert.Contains("SightHit(eye, point, 0f)", Method(replay, "public bool InSight("));
+        Assert.Equal(3, Regex.Matches(bots, @"_replay\.SightHit").Count);
+        Assert.Contains("_replay.InSight", Method(bots, "private bool Hide()"));
+        Assert.DoesNotContain("_replay.CameraHit", bots);
+        Assert.DoesNotContain("_replay.Sees", bots);
+    }
+
+    [Fact]
+    public void TheChaseCameraAndThePracticeHudAreStillStoppedByClips()
+    {
+        string director = Code("Services", "RenderDirector.cs");
+        string replay = Code("Services", "PracticeReplay.cs");
+        string sees = Method(replay, "public bool Sees(");
+
+        Assert.Single(Regex.Matches(replay, "InteractExclude"));
+        Assert.Contains("return Stopped(from, to, half, SkipMarkersAndPlayers());", Method(replay, "public Vec3? CameraHit("));
+        Assert.Contains("SkipMarkersAndPlayers()", sees);
+        Assert.DoesNotContain("SightHit", sees);
+        Assert.Contains("new RenderChase(seedAt, _replay.CameraHit)", director);
+        Assert.DoesNotContain("SightHit", director);
+    }
+
+    [Fact]
     public void ABenchedBotIsOutOfSightAndEarshotBeforeItChangesTeam()
     {
         string bench = Method(Code("Services", "RenderBots.cs"), "private void Bench(IPlayer bot)");

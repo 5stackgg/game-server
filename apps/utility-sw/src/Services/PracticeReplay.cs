@@ -702,6 +702,29 @@ public partial class PracticeReplay
     /// </summary>
     public Vec3? CameraHit(Vec3 from, Vec3 to, float half)
     {
+        return Stopped(from, to, half, SkipMarkersAndPlayers());
+    }
+
+    /// <summary>
+    /// The same for what can be seen: a clip only stops bodies. Eyes, and the
+    /// light of a flash, go through it.
+    /// </summary>
+    public Vec3? SightHit(Vec3 from, Vec3 to, float half)
+    {
+        TraceParams parameters = SkipMarkersAndPlayers();
+
+        parameters.InteractExclude = (MaskTrace)FlashSpots.SeenThrough;
+
+        return Stopped(from, to, half, parameters);
+    }
+
+    public bool InSight(Vec3 eye, Vec3 point)
+    {
+        return SightHit(eye, point, 0f) is not Vec3 hit || (hit - point).Length() <= SeenWithinUnits;
+    }
+
+    private Vec3? Stopped(Vec3 from, Vec3 to, float half, TraceParams parameters)
+    {
         try
         {
             var start = new Vector(from.x, from.y, from.z);
@@ -714,7 +737,7 @@ public partial class PracticeReplay
                     Mins = new Vector(-half, -half, -half),
                     Maxs = new Vector(half, half, half),
                 };
-                var swept = _core.Trace.TracePlayerBBox(start, end, body, SkipMarkersAndPlayers());
+                var swept = _core.Trace.TracePlayerBBox(start, end, body, parameters);
 
                 // Already against a wall, a box says nothing about the way out.
                 if (!swept.StartInSolid)
@@ -725,7 +748,7 @@ public partial class PracticeReplay
                 }
             }
 
-            var trace = _core.Trace.TraceShapeLine(start, end, SkipMarkersAndPlayers());
+            var trace = _core.Trace.TraceShapeLine(start, end, parameters);
 
             return trace.DidHit
                 ? new Vec3(trace.EndPos.X, trace.EndPos.Y, trace.EndPos.Z)

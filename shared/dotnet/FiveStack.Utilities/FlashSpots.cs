@@ -22,6 +22,10 @@ public static class FlashSpots
     public const float HoldSeconds = 4f;
     public const float StillSeconds = 0.8f;
 
+    // The game's layers for player clips (4) and NPC clips (5): the invisible
+    // walls that keep bodies off the roofs and stop nothing else.
+    public const ulong SeenThrough = (1ul << 4) | (1ul << 5);
+
     public const float HeadHeight = 60f;
     public const float BodyHeight = 74f;
     public const float JumpingEyeHeight = 150f;
