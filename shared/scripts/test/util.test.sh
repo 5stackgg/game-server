@@ -109,7 +109,6 @@ for enabled in "retakes-allocator@1.2.0" "pro-retakes@1.2.0"; do
   teardown
 done
 
-# The CS:GO and CS:S releases of one plugin ship the same paths.
 echo "link_plugins links a file an unselected plugin also ships"
 for enabled in inventory-simulator retakes; do
   setup

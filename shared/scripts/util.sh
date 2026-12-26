@@ -570,8 +570,8 @@ plugin_skip_list() {
   # ever holds one version of each, so a version mismatch only ever meant the
   # plugin silently stopped loading on the next restart.
   local enabled=",$(printf '%s' "$ENABLED_PLUGINS" | sed 's/@[^,]*//g'),"
-  # Two plugins can ship the same file, as the CS:GO and CS:S releases of one
-  # plugin do, so a file is left out only when no enabled plugin ships it.
+  # Two plugins can ship the same file, so it is left out only when no enabled
+  # plugin ships it.
   awk -F'\t' -v enabled="$enabled" '
     NR == FNR { if (index(enabled, "," $1 ",")) wanted[$3]; next }
     $3 != "" && !($3 in wanted) && !listed[$3]++ { print $3 }

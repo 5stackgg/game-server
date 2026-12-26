@@ -240,12 +240,17 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
       fail "$name sends a match log for game $game_id, which sends its own"
   done
 
+  echo "$name starts only CS2 with -dev"
+  for ports in "27015 27020" "20000 20001 20002" "30000 30001"; do
+    if [ "$(count_arg "$(launch_args "$server_sh" 730 Ranked $ports)" "-dev")" != "1" ]; then
+      fail "$name did not start CS2 on $ports with -dev once"
+    fi
+  done
   # The Source engine turns sv_cheats on in developer mode.
-  echo "$name starts only CS2 in developer mode"
-  has_arg "$(launch_args "$server_sh" 730 Custom)" "-dev" || fail "$name starts CS2 without -dev"
-  has_arg "$(launch_args "$server_sh" 730 Ranked 30000 30001)" "-dev" || fail "$name starts a match on CS2 without -dev"
   for game_id in 740 232330 90; do
-    has_arg "$(launch_args "$server_sh" "$game_id" Custom)" "-dev" && fail "$name starts game $game_id with -dev"
+    if has_arg "$(launch_args "$server_sh" "$game_id" Custom)" "-dev"; then
+      fail "$name starts game $game_id with -dev"
+    fi
   done
 done
 
