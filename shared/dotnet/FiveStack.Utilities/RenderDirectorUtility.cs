@@ -46,7 +46,8 @@ public static class RenderDirectorUtility
         float recordedZ,
         float pitch,
         float yaw,
-        float lean
+        float lean,
+        int bots
     )
     {
         return new (string key, object? value)[]
@@ -59,6 +60,7 @@ public static class RenderDirectorUtility
             ("pitch", pitch),
             ("yaw", yaw),
             ("lean", lean),
+            ("bots", bots),
             ("v", Version),
         };
     }
@@ -140,6 +142,17 @@ public static class RenderDirectorUtility
     {
         return weapon != null
             && SameUtility(PracticeLineupUtility.UtilityTypeForWeapon(weapon), lineupType);
+    }
+
+    // Null when the lineup is for either side.
+    public static bool? FilmedAsCt(string? side)
+    {
+        return side?.ToUpperInvariant() switch
+        {
+            "CT" => true,
+            "TERRORIST" => false,
+            _ => null,
+        };
     }
 
     public static float BloomHoldSeconds(string? utilityType)
@@ -308,6 +321,34 @@ public static class RenderDirectorUtility
                 yield return (feet + (around * distance) + new Vec3(0f, 0f, height), lookAt);
             }
         }
+    }
+
+    // The first of those with a clear view, or the one that gets furthest.
+    // clear: how far a camera gets from its subject before a wall.
+    public static (Vec3 eye, Vec3 look) SpotShot(Vec3 feet, float yaw, Func<Vec3, Vec3, Vec3> clear)
+    {
+        Vec3 above = feet + new Vec3(0f, 0f, AboveHead);
+        (Vec3 eye, Vec3 look) best = default;
+        float bestReach = -1f;
+
+        foreach ((Vec3 eye, Vec3 look) in SpotCandidates(feet, yaw))
+        {
+            Vec3 seen = clear(above, eye);
+            float reach = (seen - above).Length();
+
+            if (reach > bestReach)
+            {
+                bestReach = reach;
+                best = (seen, look);
+            }
+
+            if (Reaches(above, eye, seen))
+            {
+                break;
+            }
+        }
+
+        return best;
     }
 
     // Just in front of the eyes, so the camera never sees the inside of the

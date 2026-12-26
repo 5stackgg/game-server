@@ -78,7 +78,7 @@ public class RenderDirectorUtilityTests
     {
         string line = RenderDirectorUtility.Line(
             "staged",
-            RenderDirectorUtility.StagedFields("Smoke", new Vec3(1f, 2f, 3.5f), 3f, -55.3f, -161f, 0f)
+            RenderDirectorUtility.StagedFields("Smoke", new Vec3(1f, 2f, 3.5f), 3f, -55.3f, -161f, 0f, 7)
         );
 
         Assert.Matches(new Regex(@" v=[1-9][0-9]*$"), line);
@@ -91,10 +91,10 @@ public class RenderDirectorUtilityTests
     {
         string line = RenderDirectorUtility.Line(
             "staged",
-            RenderDirectorUtility.StagedFields("Smoke", new Vec3(1f, 2f, 3.5f), 3f, -55.3f, -161f, 0f)
+            RenderDirectorUtility.StagedFields("Smoke", new Vec3(1f, 2f, 3.5f), 3f, -55.3f, -161f, 0f, 7)
         );
 
-        Assert.Contains(" utility=Smoke x=1.00 y=2.00 z=3.50 dz=0.50 pitch=-55.30 yaw=-161.00 lean=0.00 ", line);
+        Assert.Contains(" utility=Smoke x=1.00 y=2.00 z=3.50 dz=0.50 pitch=-55.30 yaw=-161.00 lean=0.00 bots=7 ", line);
     }
 
     [Fact]
@@ -526,5 +526,17 @@ public class RenderDirectorUtilityTests
             RenderDirectorUtility.LandingStillSeconds("Smoke")
                 < RenderDirectorUtility.BloomHoldSeconds("Smoke")
         );
+    }
+
+    [Theory]
+    [InlineData("CT", true)]
+    [InlineData("ct", true)]
+    [InlineData("TERRORIST", false)]
+    [InlineData("None", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void FilmsALineupFromItsOwnSide(string? side, bool? isCt)
+    {
+        Assert.Equal(isCt, RenderDirectorUtility.FilmedAsCt(side));
     }
 }

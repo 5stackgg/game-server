@@ -364,8 +364,15 @@ public static class PracticeLineupUtility
         return spots;
     }
 
-    public static string? WeaponForUtilityType(string utilityType)
+    // Each side has its own firebomb, and the game never puts the other side's
+    // in a player's hand.
+    public static string? WeaponForUtilityType(string utilityType, bool isCt)
     {
+        if (isCt && utilityType == "Molotov")
+        {
+            return "weapon_incgrenade";
+        }
+
         return UtilityToWeapon.TryGetValue(utilityType, out string? weapon) ? weapon : null;
     }
 

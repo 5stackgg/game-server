@@ -22,8 +22,14 @@ public static class FlashSpots
     public const float HoldSeconds = 4f;
     public const float StillSeconds = 0.8f;
 
+    // The game's layers for player clips (4) and NPC clips (5): the invisible
+    // walls that keep bodies off the roofs and stop nothing else.
+    public const ulong SeenThrough = (1ul << 4) | (1ul << 5);
+
     public const float HeadHeight = 60f;
     public const float BodyHeight = 74f;
+    public const float JumpingEyeHeight = 150f;
+    private const int WalkedParts = 4;
 
     // The middle of the picture. A short keeps only the middle third of it, and
     // a time is wider than the body under it.
@@ -61,6 +67,13 @@ public static class FlashSpots
 
     private readonly record struct Seen(Blinded Bot, float Away, float Yaw, float Pitch, float Top);
 
+    // One slot stays free: the engine keeps one for a player to join, and kicks
+    // a bot that takes it.
+    public static int Room(int slots, int others)
+    {
+        return Math.Max(0, slots - others - 1);
+    }
+
     public static Vec3 At(LineupBot spot)
     {
         return new Vec3(spot.x, spot.y, spot.z);
@@ -96,6 +109,23 @@ public static class FlashSpots
         }
 
         return tried;
+    }
+
+    /// <summary>
+    /// The places worth a bot, and the check that found them: the one that
+    /// stops at clips, or the one that sees through them when that finds none.
+    /// </summary>
+    public static (List<LineupBot> spots, Func<Vec3, Vec3, float, Vec3?> hit) Tried(
+        IReadOnlyList<LineupBot> sent,
+        int most,
+        Vec3 burst,
+        Func<Vec3, Vec3, float, Vec3?> hit,
+        Func<Vec3, Vec3, float, Vec3?> sight
+    )
+    {
+        List<LineupBot> tried = Tried(sent, most, burst, hit);
+
+        return tried.Count > 0 ? (tried, hit) : (Tried(sent, most, burst, sight), sight);
     }
 
     // The game's own steps: how squarely it is looked at, then how far it is.
@@ -208,6 +238,107 @@ public static class FlashSpots
         }
 
         return best;
+    }
+
+    // Through the clips only when there is no view that stops at them.
+    public static View? Vantage(
+        IReadOnlyList<Blinded> readings,
+        Vec3 burst,
+        Func<Vec3, Vec3, float, Vec3?> hit,
+        Func<Vec3, Vec3, float, Vec3?> sight,
+        Func<Vec3, float?> floorUnder
+    )
+    {
+        return Vantage(readings, burst, hit, floorUnder) ?? Vantage(readings, burst, sight, floorUnder);
+    }
+
+    /// <summary>
+    /// Where the camera goes when no bot can be shown: over the ground the
+    /// flash reaches, as if somebody stood on every place tried.
+    /// </summary>
+    public static View? Ground(
+        IReadOnlyList<LineupBot> spots,
+        Vec3 burst,
+        Func<Vec3, Vec3, float, Vec3?> hit,
+        Func<Vec3, Vec3, float, Vec3?> sight,
+        Func<Vec3, float?> floorUnder
+    )
+    {
+        List<Blinded> stood = spots.Select((spot, bot) => new Blinded(bot, At(spot), spot.yaw, ShortestBlind)).ToList();
+
+        return Vantage(stood, burst, hit, sight, floorUnder) is View view ? view with { Bots = [] } : null;
+    }
+
+    /// <summary>
+    /// Where the thrower is from the opening shot to the throw: the start of
+    /// the run-up, a few places along it, and where they let go.
+    /// </summary>
+    public static List<Vec3> Walked(Vec3 stance, IReadOnlyList<ApproachSample>? approach)
+    {
+        var walked = new List<Vec3> { RenderDirectorUtility.StageAt(stance, approach) };
+
+        if (approach != null && approach.Count >= 2)
+        {
+            for (int part = 1; part < WalkedParts; part++)
+            {
+                walked.Add(approach[part * (approach.Count - 1) / WalkedParts].pos);
+            }
+
+            walked.Add(stance);
+        }
+
+        return walked;
+    }
+
+    /// <summary>
+    /// Every place the film looks from before the bots are stood: the eyes all
+    /// the way to the throw, as high as a jump takes them, and the camera of
+    /// the opening shot.
+    /// </summary>
+    public static List<Vec3> Watching(IReadOnlyList<Vec3> walked, float yaw, Func<Vec3, Vec3, Vec3> clear)
+    {
+        return walked
+            .SelectMany(feet => new[] { RenderDirectorUtility.StandingEyeHeight, JumpingEyeHeight }.Select(height =>
+                feet + new Vec3(0f, 0f, height)
+            ))
+            .Append(RenderDirectorUtility.SpotShot(walked[0], yaw, clear).eye)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Where the bots wait to be filmed, first choice first: as many as asked
+    /// for, or as many as there are out of sight, clear of each other and clear
+    /// of the thrower.
+    /// </summary>
+    public static List<Vec3> WaitingPlaces(
+        IEnumerable<Vec3> places,
+        int most,
+        IReadOnlyList<Vec3> walked,
+        IReadOnlyList<Vec3> watching,
+        Func<Vec3, Vec3, bool> sees
+    )
+    {
+        var taken = new List<Vec3>();
+
+        foreach (Vec3 place in places)
+        {
+            if (taken.Count >= most)
+            {
+                break;
+            }
+
+            if (
+                taken.Concat(walked).All(other => (other - place).Length() >= Apart)
+                && !watching.Any(eye =>
+                    sees(eye, place + new Vec3(0f, 0f, HeadHeight)) || sees(eye, place + new Vec3(0f, 0f, 8f))
+                )
+            )
+            {
+                taken.Add(place);
+            }
+        }
+
+        return taken;
     }
 
     // Each of the longest blinded, and halfway between two who fit one picture:

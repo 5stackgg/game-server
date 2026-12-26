@@ -36,8 +36,21 @@ public class PracticeLineupUtilityTests
     [Fact]
     public void MapsUtilityTypesBackToWeapons()
     {
-        Assert.Equal("weapon_smokegrenade", PracticeLineupUtility.WeaponForUtilityType("Smoke"));
-        Assert.Null(PracticeLineupUtility.WeaponForUtilityType("NotAThing"));
+        Assert.Equal("weapon_smokegrenade", PracticeLineupUtility.WeaponForUtilityType("Smoke", isCt: false));
+        Assert.Equal("weapon_smokegrenade", PracticeLineupUtility.WeaponForUtilityType("Smoke", isCt: true));
+        Assert.Null(PracticeLineupUtility.WeaponForUtilityType("NotAThing", isCt: false));
+        Assert.Null(PracticeLineupUtility.WeaponForUtilityType("NotAThing", isCt: true));
+    }
+
+    [Theory]
+    [InlineData(false, "weapon_molotov")]
+    [InlineData(true, "weapon_incgrenade")]
+    public void HandsEachSideItsOwnFirebomb(bool isCt, string expected)
+    {
+        string? weapon = PracticeLineupUtility.WeaponForUtilityType("Molotov", isCt);
+
+        Assert.Equal(expected, weapon);
+        Assert.True(RenderDirectorUtility.Holds(weapon, "Molotov"));
     }
 
     [Fact]

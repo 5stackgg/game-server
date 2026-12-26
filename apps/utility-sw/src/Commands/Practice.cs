@@ -1451,6 +1451,11 @@ public partial class UtilityPracticePlugin
 
         int countdown = PracticeMapChangeUtility.CountdownFor(_config.RenderMode);
 
+        if (_config.RenderMode)
+        {
+            _director.LeaveMap();
+        }
+
         if (countdown <= 0)
         {
             Core.Scheduler.NextTick(

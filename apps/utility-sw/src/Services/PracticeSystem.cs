@@ -229,7 +229,10 @@ public class PracticeSystem
             return;
         }
 
-        string? weapon = PracticeLineupUtility.WeaponForUtilityType(utilityType);
+        string? weapon = PracticeLineupUtility.WeaponForUtilityType(
+            utilityType,
+            Find(steamId)?.Controller.Team == Team.CT
+        );
 
         if (weapon == null)
         {
@@ -464,7 +467,7 @@ public class PracticeSystem
     /// with nothing to say it had fallen back. A caller that gets none can say
     /// so and be asked again a moment later.
     /// </summary>
-    public List<ThrowSnapshot> SpawnPoints()
+    public List<ThrowSnapshot> SpawnPoints(int eachSide = CompetitiveTeamSize)
     {
         var spawns = new List<ThrowSnapshot>();
 
@@ -475,8 +478,8 @@ public class PracticeSystem
 
         if (rules != null)
         {
-            Collect(spawns, rules.TerroristSpawnPoints);
-            Collect(spawns, rules.CTSpawnPoints);
+            Collect(spawns, rules.TerroristSpawnPoints, eachSide);
+            Collect(spawns, rules.CTSpawnPoints, eachSide);
         }
 
         return spawns;
@@ -561,7 +564,8 @@ public class PracticeSystem
     // which is what buried the five that a competitive round can actually use.
     private static void Collect(
         List<ThrowSnapshot> spawns,
-        CUtlVector<CHandle<SpawnPoint>> team
+        CUtlVector<CHandle<SpawnPoint>> team,
+        int most
     )
     {
         var usable = new List<SpawnPoint>();
@@ -576,7 +580,7 @@ public class PracticeSystem
             }
         }
 
-        foreach (SpawnPoint point in usable.OrderBy(p => p.Priority).Take(CompetitiveTeamSize))
+        foreach (SpawnPoint point in usable.OrderBy(p => p.Priority).Take(most))
         {
             Add(spawns, point);
         }
