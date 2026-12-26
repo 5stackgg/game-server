@@ -174,7 +174,8 @@ jobs:
           fi
           docker rm temp
 
-      # its result stays in this job's builder, so the build below has it
+      # its result stays in this job's builder, so the build below has it and
+      # checks the checksums there, where a wrong one fails the release
       - name: Get the CS 1.6 files
         id: cs16
         continue-on-error: true
@@ -183,13 +184,13 @@ jobs:
         with:
           context: .
           file: ${{ inputs.app_dir }}/Dockerfile
-          target: cs16-downloads
+          target: cs16-archives
           push: false
           cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/${{ inputs.image }}:buildcache
 
       - name: Say it when they are the last release's
         if: steps.cs16.outcome != 'success'
-        run: echo "::warning::no CS 1.6 downloads; this release keeps the last one's CS 1.6 files"
+        run: echo "::warning::a CS 1.6 download failed, see the step above; this release keeps the last one's CS 1.6 files, with our own plugins compiled anew"
 
       - name: Build and Push server Docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -200,7 +201,7 @@ jobs:
           tags: ${{ steps.resolve.outputs.tags }}
           build-args: |
             RELEASE_VERSION=${{ steps.resolve.outputs.release_version }}
-            CS16_STAGE=${{ steps.cs16.outcome == 'success' && 'cs16' || 'cs16-previous' }}
+            CS16_STAGE=${{ steps.cs16.outcome == 'success' && 'cs16-downloads' || 'cs16-previous' }}
           cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/${{ inputs.image }}:buildcache
           cache-to: type=registry,ref=ghcr.io/${{ github.repository_owner }}/${{ inputs.image }}:buildcache,mode=max
 

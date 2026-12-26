@@ -1,4 +1,4 @@
-ARG CS16_STAGE=cs16
+ARG CS16_STAGE=cs16-downloads
 
 FROM registry.gitlab.steamos.cloud/steamrt/sniper/platform:latest-container-runtime-depot AS sniper
 
@@ -90,8 +90,9 @@ RUN cd /tmp/sourcemod/addons/sourcemod/scripting && \
 	test -s /opt/access-sourcemod/fivestack_access.smx
 
 # What only CS 1.6 servers need. Its sites are nothing CS2 depends on, so the
-# release workflow builds this stage first, and takes cs16-previous when it can't.
-FROM sniper AS cs16-downloads
+# release workflow builds this stage first, and takes cs16-previous when it
+# can't. It only downloads: a wrong checksum below still fails the release.
+FROM sniper AS cs16-archives
 
 RUN apt-get update && \
 	apt-get install -y --no-install-recommends wget ca-certificates unzip && \
@@ -106,13 +107,16 @@ ENV AMXMODX_URL=https://www.amxmodx.org/amxxdrop/1.9/amxmodx-1.9.0-git5303
 
 WORKDIR /tmp/cs16
 
+RUN wget -nv --timeout=30 --tries=3 $REHLDS_URL -O rehlds.zip && \
+	wget -nv --timeout=30 --tries=3 $REGAMEDLL_URL -O regamedll.zip && \
+	wget -nv --timeout=30 --tries=3 $METAMOD_R_URL -O metamod.zip && \
+	wget -nv --timeout=30 --tries=3 $REAPI_URL -O reapi.zip && \
+	wget -nv --timeout=30 --tries=3 ${AMXMODX_URL}-base-linux.tar.gz -O amxmodx.tar.gz && \
+	wget -nv --timeout=30 --tries=3 ${AMXMODX_URL}-cstrike-linux.tar.gz -O amxmodx-cstrike.tar.gz
+
+FROM cs16-archives AS cs16-downloads
+
 RUN mkdir -p /opt/cs16-rehlds /opt/cs16-regamedll /opt/cs16-addons && \
-	wget -q --timeout=30 --tries=3 $REHLDS_URL -O rehlds.zip && \
-	wget -q --timeout=30 --tries=3 $REGAMEDLL_URL -O regamedll.zip && \
-	wget -q --timeout=30 --tries=3 $METAMOD_R_URL -O metamod.zip && \
-	wget -q --timeout=30 --tries=3 $REAPI_URL -O reapi.zip && \
-	wget -q --timeout=30 --tries=3 ${AMXMODX_URL}-base-linux.tar.gz -O amxmodx.tar.gz && \
-	wget -q --timeout=30 --tries=3 ${AMXMODX_URL}-cstrike-linux.tar.gz -O amxmodx-cstrike.tar.gz && \
 	printf '%s  %s\n' \
 		997baeb7ef3842dab3e034d82dc651ebfe560c23b158adce660a6b97976b4e2b rehlds.zip \
 		457f5c96a4d10280fcad47f106cbd5be86363a47df1ccab91c514e9d1bc6fd18 regamedll.zip \
@@ -132,22 +136,27 @@ RUN mkdir -p /opt/cs16-rehlds /opt/cs16-regamedll /opt/cs16-addons && \
 	echo "linux addons/amxmodx/dlls/amxmodx_mm_i386.so" > /opt/cs16-addons/addons/metamod/plugins.ini && \
 	sed -i -E '/^amx_(scrollmsg|imessage) /d' /opt/cs16-addons/addons/amxmodx/configs/amxx.cfg
 
-FROM cs16-downloads AS cs16
-
-COPY apps/match-cs16 /opt/match-cs16
-COPY apps/access-amxmodx /opt/access-amxmodx
-RUN cd /opt/cs16-addons/addons/amxmodx/scripting && \
-	./amxxpc /opt/match-cs16/fivestack_match.sma -o/opt/match-cs16/fivestack_match.amxx && \
-	./amxxpc /opt/access-amxmodx/fivestack_access.sma -o/opt/access-amxmodx/fivestack_access.amxx && \
-	test -s /opt/match-cs16/fivestack_match.amxx && \
-	test -s /opt/access-amxmodx/fivestack_access.amxx
-
 # The last release's CS 1.6 files; releases before them have empty folders.
 FROM ghcr.io/5stackgg/game-server-css:latest AS cs16-previous
 
-RUN mkdir -p /opt/cs16-rehlds /opt/cs16-regamedll /opt/cs16-addons /opt/match-cs16 /opt/access-amxmodx
+RUN rm -rf /opt/match-cs16 /opt/access-amxmodx && \
+	mkdir -p /opt/cs16-rehlds /opt/cs16-regamedll /opt/cs16-addons
 
-FROM ${CS16_STAGE} AS cs16-files
+FROM ${CS16_STAGE} AS cs16
+
+# Our own plugins are always compiled from this release's source. Only a last
+# release from before CS 1.6 has no compiler, and then no CS 1.6 server starts.
+# The compiler reports a missing include but exits 0 and writes a file.
+COPY apps/match-cs16 /opt/match-cs16
+COPY apps/access-amxmodx /opt/access-amxmodx
+RUN if [ ! -d /opt/cs16-addons/addons ]; then exit 0; fi && \
+	cd /opt/cs16-addons/addons/amxmodx/scripting && \
+	{ ./amxxpc /opt/match-cs16/fivestack_match.sma -o/opt/match-cs16/fivestack_match.amxx && \
+	./amxxpc /opt/access-amxmodx/fivestack_access.sma -o/opt/access-amxmodx/fivestack_access.amxx; } > /tmp/amxxpc.log; \
+	cat /tmp/amxxpc.log && \
+	! grep -E ' error [0-9]+:' /tmp/amxxpc.log && \
+	test -s /opt/match-cs16/fivestack_match.amxx && \
+	test -s /opt/access-amxmodx/fivestack_access.amxx
 
 # New stage for creating the zip file
 FROM debian:bookworm-slim AS zip-creator
@@ -258,11 +267,11 @@ RUN mkdir -p /opt/csgo-metamod /opt/csgo-sourcemod /opt/csgo-no-lobby-reservatio
 
 COPY --from=sourcemod-plugins /opt/match-css /opt/match-css
 COPY --from=sourcemod-plugins /opt/access-sourcemod /opt/access-sourcemod
-COPY --from=cs16-files /opt/cs16-rehlds /opt/cs16-rehlds
-COPY --from=cs16-files /opt/cs16-regamedll /opt/cs16-regamedll
-COPY --from=cs16-files /opt/cs16-addons /opt/cs16-addons
-COPY --from=cs16-files /opt/match-cs16 /opt/match-cs16
-COPY --from=cs16-files /opt/access-amxmodx /opt/access-amxmodx
+COPY --from=cs16 /opt/cs16-rehlds /opt/cs16-rehlds
+COPY --from=cs16 /opt/cs16-regamedll /opt/cs16-regamedll
+COPY --from=cs16 /opt/cs16-addons /opt/cs16-addons
+COPY --from=cs16 /opt/match-cs16 /opt/match-cs16
+COPY --from=cs16 /opt/access-amxmodx /opt/access-amxmodx
 
 COPY shared/cfg /opt/server-cfg
 COPY apps/counterstrikesharp/cfg /opt/server-cfg

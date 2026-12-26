@@ -11,7 +11,7 @@ game="${INSTANCE_SERVER_DIR}/${GAME_DIR}"
 own="/opt/custom-plugins"
 node="${NODE_PLUGINS_DIR:-/opt/node-plugins}"
 
-if [ ! -e /opt/cs16-rehlds/hlds_linux ]; then
+if [ ! -e /opt/cs16-rehlds/hlds_linux ] || [ ! -e /opt/access-amxmodx/fivestack_access.amxx ]; then
   echo "This game server release has no CS 1.6 files. Update the game server plugin." >&2
   exit 1
 fi
@@ -67,13 +67,12 @@ fi
 # models or sounds share their folders with the game's.
 cp -rsn "$own/." "$game"
 
-# The access plugin's saved list, which it starts with on every map: closed to
-# everyone until the panel sends the real one.
-list="$game/${GAME_MOD}/data/5stack-access.txt"
-rm -f "$list"
+# The access plugin lets in nobody but the panel's list, and nobody at all until
+# it has it. After the server's own files, which can hold copies of these two.
+rm -f "$game/${GAME_MOD}/data/5stack-restricted" "$game/${GAME_MOD}/data/5stack-access.txt"
 if [ "$ACCESS_RESTRICTED" = "true" ]; then
-  mkdir -p "${list%/*}"
-  printf 'none 1 0\n%s\n' "This server is still loading who may join. Try again in a minute." > "$list"
+  mkdir -p "$game/${GAME_MOD}/data"
+  touch "$game/${GAME_MOD}/data/5stack-restricted"
 fi
 
 # These two outlive the pod.

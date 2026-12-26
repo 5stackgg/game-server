@@ -261,17 +261,20 @@ run_setup setup-cs16.sh GAME_ID=90 ENABLED_PLUGINS=""
 grep -q "wanted" "$configs/plugins-5stack.ini" && fail "plugins-5stack.ini still lists it"
 
 echo "CS 1.6 starts a restricted server closed, and only that one"
-list="$game/addons/amxmodx/data/5stack-access.txt"
-put "$own/addons/amxmodx/data/5stack-access.txt" "none 1 0"
+data="$game/addons/amxmodx/data"
+put "$own/addons/amxmodx/data/5stack-restricted"
+put "$own/addons/amxmodx/data/5stack-access.txt" "old 1 0"
 run_setup setup-cs16.sh GAME_ID=90
-if [ -e "$list" ] || [ -L "$list" ]; then
-  fail "an open server starts closed"
-fi
+for file in 5stack-restricted 5stack-access.txt; do
+  if [ -e "$data/$file" ] || [ -L "$data/$file" ]; then
+    fail "an open server starts with $file"
+  fi
+done
 run_setup setup-cs16.sh GAME_ID=90 ACCESS_RESTRICTED=true
-[ "$(head -n 1 "$list")" = "none 1 0" ] || fail "a restricted server starts open"
-[ "$(wc -l < "$list")" -eq 2 ] || fail "the list has something other than what a refused player reads"
-[ -L "$list" ] && fail "the closed list was written to the server's own folder"
-rm -rf "$own/addons/amxmodx/data/5stack-access.txt"
+[ -f "$data/5stack-restricted" ] && [ ! -L "$data/5stack-restricted" ] || fail "a restricted server starts open"
+[ -e "$data/5stack-access.txt" ] && fail "a restricted server starts with a list the panel did not send"
+grep -q '"/5stack-restricted"' "$REPO_DIR/apps/access-amxmodx/fivestack_access.sma" || fail "the access plugin reads another file"
+rm -f "$own/addons/amxmodx/data"/5stack-*
 
 echo "CS 1.6 says so when the release has no files for it"
 mv "$work/opt/cs16-rehlds/hlds_linux" "$work/hlds_linux"

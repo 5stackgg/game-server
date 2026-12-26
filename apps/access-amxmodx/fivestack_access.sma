@@ -20,6 +20,9 @@
 #define MAX_VERSION 32
 #define MAX_MESSAGE 192
 
+// The last line of a saved list. A player's ID starts with a digit.
+#define LIST_END "end"
+
 // How long Steam may take to vouch for a player.
 #define VALIDATE_SECONDS 30.0
 
@@ -87,7 +90,8 @@ public plugin_init()
 	g_mutes = TrieCreate();
 	g_staged = TrieCreate();
 
-	// A map change starts this plugin over, so the list waits in a file.
+	// A map change starts this plugin over, so the list waits in a file. Without
+	// one, a server setup-cs16.sh marked as restricted is closed.
 	get_datadir(g_file, charsmax(g_file));
 	add(g_file, charsmax(g_file), "/5stack-access.txt");
 	loadList();
@@ -228,6 +232,8 @@ addEntry(Trie:list, const entry[])
 	}
 }
 
+// Into a new file first, which takes the old one's place only once all of it
+// can be read back: a full disk leaves the last good list.
 saveList()
 {
 	new temp[140];
@@ -250,39 +256,72 @@ saveList()
 		TrieIterNext(iter);
 	}
 	TrieIterDestroy(iter);
+	fprintf(file, "%s^n", LIST_END);
 	fclose(file);
-	rename_file(temp, g_file, 1);
+
+	new Trie:written = TrieCreate();
+	new version[MAX_VERSION], message[MAX_MESSAGE], bool:restricted;
+	if (readList(temp, written, version, message, restricted) && equal(version, g_version))
+	{
+		rename_file(temp, g_file, 1);
+	}
+	else
+	{
+		log_amx("Could not write all of %s", temp);
+		delete_file(temp);
+	}
+	TrieDestroy(written);
 }
 
 loadList()
 {
-	new file = fopen(g_file, "rt");
-	if (!file)
+	new marker[128];
+	get_datadir(marker, charsmax(marker));
+	add(marker, charsmax(marker), "/5stack-restricted");
+	if (file_exists(marker))
 	{
-		return;
+		g_restricted = true;
+		copy(g_message, charsmax(g_message), "This server is still loading who may join. Try again in a minute.");
 	}
 
-	new line[MAX_MESSAGE], version[MAX_VERSION], restricted[4], count[12];
-	fgets(file, line, charsmax(line));
-	parse(line, version, charsmax(version), restricted, charsmax(restricted), count, charsmax(count));
-	fgets(file, g_message, charsmax(g_message));
-	trim(g_message);
-	while (fgets(file, line, charsmax(line)))
-	{
-		trim(line);
-		addEntry(g_list, line);
-	}
-	fclose(file);
-
-	g_restricted = str_to_num(restricted) != 0;
-
-	// Without all of it, wait for the panel to send it again.
-	if (!version[0] || TrieGetSize(g_list) != str_to_num(count))
+	new version[MAX_VERSION], message[MAX_MESSAGE], bool:restricted;
+	if (!readList(g_file, g_list, version, message, restricted))
 	{
 		TrieClear(g_list);
 		return;
 	}
 	copy(g_version, charsmax(g_version), version);
+	copy(g_message, charsmax(g_message), message);
+	g_restricted = restricted;
+}
+
+// Whether the file has a whole list.
+bool:readList(const path[], Trie:list, version[MAX_VERSION], message[MAX_MESSAGE], &bool:restricted)
+{
+	new file = fopen(path, "rt");
+	if (!file)
+	{
+		return false;
+	}
+
+	new line[MAX_MESSAGE], flag[4], count[12], bool:ended;
+	fgets(file, line, charsmax(line));
+	parse(line, version, charsmax(version), flag, charsmax(flag), count, charsmax(count));
+	fgets(file, message, charsmax(message));
+	trim(message);
+	while (!ended && fgets(file, line, charsmax(line)))
+	{
+		trim(line);
+		ended = bool:equal(line, LIST_END);
+		if (!ended)
+		{
+			addEntry(list, line);
+		}
+	}
+	fclose(file);
+
+	restricted = str_to_num(flag) != 0;
+	return ended && version[0] && TrieGetSize(list) == str_to_num(count);
 }
 
 public client_connect(id)
