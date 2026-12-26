@@ -109,6 +109,24 @@ for enabled in "retakes-allocator@1.2.0" "pro-retakes@1.2.0"; do
   teardown
 done
 
+echo "link_plugins links a file an unselected plugin also ships"
+for enabled in inventory-simulator retakes; do
+  setup
+  shared="addons/swiftlys2/plugins/Shared.dll"
+  echo "SHARED" > "$workdir/plugins/$shared"
+  printf 'inventory-simulator\t3.1.0\t%s\nretakes\t1.2.0\t%s\n' "$shared" "$shared" \
+    >> "$workdir/plugins/.5stack-plugins/index"
+  ENABLED_PLUGINS="$enabled@1.0.0" \
+    link_plugins "$workdir/plugins" "$workdir/instance/game/csgo" > /dev/null 2>&1
+  assert_equals "$(cat "$workdir/instance/game/csgo/$shared" 2>/dev/null)" \
+    "SHARED" "the file $enabled shares with an unselected plugin was not linked"
+  ENABLED_PLUGINS="other@1.0.0"
+  assert_equals "$(plugin_skip_list "$workdir/plugins" | grep -cxF "$shared")" "1" \
+    "a file no selected plugin ships was not left out exactly once"
+  unset ENABLED_PLUGINS
+  teardown
+done
+
 echo "link_plugins links nothing managed when no mode is selected"
 setup
 ENABLED_PLUGINS="" \

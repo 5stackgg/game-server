@@ -69,7 +69,7 @@ fi
 
 if [ -d "${INSTANCE_SERVER_DIR}/csgo/addons/sourcemod/configs" ]; then
   if [ "$(ls -A "${INSTANCE_SERVER_DIR}/csgo/addons/sourcemod/configs")" ]; then
-    cp -r "${INSTANCE_SERVER_DIR}/csgo/addons/sourcemod/configs/." "/opt/custom-plugins/addons/sourcemod/configs"
+    cp -rn "${INSTANCE_SERVER_DIR}/csgo/addons/sourcemod/configs/." "/opt/custom-plugins/addons/sourcemod/configs"
   fi
   rm -rf "${INSTANCE_SERVER_DIR}/csgo/addons/sourcemod/configs"
 fi

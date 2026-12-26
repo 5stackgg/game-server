@@ -195,6 +195,16 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
     has_arg "$(launch_args "$server_sh" 740 "" 20000 20001 20002)" "+tv_port1"; then
     fail "$name set a TV 1 port on csgo"
   fi
+
+  echo "$name starts only CS2 with -dev"
+  for ports in "27015 27020" "20000 20001 20002" "30000 30001"; do
+    if [ "$(count_arg "$(launch_args "$server_sh" 730 Ranked $ports)" "-dev")" != "1" ]; then
+      fail "$name did not start CS2 on $ports with -dev once"
+    fi
+  done
+  if has_arg "$(launch_args "$server_sh" 740 Custom)" "-dev"; then
+    fail "$name starts CS:GO with -dev"
+  fi
 done
 
 if [ "$failures" -gt 0 ]; then
