@@ -18,8 +18,8 @@ fi
 echo "---Update SteamCMD---"
 "${STEAMCMD_DIR}/steamcmd.sh" +login "${STEAM_USER}" "${STEAM_PASSWORD}" +quit
 
-GAME_NAME="CS2"
-[ "${GAME_ID}" = "740" ] && GAME_NAME="CS:GO"
+# shellcheck source=game.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/game.sh"
 
 if [ -n "${BUILD_ID:-}" ] && [ -z "${BUILD_BRANCH:-}" ]; then
     echo "Pinned to build ${BUILD_ID} without its Steam branch. Update the panel, then retry. Exiting."
@@ -27,8 +27,12 @@ if [ -n "${BUILD_ID:-}" ] && [ -z "${BUILD_BRANCH:-}" ]; then
 fi
 
 # Every build a node can pin is one of Steam's branches. Steam keeps the last
-# branch it installed, so leaving a pin has to name public.
-BRANCH="${BUILD_BRANCH:-public}"
+# branch it installed, so leaving a pin has to name the game's own.
+BRANCH="${BUILD_BRANCH:-${GAME_BRANCH}}"
+
+# App 90 is Half-Life's server for every GoldSrc game, so it has to be told which.
+APP_CONFIG=()
+[ "${GAME_ID}" = "90" ] && APP_CONFIG=(+app_set_config 90 mod cstrike)
 
 # Pins used to be downloaded beside the install, which left a stub appmanifest,
 # a track file and a second copy of the depots. Dropping the stub makes steamcmd
@@ -52,11 +56,23 @@ steam_update() {
             *"Success! App '${GAME_ID}'"*) RESULT="installed" ;;
             *"state is 0x202"* | *"ot enough disk space"*) RESULT="no space" ;;
         esac
-    done < <("${STEAMCMD_DIR}/steamcmd.sh" +force_install_dir "${BASE_SERVER_DIR}" +login anonymous +app_update "${GAME_ID}" -beta "${BRANCH}" ${VALIDATE_ARG} +quit 2>&1)
+    done < <("${STEAMCMD_DIR}/steamcmd.sh" +force_install_dir "${BASE_SERVER_DIR}" +login anonymous "${APP_CONFIG[@]}" +app_update "${GAME_ID}" -beta "${BRANCH}" ${VALIDATE_ARG} +quit 2>&1)
+
+    # Steam can report app 90 installed with only Half-Life's own files there.
+    if [ "${GAME_ID}" = "90" ] && [ "${RESULT}" = "installed" ] && [ ! -f "${BASE_SERVER_DIR}/cstrike/liblist.gam" ]; then
+        RESULT="unfinished"
+    fi
 }
 
 echo "---Update Server To ${BRANCH}${BUILD_ID:+ (build ${BUILD_ID})}---"
 steam_update
+
+# App 90 can take Steam several runs before all of it is there.
+if [ "${GAME_ID}" = "90" ]; then
+    for _ in 1 2 3; do
+        [ "${RESULT}" = "unfinished" ] && steam_update
+    done
+fi
 
 # An anonymous login only gets the file lists of builds still on a Steam
 # branch, so patching from a build that has left them all is refused ("Access

@@ -1,10 +1,14 @@
 #!/bin/bash
 
-if [ "${GAME_ID}" = "740" ]; then
-  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  bash "${SCRIPT_DIR}/setup-csgo.sh"
-  exit $?
-fi
+case "${GAME_ID}" in
+  740 | 232330 | 90)
+    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    SETUP_SCRIPT="setup-csgo.sh"
+    [ "${GAME_ID}" = "90" ] && SETUP_SCRIPT="setup-cs16.sh"
+    bash "${SCRIPT_DIR}/${SETUP_SCRIPT}"
+    exit $?
+    ;;
+esac
 
 # A practice server runs the practice plugin instead of the match plugin, and
 # that plugin only ships in the SwiftlyS2 image. Booted here it would have no

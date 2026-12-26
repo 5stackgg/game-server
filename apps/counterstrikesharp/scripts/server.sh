@@ -6,9 +6,34 @@ source "${SCRIPT_DIR}/crash-report.sh"
 echo "---Prepare Server---"
 mkdir -p /root/.steam/sdk64
 cp -R "${STEAMCMD_DIR}/linux64/"* "/root/.steam/sdk64/"
+if [ "${GAME_ID}" = "232330" ] || [ "${GAME_ID}" = "90" ]; then
+    mkdir -p /root/.steam/sdk32
+    cp -R "${STEAMCMD_DIR}/linux32/"* "/root/.steam/sdk32/"
+fi
 
 echo "---Starting Server...--"
 cd ${INSTANCE_SERVER_DIR}
+
+# Written by setup when the server has no file for the map it was to start on.
+if [ -s .5stack-start-map ]; then
+    EXTRA_GAME_PARAMS="$(sed -E "s/(^| )\+map [^ ]+/\1+map $(cat .5stack-start-map)/" <<< "${EXTRA_GAME_PARAMS}")"
+fi
+
+# The match plugin's log, sent to the panel the way CS:GO sends its own.
+if [ "${SERVER_TYPE}" = "Ranked" ] && { [ "${GAME_ID}" = "232330" ] || [ "${GAME_ID}" = "90" ]; }; then
+    match_dir="${INSTANCE_SERVER_DIR}/cstrike/5stack-match"
+    rm -rf "${match_dir}"
+    mkdir -p "${match_dir}/log" "${match_dir}/addresses" "${match_dir}/backup"
+    "${SCRIPT_DIR}/match-log.sh" "${match_dir}" &
+fi
+
+# HLTV is a separate program there, so the server takes no TV port.
+# Its console otherwise prints every RCON message, password included.
+if [ "${GAME_ID}" = "90" ]; then
+    export LD_LIBRARY_PATH="${INSTANCE_SERVER_DIR}:${LD_LIBRARY_PATH}"
+    run_server "${INSTANCE_SERVER_DIR}/hlds_linux" -game cstrike -ip 0.0.0.0 -port ${SERVER_PORT} +sv_rcon_condebug 0 +rcon_password ${RCON_PASSWORD} ${EXTRA_GAME_PARAMS}
+    exit $?
+fi
 
 if [ "${GAME_ID}" = "740" ]; then
     # ensure 128 tickrate for 740
@@ -21,6 +46,9 @@ if [ "${GAME_ID}" = "740" ]; then
     esac
     SERVER_BINARY="${INSTANCE_SERVER_DIR}/srcds_linux"
     GAME_ARGS="-game csgo"
+elif [ "${GAME_ID}" = "232330" ]; then
+    SERVER_BINARY="${INSTANCE_SERVER_DIR}/srcds_linux"
+    GAME_ARGS="-game cstrike -console"
 else
     SERVER_BINARY="${INSTANCE_SERVER_DIR}/game/bin/linuxsteamrt64/cs2"
     GAME_ARGS="-dev"

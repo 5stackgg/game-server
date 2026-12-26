@@ -30,7 +30,12 @@ run_server() {
   printf '%s\n' "$@"
 }
 EOF
-  mkdir -p "$workdir/instance" "$workdir/steamcmd/linux64"
+  printf '#!/bin/bash\necho "match-log ${1##*/}"\n' > "$workdir/match-log.sh"
+  chmod +x "$workdir/match-log.sh"
+  mkdir -p "$workdir/instance" "$workdir/steamcmd/linux64" "$workdir/steamcmd/linux32"
+  if [ -n "${START_MAP:-}" ]; then
+    echo "$START_MAP" > "$workdir/instance/.5stack-start-map"
+  fi
 
   env -i PATH="$PATH" \
     GAME_ID="$game_id" \
@@ -81,6 +86,14 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
   if has_arg "$(launch_args "$server_sh" 740 Ranked)" "-allow_round_backup_files"; then
     fail "$name starts csgo with -allow_round_backup_files"
   fi
+
+  echo "$name starts on the map setup chose when the wanted one is missing"
+  for game_id in 740 232330 90; do
+    args="$(START_MAP=surf_mesa launch_args "$server_sh" "$game_id" Custom)"
+    if [ "$(arg_after "$args" "+map")" != "surf_mesa" ] || [ "$(arg_after "$args" "-maxplayers")" != "13" ]; then
+      fail "$name starts $game_id with: $(printf '%s' "$args" | tr '\n' ' ')"
+    fi
+  done
 
   echo "$name still passes the match's own params"
   args="$(launch_args "$server_sh" 730 Ranked)"
@@ -196,15 +209,49 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
     fail "$name set a TV 1 port on csgo"
   fi
 
+  echo "$name starts CS:S's own server at the game's tick rate"
+  args="$(launch_args "$server_sh" 232330 Custom)"
+  if [ "$(basename "$(printf '%s\n' "$args" | head -n 1)")" != "srcds_linux" ] ||
+    [ "$(arg_after "$args" "-game")" != "cstrike" ] ||
+    has_arg "$args" "-tickrate" || has_arg "$args" "+tv_port1" || ! has_arg "$args" "de_overpass"; then
+    fail "$name starts CS:S with: $(printf '%s' "$args" | tr '\n' ' ')"
+  fi
+
+  echo "$name starts CS 1.6's own server without the Source engine's options"
+  args="$(launch_args "$server_sh" 90 Custom)"
+  if [ "$(basename "$(printf '%s\n' "$args" | head -n 1)")" != "hlds_linux" ] ||
+    [ "$(arg_after "$args" "-game")" != "cstrike" ] ||
+    [ "$(arg_after "$args" "-port")" != "27015" ] ||
+    [ "$(arg_after "$args" "+rcon_password")" != "hunter2" ] ||
+    [ "$(arg_after "$args" "+sv_rcon_condebug")" != "0" ] ||
+    has_arg "$args" "+tv_port" || has_arg "$args" "-usercon" || ! has_arg "$args" "de_overpass"; then
+    fail "$name starts CS 1.6 with: $(printf '%s' "$args" | tr '\n' ' ')"
+  fi
+
+  for game_id in 232330 90; do
+    echo "$name sends the match log of game $game_id from a Ranked server only"
+    has_arg "$(launch_args "$server_sh" "$game_id" Ranked)" "match-log 5stack-match" ||
+      fail "$name does not send the match log of game $game_id"
+    has_arg "$(launch_args "$server_sh" "$game_id" Custom)" "match-log 5stack-match" &&
+      fail "$name sends a match log from a community server of game $game_id"
+  done
+  for game_id in 730 740; do
+    has_arg "$(launch_args "$server_sh" "$game_id" Ranked)" "match-log 5stack-match" &&
+      fail "$name sends a match log for game $game_id, which sends its own"
+  done
+
   echo "$name starts only CS2 with -dev"
   for ports in "27015 27020" "20000 20001 20002" "30000 30001"; do
     if [ "$(count_arg "$(launch_args "$server_sh" 730 Ranked $ports)" "-dev")" != "1" ]; then
       fail "$name did not start CS2 on $ports with -dev once"
     fi
   done
-  if has_arg "$(launch_args "$server_sh" 740 Custom)" "-dev"; then
-    fail "$name starts CS:GO with -dev"
-  fi
+  # The Source engine turns sv_cheats on in developer mode.
+  for game_id in 740 232330 90; do
+    if has_arg "$(launch_args "$server_sh" "$game_id" Custom)" "-dev"; then
+      fail "$name starts game $game_id with -dev"
+    fi
+  done
 done
 
 if [ "$failures" -gt 0 ]; then

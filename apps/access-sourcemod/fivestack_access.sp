@@ -1,0 +1,367 @@
+// Who may join a CS:GO or CS:S community server, and who may do what on it, as
+// the 5Stack panel has it. The panel sends the list over RCON and compares its
+// version with every ping, so nothing here is set by hand. Admins written in
+// the server's own files keep what they have. Bans are made on the panel.
+
+#include <sourcemod>
+
+#pragma semicolon 1
+#pragma newdecls required
+
+#define VERSION "1.0.0"
+
+// A player is the two halves of STEAM_x:y:z, y and then z in base 36.
+#define MAX_ID 16
+#define MAX_ENTRY 32
+#define MAX_VERSION 32
+#define MAX_MESSAGE 192
+
+// How long Steam may take to vouch for a player.
+#define VALIDATE_SECONDS 30.0
+
+public Plugin myinfo =
+{
+	name = "5Stack Access",
+	author = "5Stack.gg",
+	description = "Who may join and moderate, from the 5Stack panel",
+	version = VERSION,
+	url = "https://5stack.gg"
+};
+
+// The list in force, and the one being received.
+StringMap g_List;
+StringMap g_Staged;
+char g_Version[MAX_VERSION] = "none";
+char g_StagedVersion[MAX_VERSION];
+char g_Message[MAX_MESSAGE];
+char g_StagedMessage[MAX_MESSAGE];
+bool g_Restricted;
+
+// What a level may do, each on top of the one before. Never bans, cvars, RCON,
+// the server password or root.
+static const int LEVEL_FLAGS[] =
+{
+	0,
+	ADMFLAG_GENERIC | ADMFLAG_KICK | ADMFLAG_SLAY | ADMFLAG_CHAT,
+	ADMFLAG_CHANGEMAP | ADMFLAG_VOTE,
+	ADMFLAG_CONFIG | ADMFLAG_CHEATS | ADMFLAG_CUSTOM1 | ADMFLAG_CUSTOM2 | ADMFLAG_CUSTOM3
+		| ADMFLAG_CUSTOM4 | ADMFLAG_CUSTOM5 | ADMFLAG_CUSTOM6
+};
+
+// Surf's zone and record commands ask for RCON rights, which nobody gets here:
+// the highest level edits zones without them.
+static const char SURF_COMMANDS[][] =
+{
+	"sm_zones", "sm_addzone", "sm_mapzones", "sm_delzone", "sm_deletezone", "sm_deleteallzones",
+	"sm_modifier", "sm_addspawn", "sm_delspawn", "sm_zoneedit", "sm_editzone", "sm_modifyzone",
+	"sm_hookzone", "sm_tptozone", "sm_settier", "sm_setmaptier", "sm_dumpzones", "sm_editmi",
+	"sm_recalcmap", "sm_maptimer_checkpoints", "sm_delete", "sm_deleterecord", "sm_deleterecords",
+	"sm_deleteall", "sm_deletereplay", "shavit_admin"
+};
+
+public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
+{
+	g_List = new StringMap();
+	g_Staged = new StringMap();
+	return APLRes_Success;
+}
+
+public void OnPluginStart()
+{
+	RegServerCmd("fivestack_access_status", Command_Status, "The list this server has");
+	RegServerCmd("fivestack_access_begin", Command_Begin, "Starts a new list from the panel");
+	RegServerCmd("fivestack_access_add", Command_Add, "Adds players to the new list");
+	RegServerCmd("fivestack_access_remove", Command_Remove, "Takes players off the new list");
+	RegServerCmd("fivestack_access_message", Command_Message, "What a refused player reads");
+	RegServerCmd("fivestack_access_commit", Command_Commit, "Puts the new list in force");
+
+	// Left by setup-csgo.sh on a restricted server: closed until a list is in force.
+	char marker[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, marker, sizeof(marker), "data/5stack-restricted");
+	if (FileExists(marker))
+	{
+		g_Restricted = true;
+		g_Message = "This server is still loading who may join. Try again in a minute.";
+	}
+
+	RequestFrame(AddSurfOverrides);
+}
+
+public Action Command_Status(int args)
+{
+	PrintToServer("fivestack_access %s %s", VERSION, g_Version);
+	return Plugin_Handled;
+}
+
+// The new list starts as a copy of the one in force when the panel sends only
+// what changed since.
+public Action Command_Begin(int args)
+{
+	char base[MAX_VERSION];
+	GetCmdArg(1, g_StagedVersion, sizeof(g_StagedVersion));
+	GetCmdArg(2, base, sizeof(base));
+
+	delete g_Staged;
+	g_Staged = !StrEqual(base, "none") && StrEqual(base, g_Version) ? g_List.Clone() : new StringMap();
+	g_StagedMessage[0] = '\0';
+	return Plugin_Handled;
+}
+
+public Action Command_Add(int args)
+{
+	if (!IsForStaged())
+	{
+		return Plugin_Handled;
+	}
+
+	char entry[MAX_ENTRY];
+	char parts[3][MAX_ID];
+	for (int i = 2; i <= args; i++)
+	{
+		GetCmdArg(i, entry, sizeof(entry));
+		int count = ExplodeString(entry, "-", parts, sizeof(parts), sizeof(parts[]));
+		int level = count > 1 ? StringToInt(parts[1]) : 0;
+		int immunity = count > 2 ? StringToInt(parts[2]) : 0;
+		if (parts[0][0] != '\0' && level >= 0 && level < sizeof(LEVEL_FLAGS))
+		{
+			g_Staged.SetValue(parts[0], level | (immunity << 8));
+		}
+	}
+	return Plugin_Handled;
+}
+
+public Action Command_Remove(int args)
+{
+	if (!IsForStaged())
+	{
+		return Plugin_Handled;
+	}
+
+	char id[MAX_ID];
+	for (int i = 2; i <= args; i++)
+	{
+		GetCmdArg(i, id, sizeof(id));
+		g_Staged.Remove(id);
+	}
+	return Plugin_Handled;
+}
+
+public Action Command_Message(int args)
+{
+	if (IsForStaged())
+	{
+		GetCmdArg(2, g_StagedMessage, sizeof(g_StagedMessage));
+	}
+	return Plugin_Handled;
+}
+
+public Action Command_Commit(int args)
+{
+	char restricted[4], count[12];
+	GetCmdArg(2, restricted, sizeof(restricted));
+	GetCmdArg(3, count, sizeof(count));
+
+	if (!IsForStaged() || args < 3 || g_Staged.Size != StringToInt(count))
+	{
+		PrintToServer("fivestack_access bad %d", g_Staged.Size);
+		return Plugin_Handled;
+	}
+
+	delete g_List;
+	g_List = g_Staged;
+	g_Staged = new StringMap();
+	g_Version = g_StagedVersion;
+	g_StagedVersion[0] = '\0';
+	g_Message = g_StagedMessage;
+	g_Restricted = StringToInt(restricted) != 0;
+
+	DumpAdminCache(AdminCache_Admins, true);
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (!IsClientConnected(client))
+		{
+			continue;
+		}
+		if (IsClientAuthorized(client))
+		{
+			RefuseUnlisted(client);
+		}
+		else if (IsClientInGame(client))
+		{
+			ValidateLater(client);
+		}
+	}
+
+	PrintToServer("fivestack_access ok %s", g_Version);
+	return Plugin_Handled;
+}
+
+bool IsForStaged()
+{
+	char version[MAX_VERSION];
+	GetCmdArg(1, version, sizeof(version));
+	return version[0] != '\0' && StrEqual(version, g_StagedVersion);
+}
+
+public void OnClientAuthorized(int client, const char[] auth)
+{
+	RefuseUnlisted(client);
+}
+
+// Someone Steam never vouches for is not authorized, so nothing above sees them.
+public void OnClientPutInServer(int client)
+{
+	if (!IsFakeClient(client))
+	{
+		ValidateLater(client);
+	}
+}
+
+void ValidateLater(int client)
+{
+	CreateTimer(VALIDATE_SECONDS, Timer_Validate, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
+}
+
+public Action Timer_Validate(Handle timer, int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client && !IsClientAuthorized(client))
+	{
+		RefuseUnlisted(client, false);
+	}
+	return Plugin_Stop;
+}
+
+// The ID of someone Steam has not vouched for is only what they say it is.
+void RefuseUnlisted(int client, bool vouched = true)
+{
+	if (!g_Restricted || IsFakeClient(client) || IsClientSourceTV(client) || IsClientInKickQueue(client))
+	{
+		return;
+	}
+
+	int account = vouched ? GetSteamAccountID(client, false) : 0;
+	char id[MAX_ID];
+	if (account)
+	{
+		AccountToId(account, id, sizeof(id));
+		if (g_List.ContainsKey(id))
+		{
+			return;
+		}
+	}
+
+	LogMessage("%L is not on the panel's list for this server", client);
+	KickClient(client, "%s", g_Message);
+}
+
+public void OnRebuildAdminCache(AdminCachePart part)
+{
+	if (part == AdminCache_Overrides)
+	{
+		RequestFrame(AddSurfOverrides);
+	}
+	else if (part == AdminCache_Admins)
+	{
+		AddAdmins();
+	}
+}
+
+void AddAdmins()
+{
+	StringMapSnapshot ids = g_List.Snapshot();
+	char id[MAX_ID], identity[MAX_ENTRY];
+	for (int i = 0; i < ids.Length; i++)
+	{
+		int value;
+		ids.GetKey(i, id, sizeof(id));
+		g_List.GetValue(id, value);
+		if (!value)
+		{
+			continue;
+		}
+
+		FormatEx(identity, sizeof(identity), "STEAM_1:%c:%d", id[0], StringToInt(id[1], 36));
+		AdminId admin = FindAdminByIdentity(AUTHMETHOD_STEAM, identity);
+		if (admin == INVALID_ADMIN_ID)
+		{
+			admin = CreateAdmin("5Stack panel");
+			if (!admin.BindIdentity(AUTHMETHOD_STEAM, identity))
+			{
+				RemoveAdmin(admin);
+				continue;
+			}
+		}
+
+		int flags;
+		for (int level = value & 0xFF; level > 0; level--)
+		{
+			flags |= LEVEL_FLAGS[level];
+		}
+		admin.SetBitFlags(flags, true);
+		if (admin.ImmunityLevel < value >> 8)
+		{
+			admin.ImmunityLevel = value >> 8;
+		}
+	}
+	delete ids;
+}
+
+// A frame after the rebuild, because the first to set a command keeps it and the
+// server's own admin_overrides.cfg goes first.
+public void AddSurfOverrides(any data)
+{
+	int flags;
+	for (int i = 0; i < sizeof(SURF_COMMANDS); i++)
+	{
+		if (!GetCommandOverride(SURF_COMMANDS[i], Override_Command, flags))
+		{
+			AddCommandOverride(SURF_COMMANDS[i], Override_Command, ADMFLAG_CUSTOM1);
+		}
+	}
+}
+
+// Accounts over 31 bits are negative here, so the lowest bit is cut off without
+// keeping the sign.
+void AccountToId(int account, char[] id, int size)
+{
+	static const char DIGITS[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+	char reversed[MAX_ID];
+	int length;
+	int rest = account >>> 1;
+	do
+	{
+		reversed[length++] = DIGITS[rest % 36];
+		rest /= 36;
+	}
+	while (rest > 0);
+
+	int at;
+	id[at++] = (account & 1) ? '1' : '0';
+	while (length > 0 && at < size - 1)
+	{
+		id[at++] = reversed[--length];
+	}
+	id[at] = '\0';
+}
+
+public Action OnBanClient(int client, int time, int flags, const char[] reason, const char[] kick_message, const char[] command, any source)
+{
+	SayBansArePanelOnly(source);
+	return Plugin_Handled;
+}
+
+public Action OnBanIdentity(const char[] identity, int time, int flags, const char[] reason, const char[] command, any source)
+{
+	SayBansArePanelOnly(source);
+	return Plugin_Handled;
+}
+
+void SayBansArePanelOnly(any source)
+{
+	int client = source;
+	if (client > 0 && client <= MaxClients && IsClientInGame(client))
+	{
+		PrintToChat(client, "Bans are made on the panel.");
+	}
+}

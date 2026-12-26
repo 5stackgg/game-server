@@ -449,6 +449,28 @@ ensure_p2p_ice_disabled() {
   printf 'net_option P2P_Transport_ICE_Enable 0\n' >> "$file"
 }
 
+# CS:S and CS 1.6 get the cvars set in the panel as 5stack.cfg, from
+# write_plugin_configs. Their server.cfg has to run it, also one the server
+# brought itself, and it has to exist when the panel sets none.
+ensure_panel_cfg() {
+  local server_cfg="$1"
+  local panel_cfg="$2"
+
+  if [ ! -e "$panel_cfg" ]; then
+    : > "$panel_cfg"
+  fi
+
+  if grep -Eq '^[[:space:]]*exec[[:space:]]+"?5stack\.cfg' "$server_cfg"; then
+    return 0
+  fi
+
+  if [ -s "$server_cfg" ] && [ -n "$(tail -c 1 "$server_cfg")" ]; then
+    printf '\n' >> "$server_cfg"
+  fi
+
+  printf 'exec 5stack.cfg\n' >> "$server_cfg"
+}
+
 # The engine loads only the first libserver.so on the search path. With
 # Metamod's directly above SwiftlyS2's, Metamod loads and then takes SwiftlyS2's
 # as the game; the other way round Metamod never loads at all. So the line is
@@ -556,15 +578,10 @@ plugin_skip_list() {
   ' "$index" "$index"
 }
 
-link_plugins() {
+# Neither the index nor a dedicated server's workshop maps are plugin files.
+plugin_link_skips() {
   local plugins_root="$1"
-  local destination="$2"
 
-  if [ ! -d "$plugins_root" ]; then
-    return 0
-  fi
-
-  # Neither the index nor a dedicated server's workshop maps are plugin files.
   LINK_TREE_SKIP="|.5stack-plugins|.steamapps|"
 
   local file
@@ -576,8 +593,361 @@ link_plugins() {
   done <<EOF
 $(plugin_skip_list "$plugins_root")
 EOF
+}
+
+link_plugins() {
+  local plugins_root="$1"
+  local destination="$2"
+
+  if [ ! -d "$plugins_root" ]; then
+    return 0
+  fi
+
+  plugin_link_skips "$plugins_root"
 
   link_tree "$plugins_root" "$destination"
 
   LINK_TREE_SKIP=""
+}
+
+# The functions below serve the games with a single plugin framework: SourceMod,
+# or AMX Mod X on CS 1.6. GAME_MOD (game.sh) is its folder.
+
+# Gives a server its own copy of the configs its SourceMod plugins ship with.
+# Only what is missing is copied, so the server's edits survive a restart.
+copy_sourcemod_configs() {
+  local plugins_root="$1"
+  local own_root="$2"
+  local index="$plugins_root/.5stack-plugins/index"
+  local mod="${GAME_MOD:-addons/sourcemod}"
+
+  if [ ! -f "$index" ]; then
+    return 0
+  fi
+
+  local enabled=",$(printf '%s' "$ENABLED_PLUGINS" | sed 's/@[^,]*//g'),"
+  local slug version file
+  while IFS="$(printf '\t')" read -r slug version file; do
+    case "$file" in
+      # setup-cs16.sh lists the plugins to load itself.
+      addons/amxmodx/configs/plugins-*.ini) continue ;;
+      "$mod"/configs/*) ;;
+      # link_sourcemod_plugins links this one.
+      cfg/"${mod#addons/}"/*) continue ;;
+      # A folder of the plugin's own, such as cfg/cssdm.
+      cfg/*/*) ;;
+      *) continue ;;
+    esac
+
+    case "$enabled" in
+      *",$slug,"*) ;;
+      *) continue ;;
+    esac
+
+    if [ -f "$plugins_root/$file" ] && [ ! -e "$own_root/$file" ]; then
+      mkdir -p "$(dirname "$own_root/$file")"
+      # Never half a file: one that exists is not copied again.
+      if ! cp "$plugins_root/$file" "$own_root/$file.copying" ||
+        ! mv -f "$own_root/$file.copying" "$own_root/$file"; then
+        rm -f "$own_root/$file.copying"
+        echo "---Plugin Configs: could not copy ${file}---" >&2
+      fi
+    fi
+  done < "$index"
+}
+
+# The panel's plugin settings land in the server's own configs folder,
+# which outlives the pod. Each file it writes is listed here, and an edited one
+# is set aside, so clearing the settings brings the server's own file back.
+PANEL_CONFIGS_LIST=".5stack-panel-configs"
+
+panel_config_path() {
+  case "$1" in
+    *..*) return 1 ;;
+    "${GAME_MOD:-addons/sourcemod}"/configs/?*) return 0 ;;
+    # A plugin's cfg folder can be the server's own, linked in whole.
+    cfg/?*) return 0 ;;
+  esac
+
+  return 1
+}
+
+# A cfg file written into a folder of the pod never touches the server's own
+# copy, so only a folder linked in whole from the server's directory counts.
+panel_config_lands_in_own() {
+  local game_root="$1" own_root="$2" file="$3"
+
+  case "$file" in
+    cfg/?*) ;;
+    *) return 0 ;;
+  esac
+
+  local folder own
+  folder="$(realpath -m "$game_root/$(dirname "$file")")"
+  own="$(realpath -m "$own_root")"
+  case "$folder/" in
+    "$own"/*) return 0 ;;
+  esac
+
+  return 1
+}
+
+leave_out_of_plugin_configs() {
+  echo "---Plugin Configs: could not set aside the server's own $1, so the panel's settings are not used---" >&2
+  PLUGIN_CONFIGS="$(printf '%s' "$PLUGIN_CONFIGS" | base64 -d | jq -c --arg key "$1" 'del(.[$key])' | base64 -w0)"
+}
+
+restore_sourcemod_configs() {
+  local own_root="$1"
+  local list="$own_root/$PANEL_CONFIGS_LIST"
+
+  if [ ! -f "$list" ]; then
+    return 0
+  fi
+
+  local files=() file
+  while IFS= read -r file; do
+    if panel_config_path "$file"; then
+      files+=("$file")
+    fi
+  done < "$list"
+
+  # The copies go last: a boot cut short in here starts over with them intact.
+  local restored=() failed=()
+  for file in "${files[@]}"; do
+    if [ ! -e "$own_root/$file.before-panel" ]; then
+      rm -f "$own_root/$file"
+    elif ! cp "$own_root/$file.before-panel" "$own_root/$file.restoring" ||
+      ! mv -f "$own_root/$file.restoring" "$own_root/$file"; then
+      rm -f "$own_root/$file.restoring"
+      echo "---Plugin Configs: could not put back the server's own ${file}---" >&2
+      failed+=("$file")
+      continue
+    fi
+    restored+=("$file")
+  done
+
+  # Only what failed stays listed, for the next boot to try again. A copy goes
+  # only once its file is off the list.
+  if [ "${#failed[@]}" -gt 0 ]; then
+    if ! printf '%s\n' "${failed[@]}" > "$list.new" || ! mv -f "$list.new" "$list"; then
+      rm -f "$list.new"
+      return 0
+    fi
+  elif ! rm -f "$list"; then
+    return 0
+  fi
+
+  for file in "${restored[@]}"; do
+    rm -f "$own_root/$file.before-panel"
+  done
+}
+
+# Run right before write_plugin_configs, on files restore_sourcemod_configs
+# already put back. A file that cannot be set aside is taken out of
+# PLUGIN_CONFIGS, so the panel never overwrites the only copy of it.
+set_aside_sourcemod_configs() {
+  local plugins_root="$1"
+  local own_root="$2"
+  local game_root="$3"
+
+  if [ -z "$PLUGIN_CONFIGS" ]; then
+    return 0
+  fi
+
+  local list="$own_root/$PANEL_CONFIGS_LIST" file
+  while IFS= read -r file; do
+    if ! panel_config_path "$file" || ! panel_config_lands_in_own "$game_root" "$own_root" "$file"; then
+      continue
+    fi
+
+    # Listed means it could not be put back: its copy is the server's own file.
+    if grep -qxF -- "$file" "$list" 2>/dev/null; then
+      continue
+    fi
+
+    # A file that is still the plugin's own needs no copy, and would go stale.
+    rm -f "$own_root/$file.before-panel"
+    if [ -f "$own_root/$file" ] && ! cmp -s "$plugins_root/$file" "$own_root/$file"; then
+      if ! cp "$own_root/$file" "$own_root/$file.before-panel"; then
+        rm -f "$own_root/$file.before-panel"
+        leave_out_of_plugin_configs "$file"
+        continue
+      fi
+    fi
+
+    # Listed only once its copy exists, or a boot cut short would lose the file.
+    if ! printf '%s\n' "$file" >> "$list"; then
+      leave_out_of_plugin_configs "$file"
+    fi
+  done < <(printf '%s' "$PLUGIN_CONFIGS" | base64 -d 2>/dev/null | jq -r 'keys[]' 2>/dev/null)
+}
+
+# These games load plugins of their own framework only, and the node's store
+# holds CS2 plugins too, so only that framework's folders are linked. Its
+# configs folder is left out: the server's own configs folder is linked there,
+# and splitting it would stop the server's edits from landing in its own
+# directory. See
+# copy_sourcemod_configs for how plugin configs get there.
+link_sourcemod_plugins() {
+  local plugins_root="$1"
+  local destination="$2"
+
+  if [ ! -d "$plugins_root" ]; then
+    return 0
+  fi
+
+  plugin_link_skips "$plugins_root"
+  local mod="${GAME_MOD:-addons/sourcemod}"
+  LINK_TREE_SKIP="${LINK_TREE_SKIP}${mod}/configs|"
+
+  local dir
+  for dir in "$mod" "cfg/${mod#addons/}"; do
+    if [ -d "$plugins_root/$dir" ]; then
+      mkdir -p "$destination/$dir"
+      link_tree "$plugins_root/$dir" "$destination/$dir" "$dir"
+    fi
+  done
+
+  LINK_TREE_SKIP=""
+}
+
+# The panel's maps for the older games. GAME_MAPS is the rotation in play
+# order, GAME_MAPS_FILES the ones to download as base64 lines of
+# "<sha256> <size> <path>" under GAME_MAPS_URL. Players download the same
+# files, so a server has to run exactly them.
+#
+# Each map this puts in the server's folder is listed as
+# "<sha256> <size of the .bsp> <path>". Any other file is the server's own and is
+# never removed, only set aside as .own when the panel has a map of that name.
+GAME_MAPS_LIST=".5stack-maps"
+GAME_MAP_PATH_RE='^maps/[A-Za-z0-9_-]+\.bsp(\.bz2)?$'
+
+fetch_game_map() {
+  local sha="$1" path="$2" file="$3"
+
+  if ! curl -fsSL --retry 3 --connect-timeout 15 --speed-limit 1024 --speed-time 60 \
+    -o "$file.get" "${GAME_MAPS_URL}/${path}?v=${sha}"; then
+    echo "---Maps: could not download ${path}---" >&2
+  elif [ "$(sha256sum < "$file.get" | cut -d' ' -f1)" != "$sha" ]; then
+    echo "---Maps: ${path} did not arrive whole---" >&2
+  elif [ "${path%.bz2}" = "$path" ]; then
+    mv -f "$file.get" "$file.new"
+  elif ! bunzip2 -c < "$file.get" > "$file.new"; then
+    echo "---Maps: could not unpack ${path}---" >&2
+    rm -f "$file.new"
+  fi
+
+  rm -f "$file.get"
+}
+
+sync_game_maps() {
+  local own_root="$1"
+  local list="$own_root/$GAME_MAPS_LIST"
+  local wanted sha size path file
+
+  if [ -z "$GAME_MAPS_FILES" ] && [ ! -f "$list" ]; then
+    return 0
+  fi
+
+  if ! wanted="$(printf '%s' "$GAME_MAPS_FILES" | base64 -d 2>/dev/null)"; then
+    echo "---Maps: GAME_MAPS_FILES is not valid base64---" >&2
+    return 0
+  fi
+
+  mkdir -p "$own_root/maps"
+  rm -f "$own_root/maps"/*.bsp.get "$own_root/maps"/*.bsp.new
+  touch "$list"
+
+  # What left the rotation or changed in the panel goes. A file of another size
+  # was put there by hand, so it is the server's own from now on.
+  local kept=()
+  while read -r sha size path; do
+    if [[ ! "$path" =~ $GAME_MAP_PATH_RE ]]; then
+      continue
+    fi
+
+    file="$own_root/${path%.bz2}"
+    if [ "$(stat -c %s "$file" 2>/dev/null)" != "$size" ]; then
+      continue
+    fi
+    if grep -q "^$sha [0-9]* $path\$" <<< "$wanted"; then
+      kept+=("$sha $size $path")
+    else
+      rm -f "$file"
+    fi
+  done < "$list"
+  printf '%s\n' ${kept[@]+"${kept[@]}"} > "$list.new" && mv -f "$list.new" "$list"
+
+  local missing=()
+  while read -r sha size path; do
+    if [[ ! "$path" =~ $GAME_MAP_PATH_RE ]] || grep -q " $path\$" "$list"; then
+      continue
+    fi
+
+    file="$own_root/${path%.bz2}"
+    while [ "$(jobs -rp | wc -l)" -ge 4 ]; do
+      wait -n
+    done
+    fetch_game_map "$sha" "$path" "$file" &
+    missing+=("$sha $path")
+  done <<< "$wanted"
+  wait
+
+  local entry
+  for entry in ${missing[@]+"${missing[@]}"}; do
+    read -r sha path <<< "$entry"
+    file="$own_root/${path%.bz2}"
+
+    if [ -f "$file.new" ] && [ -e "$file" ] && ! cmp -s "$file.new" "$file"; then
+      echo "---Maps: the server's own ${path%.bz2} is set aside as ${file##*/}.own---"
+      mv --backup=numbered "$file" "$file.own" || continue
+    fi
+
+    # Listed first: a file that is there but not listed counts as the server's own.
+    if [ -f "$file.new" ] &&
+      printf '%s\n' "$sha $(stat -c %s "$file.new") $path" >> "$list" &&
+      mv -f "$file.new" "$file"; then
+      echo "---Maps: downloaded ${path%.bz2}---"
+    fi
+  done
+}
+
+# The rotation's maps this server has, one per line, in play order.
+playable_game_maps() {
+  local own_root="$1"
+  local map maps
+
+  read -ra maps <<< "$GAME_MAPS"
+  for map in ${maps[@]+"${maps[@]}"}; do
+    if [ -e "$own_root/maps/$map.bsp" ] || [ -e "$BASE_SERVER_DIR/$GAME_DIR/maps/$map.bsp" ]; then
+      printf '%s\n' "$map"
+    fi
+  done
+}
+
+# server.sh starts this map in place of one the server doesn't have: with no
+# map loaded nobody can join, and nothing says why.
+START_MAP_FILE=".5stack-start-map"
+
+set_start_map() {
+  local own_root="$1"
+  local playable="$2"
+  local wanted=""
+  local map_re=' \+map ([^ ]+) '
+
+  rm -f "$INSTANCE_SERVER_DIR/$START_MAP_FILE"
+  if [[ " $EXTRA_GAME_PARAMS " =~ $map_re ]]; then
+    wanted="${BASH_REMATCH[1]}"
+  fi
+
+  # A workshop path is the engine's to download.
+  if [ -z "$wanted" ] || [[ "$wanted" == */* ]] || [ -e "$own_root/maps/$wanted.bsp" ] ||
+    [ -e "$BASE_SERVER_DIR/$GAME_DIR/maps/$wanted.bsp" ]; then
+    return 0
+  fi
+
+  playable="${playable%%$'\n'*}"
+  echo "---Maps: ${wanted} is missing, starting on ${playable:-de_dust2}---" >&2
+  printf '%s\n' "${playable:-de_dust2}" > "$INSTANCE_SERVER_DIR/$START_MAP_FILE"
 }

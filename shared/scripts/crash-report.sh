@@ -25,11 +25,15 @@ SWIFTLY_CRASH_DIR="game/csgo/addons/swiftlys2/dumps/crashreport"
 
 CONSOLE_PIPE_DIR="/tmp"
 
+SHARED_SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 # Runs the server and, when it crashes, saves a report before the container
 # exits and takes /tmp with it. SIGUSR1 is how the panel stops a server.
 run_server() {
   local started_at
   started_at="$(date -u +%s)"
+
+  source "${SHARED_SCRIPTS_DIR}/game.sh"
 
   # Read up front: steam.inf is in the node's shared install, which a game
   # update can replace underneath a running server.
@@ -51,9 +55,9 @@ run_server() {
   # setsid puts the server in its own process group, so anything it leaves
   # behind holding the console can be stopped once it exits. The engine's
   # stdout is block buffered into a pipe, so without stdbuf a crash loses the
-  # last few KB of console, which is where the cause is. CS:GO's srcds_linux
-  # is 32-bit and cannot preload the 64-bit libstdbuf.
-  if [ "${GAME_ID}" = "740" ]; then
+  # last few KB of console, which is where the cause is. The older games'
+  # servers are 32-bit and cannot preload the 64-bit libstdbuf.
+  if [ "${GAME_32BIT}" = "true" ]; then
     setsid "$@" > "$console_pipe" 2>&1 &
   else
     setsid stdbuf -oL "$@" > "$console_pipe" 2>&1 &
@@ -227,14 +231,11 @@ write_crash_report() (
 )
 
 game_version() {
-  local steam_inf
+  local steam_inf="${INSTANCE_SERVER_DIR}/${GAME_DIR}/steam.inf"
 
-  for steam_inf in "${INSTANCE_SERVER_DIR}/game/csgo/steam.inf" "${INSTANCE_SERVER_DIR}/csgo/steam.inf"; do
-    if [ -f "$steam_inf" ]; then
-      sed -n 's/^PatchVersion=//p' "$steam_inf" | tr -d '\r'
-      return
-    fi
-  done
+  if [ -f "$steam_inf" ]; then
+    sed -n 's/^PatchVersion=//p' "$steam_inf" | tr -d '\r'
+  fi
 }
 
 redact_launch_params() {

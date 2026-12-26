@@ -54,6 +54,12 @@ jobs:
               - 'Directory.Build.props'
               - '.github/workflows/ci.yaml'
               - '.github/workflows/plugin-build.yaml'
+            # both images carry the CS:GO, CS:S and CS 1.6 plugins
+            older_games: &older_games
+              - 'apps/match-css/**'
+              - 'apps/match-cs16/**'
+              - 'apps/access-sourcemod/**'
+              - 'apps/access-amxmodx/**'
             # each game-server image builds its match plugin and the player
             # management plugin, and the SwiftlyS2 one the practice plugin as
             # well, so any of those source trees rebuilds it
@@ -61,11 +67,13 @@ jobs:
               - *shared
               - 'apps/counterstrikesharp/**'
               - 'apps/player-management-css/**'
+              - *older_games
             sw:
               - *shared
               - 'apps/swiftly/**'
               - 'apps/utility-sw/**'
               - 'apps/player-management-sw/**'
+              - *older_games
             validator:
               - 'apps/gamedata-validator/**'
               - 'shared/gamedata/**'
