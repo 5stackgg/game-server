@@ -90,6 +90,7 @@ run_setup() {
     BASE_SERVER_DIR="$workdir/base" \
     INSTANCE_SERVER_DIR="$workdir/instance" \
     ENABLED_PLUGINS="wanted@1.0.0,cs2-plugin@1.0.0" \
+    OLDER_GAMES="true" \
     "$@" \
     bash "$workdir/setup-csgo.sh" > /dev/null 2>&1
 }
@@ -412,6 +413,30 @@ echo "setup-csgo.sh links no node plugins on a Ranked server"
 run_setup SERVER_TYPE=Ranked
 if [ -e "$sm/plugins/wanted.smx" ] || [ -e "$sm/plugins/handplaced.smx" ]; then
   fail "a Ranked CS:GO server linked the node's plugins"
+fi
+
+echo "setup-csgo.sh adds nothing of the panel's while its older games are off"
+run_setup SERVER_TYPE=Casual
+cp "$own_configs/wanted/wanted.ini" "$workdir/before-off.ini"
+run_setup "${as_dedicated[@]}" PLUGIN_CONFIGS="$(panel_configs first)"
+run_setup "${as_dedicated[@]}" OLDER_GAMES= GAME_MAPS="surf_mesa" PLUGIN_CONFIGS="$(panel_configs second)"
+for added in \
+  "$sm/plugins/fivestack_access.smx" \
+  "$sm/plugins/wanted.smx" \
+  "$sm/plugins/handplaced.smx" \
+  "$sm/data/sqlite" \
+  "$own_configs/fresh/fresh.ini" \
+  "$workdir/instance/csgo/cfg/mapcycle.txt" \
+  "$workdir/instance/csgo/cfg/gamemode_custom_server.cfg"; do
+  if [ -L "$added" ] || { [ -e "$added" ] && [ "$added" != "$sm/data/sqlite" ]; }; then
+    fail "${added#"$workdir"/} is in the CS:GO server"
+  fi
+done
+if [ ! -e "$sm/plugins/basebans.smx" ]; then
+  fail "SourceMod's own bans are gone"
+fi
+if ! cmp -s "$own_configs/wanted/wanted.ini" "$workdir/before-off.ini"; then
+  fail "the server's own config did not come back"
 fi
 
 echo "setup-csgo.sh copies no plugin configs on a Ranked server"

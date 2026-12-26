@@ -84,7 +84,7 @@ boot() {
   rm -rf "$work/instance"
   mkdir -p "$work/instance"
   : > "$web/requests"
-  env -i PATH="$root/bin:$PATH" WEB="$web" GAME_ID="$game_id" SERVER_TYPE="$type" \
+  env -i PATH="$root/bin:$PATH" WEB="$web" GAME_ID="$game_id" SERVER_TYPE="$type" OLDER_GAMES="true" \
     BASE_SERVER_DIR="$work/base" INSTANCE_SERVER_DIR="$work/instance" \
     GAME_MAPS="$maps" GAME_MAPS_URL="https://panel/fastdl/game" \
     GAME_MAPS_FILES="$(printf '%s\n' "$files" | base64 -w0)" \

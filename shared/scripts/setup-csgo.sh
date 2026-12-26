@@ -12,6 +12,13 @@ echo "---Setup ${GAME_NAME} (${GAME_ID}) - Non Synlinkable Files and Directories
 SERVER_CFG_DIR="/opt/server-cfg"
 [ "$GAME_ID" = "232330" ] && SERVER_CFG_DIR="/opt/server-cfg/css"
 
+# The panel's access list, plugins and maps. A CS:GO server only has them where
+# the panel says so, with its older games feature on.
+PANEL_EXTRAS="false"
+if [ "$SERVER_TYPE" != "Ranked" ] && { [ "$GAME_ID" != "740" ] || [ "$OLDER_GAMES" = "true" ]; }; then
+  PANEL_EXTRAS="true"
+fi
+
 make_directories=(
   "${GAME_DIR}/cfg"
   "${GAME_DIR}/addons"
@@ -78,6 +85,9 @@ else
   if [ ! -e "/opt/custom-plugins/cfg/server.cfg" ]; then
     cp "${SERVER_CFG_DIR}/public.server.cfg" "/opt/custom-plugins/cfg/server.cfg"
   fi
+fi
+
+if [ "$PANEL_EXTRAS" = "true" ]; then
   # Who may join and moderate, from the panel.
   cp "/opt/access-sourcemod/fivestack_access.smx" "$INSTANCE_SERVER_DIR/${GAME_DIR}/addons/sourcemod/plugins/"
 fi
@@ -97,20 +107,21 @@ fi
 ln -s "/opt/custom-plugins/addons/sourcemod/configs" "${INSTANCE_SERVER_DIR}/${GAME_DIR}/addons/sourcemod/configs"
 
 # Plugins keep what players earned here, such as surf records.
-if [ "$SERVER_TYPE" != "Ranked" ]; then
+if [ "$PANEL_EXTRAS" = "true" ]; then
   mkdir -p "/opt/custom-plugins/addons/sourcemod/data/sqlite" "${INSTANCE_SERVER_DIR}/${GAME_DIR}/addons/sourcemod/data"
   rm -rf "${INSTANCE_SERVER_DIR}/${GAME_DIR}/addons/sourcemod/data/sqlite"
   ln -s "/opt/custom-plugins/addons/sourcemod/data/sqlite" "${INSTANCE_SERVER_DIR}/${GAME_DIR}/addons/sourcemod/data/sqlite"
 fi
 
-# Before the server's own files are linked, so new copies are linked with them.
+# Without the extras these two only take away what an earlier boot with them left.
 if [ "$SERVER_TYPE" != "Ranked" ]; then
   restore_sourcemod_configs "/opt/custom-plugins"
-  copy_sourcemod_configs "${NODE_PLUGINS_DIR:-/opt/node-plugins}" "/opt/custom-plugins"
+  sync_game_maps "/opt/custom-plugins"
 fi
 
-if [ "$SERVER_TYPE" != "Ranked" ]; then
-  sync_game_maps "/opt/custom-plugins"
+if [ "$PANEL_EXTRAS" = "true" ]; then
+  # Before the server's own files are linked, so new copies are linked with them.
+  copy_sourcemod_configs "${NODE_PLUGINS_DIR:-/opt/node-plugins}" "/opt/custom-plugins"
   maps="$(playable_game_maps "/opt/custom-plugins")"
   set_start_map "/opt/custom-plugins" "$maps"
   # Into the instance, where they win over the server's own.
@@ -131,7 +142,7 @@ create_symlinks "/opt/custom-plugins" "${INSTANCE_SERVER_DIR}/${GAME_DIR}"
 
 # SourceMod plugins installed on the node, after the server's own files so
 # those win. A Ranked server runs its match over RCON and loads none.
-if [ "$SERVER_TYPE" != "Ranked" ]; then
+if [ "$PANEL_EXTRAS" = "true" ]; then
   link_sourcemod_plugins "${NODE_PLUGINS_DIR:-/opt/node-plugins}" "${INSTANCE_SERVER_DIR}/${GAME_DIR}"
   # Bans are made on the panel. The server's own folder can hold a copy as well.
   rm -f "${INSTANCE_SERVER_DIR}/${GAME_DIR}/addons/sourcemod/plugins/basebans.smx"

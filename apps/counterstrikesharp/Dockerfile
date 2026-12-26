@@ -65,6 +65,71 @@ RUN sed -i "s/__RELEASE_VERSION__/${RELEASE_VERSION}/" apps/player-management-cs
 RUN dotnet publish -c Release apps/player-management-css/src/PlayerManagement.csproj -o /mod/release
 
 # New stage for creating the zip file
+# What only CS:S and CS 1.6 servers need, in a stage of its own: a CS2 change
+# never downloads or compiles it again.
+FROM sniper AS older-games
+
+RUN apt-get update && \
+	apt-get install -y --no-install-recommends wget ca-certificates unzip && \
+	rm -rf /var/lib/apt/lists/*
+
+ENV SOURCEMOD_URL=https://sm.alliedmods.net/smdrop/1.12/sourcemod-1.12.0-git7260-linux.tar.gz
+
+# CS 1.6. AMX Mod X loads the game's old plugins; ReAPI lets them reach ReHLDS.
+ENV REHLDS_URL=https://github.com/rehlds/ReHLDS/releases/download/3.15.0.896/rehlds-bin-3.15.0.896.zip
+ENV REGAMEDLL_URL=https://github.com/rehlds/ReGameDLL_CS/releases/download/5.30.0.814/regamedll-bin-5.30.0.814.zip
+ENV METAMOD_R_URL=https://github.com/rehlds/Metamod-R/releases/download/1.3.0.149/metamod-bin-1.3.0.149.zip
+ENV REAPI_URL=https://github.com/rehlds/ReAPI/releases/download/5.29.0.358/reapi-bin-5.29.0.358.zip
+ENV AMXMODX_URL=https://www.amxmodx.org/amxxdrop/1.9/amxmodx-1.9.0-git5303
+
+WORKDIR /tmp/older-games
+
+RUN mkdir -p /opt/cs16-rehlds /opt/cs16-regamedll /opt/cs16-addons sourcemod && \
+	wget -q $SOURCEMOD_URL -O sourcemod.tar.gz && \
+	wget -q $REHLDS_URL -O rehlds.zip && \
+	wget -q $REGAMEDLL_URL -O regamedll.zip && \
+	wget -q $METAMOD_R_URL -O metamod.zip && \
+	wget -q $REAPI_URL -O reapi.zip && \
+	wget -q ${AMXMODX_URL}-base-linux.tar.gz -O amxmodx.tar.gz && \
+	wget -q ${AMXMODX_URL}-cstrike-linux.tar.gz -O amxmodx-cstrike.tar.gz && \
+	printf '%s  %s\n' \
+		b01719e6143bc7d5bb63aae8086d031574da6ef838f041ba4b8ab72c8c75b888 sourcemod.tar.gz \
+		997baeb7ef3842dab3e034d82dc651ebfe560c23b158adce660a6b97976b4e2b rehlds.zip \
+		457f5c96a4d10280fcad47f106cbd5be86363a47df1ccab91c514e9d1bc6fd18 regamedll.zip \
+		ede7f59c4e0220afe8c02aa348a130cce527f87d36ffdb674e37a501ce57be94 metamod.zip \
+		f33a7435540bea8706db3fa948e51a85b511f5b18c383b97402a204dc5419195 reapi.zip \
+		1ed6898ced2c1fcf225c288b94effc19917e987b284e42911587738ee3c93699 amxmodx.tar.gz \
+		a2a5ef44bb366a90adf432c708ac49eb63b4b44d7b0de123e8cd52395d27b8e9 amxmodx-cstrike.tar.gz \
+		| sha256sum -c - && \
+	tar -xz -C sourcemod -f sourcemod.tar.gz && \
+	unzip -q rehlds.zip 'bin/linux32/*' -d rehlds && \
+	cp -R rehlds/bin/linux32/. /opt/cs16-rehlds && \
+	unzip -q regamedll.zip 'bin/linux32/cstrike/*' -d regamedll && \
+	cp -R regamedll/bin/linux32/cstrike/. /opt/cs16-regamedll && \
+	tar -xz -C /opt/cs16-addons -f amxmodx.tar.gz && \
+	tar -xz -C /opt/cs16-addons -f amxmodx-cstrike.tar.gz && \
+	unzip -qo metamod.zip 'addons/*' -d /opt/cs16-addons && \
+	unzip -qo reapi.zip 'addons/*' -d /opt/cs16-addons && \
+	echo "linux addons/amxmodx/dlls/amxmodx_mm_i386.so" > /opt/cs16-addons/addons/metamod/plugins.ini && \
+	sed -i -E '/^amx_(scrollmsg|imessage) /d' /opt/cs16-addons/addons/amxmodx/configs/amxx.cfg
+
+# The match commands CS:S and CS 1.6 lack: our own plugins, compiled here.
+COPY apps/match-css /opt/match-css
+COPY apps/match-cs16 /opt/match-cs16
+# Who may join and moderate the older games' community servers, from the panel.
+COPY apps/access-sourcemod /opt/access-sourcemod
+COPY apps/access-amxmodx /opt/access-amxmodx
+RUN cd /tmp/older-games/sourcemod/addons/sourcemod/scripting && \
+	./spcomp64 /opt/match-css/fivestack_match.sp -o/opt/match-css/fivestack_match.smx && \
+	./spcomp64 /opt/access-sourcemod/fivestack_access.sp -o/opt/access-sourcemod/fivestack_access.smx && \
+	cd /opt/cs16-addons/addons/amxmodx/scripting && \
+	./amxxpc /opt/match-cs16/fivestack_match.sma -o/opt/match-cs16/fivestack_match.amxx && \
+	./amxxpc /opt/access-amxmodx/fivestack_access.sma -o/opt/access-amxmodx/fivestack_access.amxx && \
+	test -s /opt/match-css/fivestack_match.smx && \
+	test -s /opt/match-cs16/fivestack_match.amxx && \
+	test -s /opt/access-sourcemod/fivestack_access.smx && \
+	test -s /opt/access-amxmodx/fivestack_access.amxx
+
 FROM debian:bookworm-slim AS zip-creator
 
 RUN apt-get update && \
@@ -125,13 +190,6 @@ ENV METAMOD_CSGO_URL=https://mms.alliedmods.net/mmsdrop/1.12/mmsource-1.12.0-git
 ENV SOURCEMOD_CSGO_URL=https://sm.alliedmods.net/smdrop/1.12/sourcemod-1.12.0-git7260-linux.tar.gz
 ENV NO_LOBBY_RESERVATION_URL=https://github.com/nuxencs/NoLobbyReservation/releases/download/v0.0.1/NoLobbyReservation.zip
 
-# CS 1.6. AMX Mod X loads the game's old plugins; ReAPI lets them reach ReHLDS.
-ENV REHLDS_URL=https://github.com/rehlds/ReHLDS/releases/download/3.15.0.896/rehlds-bin-3.15.0.896.zip
-ENV REGAMEDLL_URL=https://github.com/rehlds/ReGameDLL_CS/releases/download/5.30.0.814/regamedll-bin-5.30.0.814.zip
-ENV METAMOD_R_URL=https://github.com/rehlds/Metamod-R/releases/download/1.3.0.149/metamod-bin-1.3.0.149.zip
-ENV REAPI_URL=https://github.com/rehlds/ReAPI/releases/download/5.29.0.358/reapi-bin-5.29.0.358.zip
-ENV AMXMODX_URL=https://www.amxmodx.org/amxxdrop/1.9/amxmodx-1.9.0-git5303
-
 # steamcmd's 32-bit deps and .NET's libicu67 already ship in the sniper image
 # as i386 multiarch packages, so no lib32* / libicu-dev here.
 RUN apt-get update && \
@@ -178,42 +236,13 @@ RUN mkdir -p /opt/csgo-metamod /opt/csgo-sourcemod /opt/csgo-no-lobby-reservatio
 	unzip -q /tmp/no-lobby-reservation.zip -d /opt/csgo-no-lobby-reservation && \
 	rm /tmp/no-lobby-reservation.zip
 
-RUN mkdir -p /tmp/cs16 /opt/cs16-rehlds /opt/cs16-regamedll /opt/cs16-addons && \
-	cd /tmp/cs16 && \
-	wget -q $REHLDS_URL -O rehlds.zip && \
-	wget -q $REGAMEDLL_URL -O regamedll.zip && \
-	wget -q $METAMOD_R_URL -O metamod.zip && \
-	wget -q $REAPI_URL -O reapi.zip && \
-	wget -q ${AMXMODX_URL}-base-linux.tar.gz -O amxmodx.tar.gz && \
-	wget -q ${AMXMODX_URL}-cstrike-linux.tar.gz -O amxmodx-cstrike.tar.gz && \
-	unzip -q rehlds.zip 'bin/linux32/*' -d rehlds && \
-	cp -R rehlds/bin/linux32/. /opt/cs16-rehlds && \
-	unzip -q regamedll.zip 'bin/linux32/cstrike/*' -d regamedll && \
-	cp -R regamedll/bin/linux32/cstrike/. /opt/cs16-regamedll && \
-	tar -xz -C /opt/cs16-addons -f amxmodx.tar.gz && \
-	tar -xz -C /opt/cs16-addons -f amxmodx-cstrike.tar.gz && \
-	unzip -qo metamod.zip 'addons/*' -d /opt/cs16-addons && \
-	unzip -qo reapi.zip 'addons/*' -d /opt/cs16-addons && \
-	echo "linux addons/amxmodx/dlls/amxmodx_mm_i386.so" > /opt/cs16-addons/addons/metamod/plugins.ini && \
-	sed -i -E '/^amx_(scrollmsg|imessage) /d' /opt/cs16-addons/addons/amxmodx/configs/amxx.cfg && \
-	rm -rf /tmp/cs16
-
-# The match commands CS:S and CS 1.6 lack: our own plugins, compiled here.
-COPY apps/match-css /opt/match-css
-COPY apps/match-cs16 /opt/match-cs16
-# Who may join and moderate the older games' community servers, from the panel.
-COPY apps/access-sourcemod /opt/access-sourcemod
-COPY apps/access-amxmodx /opt/access-amxmodx
-RUN cd /opt/csgo-sourcemod/addons/sourcemod/scripting && \
-	./spcomp64 /opt/match-css/fivestack_match.sp -o/opt/match-css/fivestack_match.smx && \
-	./spcomp64 /opt/access-sourcemod/fivestack_access.sp -o/opt/access-sourcemod/fivestack_access.smx && \
-	cd /opt/cs16-addons/addons/amxmodx/scripting && \
-	./amxxpc /opt/match-cs16/fivestack_match.sma -o/opt/match-cs16/fivestack_match.amxx && \
-	./amxxpc /opt/access-amxmodx/fivestack_access.sma -o/opt/access-amxmodx/fivestack_access.amxx && \
-	test -s /opt/match-css/fivestack_match.smx && \
-	test -s /opt/match-cs16/fivestack_match.amxx && \
-	test -s /opt/access-sourcemod/fivestack_access.smx && \
-	test -s /opt/access-amxmodx/fivestack_access.amxx
+COPY --from=older-games /opt/cs16-rehlds /opt/cs16-rehlds
+COPY --from=older-games /opt/cs16-regamedll /opt/cs16-regamedll
+COPY --from=older-games /opt/cs16-addons /opt/cs16-addons
+COPY --from=older-games /opt/match-css /opt/match-css
+COPY --from=older-games /opt/match-cs16 /opt/match-cs16
+COPY --from=older-games /opt/access-sourcemod /opt/access-sourcemod
+COPY --from=older-games /opt/access-amxmodx /opt/access-amxmodx
 
 COPY shared/cfg /opt/server-cfg
 COPY apps/counterstrikesharp/cfg /opt/server-cfg
