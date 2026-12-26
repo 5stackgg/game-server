@@ -35,10 +35,10 @@ public class DemoRecordingTests
     }
 
     [Fact]
-    public void AStopEndsBothRecordings()
+    public void AStopEndsTheUndelayedRecordingFirst()
     {
         Assert.Equal(
-            new[] { "tv_stoprecord", "tv_stoprecord -instance 1" },
+            new[] { "tv_stoprecord -instance 1", "tv_stoprecord" },
             DemoRecording.StopCommands
         );
         Assert.Contains("SendCommands(DemoRecording.StopCommands)", Demos());
