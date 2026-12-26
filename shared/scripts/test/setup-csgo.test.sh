@@ -34,6 +34,8 @@ mkdir -p \
   "$workdir/opt/server-cfg"
 
 echo "appID=730" > "$workdir/base/csgo/steam.inf"
+echo "stock" > "$workdir/opt/csgo-sourcemod/addons/sourcemod/configs/admins_simple.ini"
+echo "stock" > "$workdir/opt/csgo-sourcemod/addons/sourcemod/configs/core.cfg"
 touch \
   "$workdir/opt/csgo-metamod/addons/metamod.vdf" \
   "$workdir/opt/csgo-metamod/addons/metamod_x64.vdf" \
@@ -43,10 +45,16 @@ touch \
   "$workdir/opt/server-cfg/mg_public.txt" \
   "$workdir/opt/server-cfg/public.server.cfg"
 
-env -i PATH="$PATH" \
-  BASE_SERVER_DIR="$workdir/base" \
-  INSTANCE_SERVER_DIR="$workdir/instance" \
-  bash "$workdir/setup-csgo.sh" > /dev/null 2>&1
+run_setup() {
+  rm -rf "$workdir/instance"
+  mkdir -p "$workdir/instance"
+  env -i PATH="$PATH" \
+    BASE_SERVER_DIR="$workdir/base" \
+    INSTANCE_SERVER_DIR="$workdir/instance" \
+    bash "$workdir/setup-csgo.sh" > /dev/null 2>&1
+}
+
+run_setup
 
 addons="$workdir/instance/csgo/addons"
 
@@ -67,6 +75,18 @@ fi
 echo "setup-csgo.sh leaves the server's own files alone"
 if [ ! -e "$workdir/opt/custom-plugins/addons/metamod_x64.vdf" ]; then
   fail "the server's own metamod_x64.vdf was deleted"
+fi
+
+echo "setup-csgo.sh keeps the server's edits to SourceMod's own configs"
+configs="$workdir/opt/custom-plugins/addons/sourcemod/configs"
+echo "edited" > "$configs/admins_simple.ini"
+rm "$configs/core.cfg"
+run_setup
+if [ "$(cat "$addons/sourcemod/configs/admins_simple.ini")" != "edited" ]; then
+  fail "a restart overwrote the server's edited SourceMod config"
+fi
+if [ "$(cat "$addons/sourcemod/configs/core.cfg" 2> /dev/null)" != "stock" ]; then
+  fail "a missing SourceMod config did not come back"
 fi
 
 if [ "$failures" -gt 0 ]; then
