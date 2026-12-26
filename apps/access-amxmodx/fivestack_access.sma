@@ -274,6 +274,8 @@ loadList()
 	}
 	fclose(file);
 
+	g_restricted = str_to_num(restricted) != 0;
+
 	// Without all of it, wait for the panel to send it again.
 	if (!version[0] || TrieGetSize(g_list) != str_to_num(count))
 	{
@@ -281,7 +283,6 @@ loadList()
 		return;
 	}
 	copy(g_version, charsmax(g_version), version);
-	g_restricted = str_to_num(restricted) != 0;
 }
 
 public client_connect(id)

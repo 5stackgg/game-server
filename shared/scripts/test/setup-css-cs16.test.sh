@@ -140,6 +140,11 @@ echo "CS:S lets the panel say who may join and moderate a community server"
 [ -e "$own/addons/sourcemod/plugins/basebans.smx" ] || fail "the server's own basebans.smx was deleted"
 [ -e "$game/addons/sourcemod/plugins/basecomm.smx" ] || fail "another SourceMod plugin is missing"
 
+echo "CS:S starts a restricted server closed, and only that one"
+[ -e "$game/addons/sourcemod/data/5stack-restricted" ] && fail "an open server starts closed"
+run_setup setup-csgo.sh GAME_ID=232330 SERVER_TYPE=Custom ACCESS_RESTRICTED=true
+[ -f "$game/addons/sourcemod/data/5stack-restricted" ] || fail "a restricted server starts open"
+
 echo "CS:S runs a match with the match plugin, a community server without it"
 put "$work/opt/match-css/fivestack_match.smx" "match"
 [ -e "$game/addons/sourcemod/plugins/fivestack_match.smx" ] && fail "a community server has the match plugin"
@@ -254,6 +259,28 @@ exec 5stack.cfg" ] || fail "server.cfg is: $(cat "$game/server.cfg")"
 echo "CS 1.6 drops a plugin from its list once the server stops asking for it"
 run_setup setup-cs16.sh GAME_ID=90 ENABLED_PLUGINS=""
 grep -q "wanted" "$configs/plugins-5stack.ini" && fail "plugins-5stack.ini still lists it"
+
+echo "CS 1.6 starts a restricted server closed, and only that one"
+list="$game/addons/amxmodx/data/5stack-access.txt"
+put "$own/addons/amxmodx/data/5stack-access.txt" "none 1 0"
+run_setup setup-cs16.sh GAME_ID=90
+if [ -e "$list" ] || [ -L "$list" ]; then
+  fail "an open server starts closed"
+fi
+run_setup setup-cs16.sh GAME_ID=90 ACCESS_RESTRICTED=true
+[ "$(head -n 1 "$list")" = "none 1 0" ] || fail "a restricted server starts open"
+[ "$(wc -l < "$list")" -eq 2 ] || fail "the list has something other than what a refused player reads"
+[ -L "$list" ] && fail "the closed list was written to the server's own folder"
+rm -rf "$own/addons/amxmodx/data/5stack-access.txt"
+
+echo "CS 1.6 says so when the release has no files for it"
+mv "$work/opt/cs16-rehlds/hlds_linux" "$work/hlds_linux"
+before="$failures"
+run_setup setup-cs16.sh GAME_ID=90 2> /dev/null
+[ "$failures" -gt "$before" ] && failures="$before" || fail "it started without them"
+grep -q "has no CS 1.6 files" "$work/out" || fail "it says: $(cat "$work/out")"
+mv "$work/hlds_linux" "$work/opt/cs16-rehlds/hlds_linux"
+run_setup setup-cs16.sh GAME_ID=90
 
 echo "CS 1.6 runs a match with one plugin, and writes nothing to the shared folder"
 own_before="$(snapshot "$own")"

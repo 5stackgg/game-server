@@ -415,6 +415,20 @@ if [ -e "$sm/plugins/wanted.smx" ] || [ -e "$sm/plugins/handplaced.smx" ]; then
   fail "a Ranked CS:GO server linked the node's plugins"
 fi
 
+echo "setup-csgo.sh starts a restricted server closed, and only that one"
+marker="$sm/data/5stack-restricted"
+mkdir -p "$workdir/opt/custom-plugins/addons/sourcemod/data"
+touch "$workdir/opt/custom-plugins/addons/sourcemod/data/5stack-restricted"
+run_setup SERVER_TYPE=Casual ACCESS_RESTRICTED=true
+[ -f "$marker" ] && [ ! -L "$marker" ] || fail "a restricted server starts open"
+run_setup SERVER_TYPE=Casual
+if [ -e "$marker" ] || [ -L "$marker" ]; then
+  fail "an open server starts closed"
+fi
+grep -q '"data/5stack-restricted"' "$REPO_DIR/apps/access-sourcemod/fivestack_access.sp" ||
+  fail "the access plugin reads another file"
+rm -rf "$workdir/opt/custom-plugins/addons/sourcemod/data"
+
 echo "setup-csgo.sh adds nothing of the panel's while its older games are off"
 run_setup SERVER_TYPE=Casual
 cp "$own_configs/wanted/wanted.ini" "$workdir/before-off.ini"

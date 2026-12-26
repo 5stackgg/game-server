@@ -153,6 +153,16 @@ if [ "$PANEL_EXTRAS" = "true" ]; then
   write_plugin_configs "${INSTANCE_SERVER_DIR}/${GAME_DIR}"
 fi
 
+# The access plugin lets in nobody but the panel's list, and nobody at all until
+# it has it. After the server's own files, which can hold a copy of the marker.
+if [ "$PANEL_EXTRAS" = "true" ]; then
+  marker="${INSTANCE_SERVER_DIR}/${GAME_DIR}/addons/sourcemod/data/5stack-restricted"
+  rm -f "$marker"
+  if [ "$ACCESS_RESTRICTED" = "true" ]; then
+    touch "$marker"
+  fi
+fi
+
 # srcds_linux is 32-bit; the 64-bit loader only logs a failed dlopen. Removed
 # after the server's own folder is linked in, which can hold a copy of it.
 rm -f "${INSTANCE_SERVER_DIR}/${GAME_DIR}/addons/metamod_x64.vdf"

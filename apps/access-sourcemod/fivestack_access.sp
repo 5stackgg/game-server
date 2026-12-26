@@ -75,6 +75,15 @@ public void OnPluginStart()
 	RegServerCmd("fivestack_access_message", Command_Message, "What a refused player reads");
 	RegServerCmd("fivestack_access_commit", Command_Commit, "Puts the new list in force");
 
+	// Left by setup-csgo.sh on a restricted server: closed until a list is in force.
+	char marker[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, marker, sizeof(marker), "data/5stack-restricted");
+	if (FileExists(marker))
+	{
+		g_Restricted = true;
+		g_Message = "This server is still loading who may join. Try again in a minute.";
+	}
+
 	RequestFrame(AddSurfOverrides);
 }
 

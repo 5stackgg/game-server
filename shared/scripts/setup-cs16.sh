@@ -11,6 +11,11 @@ game="${INSTANCE_SERVER_DIR}/${GAME_DIR}"
 own="/opt/custom-plugins"
 node="${NODE_PLUGINS_DIR:-/opt/node-plugins}"
 
+if [ ! -e /opt/cs16-rehlds/hlds_linux ]; then
+  echo "This game server release has no CS 1.6 files. Update the game server plugin." >&2
+  exit 1
+fi
+
 mkdir -p "$game" "$own/${GAME_MOD}/configs" "$own/${GAME_MOD}/data/vault"
 
 # ReHLDS and ReGameDLL replace Valve's engine and game library, and Metamod
@@ -61,6 +66,15 @@ fi
 # Real directories with linked files, unlike create_symlinks: a server's own
 # models or sounds share their folders with the game's.
 cp -rsn "$own/." "$game"
+
+# The access plugin's saved list, which it starts with on every map: closed to
+# everyone until the panel sends the real one.
+list="$game/${GAME_MOD}/data/5stack-access.txt"
+rm -f "$list"
+if [ "$ACCESS_RESTRICTED" = "true" ]; then
+  mkdir -p "${list%/*}"
+  printf 'none 1 0\n%s\n' "This server is still loading who may join. Try again in a minute." > "$list"
+fi
 
 # These two outlive the pod.
 for dir in configs data/vault; do
