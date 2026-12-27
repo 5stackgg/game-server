@@ -1,13 +1,14 @@
+using System.Text.Json;
 using FiveStack.Entities;
 using Xunit;
 
 public class ExpectedPlayerCountTests
 {
-    private static MatchData Match(string type, int lineup1, int lineup2)
+    private static MatchData Match(string type, int lineup1, int lineup2, int? teamSize = null)
     {
         return new MatchData
         {
-            options = new MatchOptions { type = type },
+            options = new MatchOptions { type = type, team_size = teamSize },
             lineup_1 = new MatchLineUp { lineup_players = Members(lineup1) },
             lineup_2 = new MatchLineUp { lineup_players = Members(lineup2) },
         };
@@ -36,6 +37,30 @@ public class ExpectedPlayerCountTests
     {
         Assert.Equal(6, Match("Competitive", 3, 3).ExpectedPlayerCount());
         Assert.Equal(8, Match("Competitive", 4, 2).ExpectedPlayerCount());
+    }
+
+    [Theory]
+    [InlineData(3, 3)]
+    [InlineData(4, 4)]
+    [InlineData(5, 3)]
+    [InlineData(0, 0)]
+    public void IsTheMatchsOwnTeamSizeWithoutItsSubstitutes(int lineup1, int lineup2)
+    {
+        Assert.Equal(6, Match("Competitive", lineup1, lineup2, 3).ExpectedPlayerCount());
+    }
+
+    [Fact]
+    public void ReadsTheTeamSizeAPanelSends()
+    {
+        MatchOptions? sent = JsonSerializer.Deserialize<MatchOptions>(
+            """{"type":"Competitive","team_size":3}"""
+        );
+        MatchOptions? normal = JsonSerializer.Deserialize<MatchOptions>(
+            """{"type":"Competitive","team_size":null}"""
+        );
+
+        Assert.Equal(6, sent!.ExpectedPlayerCount());
+        Assert.Equal(10, normal!.ExpectedPlayerCount());
     }
 
     [Fact]
