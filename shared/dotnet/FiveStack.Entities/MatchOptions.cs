@@ -6,6 +6,7 @@ public class MatchOptions
 {
     public int mr { get; set; } = 0;
     public string type { get; set; } = "";
+    public int? team_size { get; set; } = null;
     public bool overtime { get; set; } = true;
     public int best_of { get; set; } = 1;
     public int tv_delay { get; set; } = 115;
@@ -54,6 +55,11 @@ public class MatchOptions
 
     public int ExpectedPlayerCount()
     {
+        if (team_size > 0)
+        {
+            return team_size.Value * 2;
+        }
+
         switch (type)
         {
             case "Rush":
