@@ -115,6 +115,28 @@ public class SanctionsClient
         }
     }
 
+    // The error, or null once the panel has the lines.
+    public async Task<string?> Chat(PlayerManagementSettings settings, ServerChatRequest body)
+    {
+        try
+        {
+            using HttpRequestMessage request = new(HttpMethod.Post, settings.ChatUrl());
+            request.Content = new StringContent(
+                JsonSerializer.Serialize(body, Json),
+                Encoding.UTF8,
+                "application/json"
+            );
+
+            (_, string? error) = await Send(settings, request);
+
+            return error;
+        }
+        catch (Exception error)
+        {
+            return error.Message;
+        }
+    }
+
     private async Task<(string? Text, string? Error)> Send(
         PlayerManagementSettings settings,
         HttpRequestMessage request

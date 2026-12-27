@@ -44,6 +44,11 @@ public class PlayerManagementSettings
         return $"{SyncUrl()}/access";
     }
 
+    public string ChatUrl()
+    {
+        return $"{SyncUrl()}/chat";
+    }
+
     private static string Pick(string? preferred, string fallback)
     {
         return string.IsNullOrWhiteSpace(preferred) ? fallback ?? "" : preferred;

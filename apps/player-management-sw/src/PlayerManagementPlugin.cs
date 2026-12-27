@@ -40,6 +40,7 @@ public partial class PlayerManagementPlugin : BasePlugin
     private IConfiguration _configuration = null!;
     private ServiceProvider? _serviceProvider;
     private SanctionSyncLoop? _loop;
+    private ServerChatLog? _chat;
 
     private readonly SanctionBook _book = new();
     private readonly ServerAccessBook _access = new();
@@ -177,7 +178,7 @@ public partial class PlayerManagementPlugin : BasePlugin
         _worldUpdateHandler = OnWorldUpdate;
         Core.Event.OnWorldUpdate += _worldUpdateHandler;
 
-        _chatHookId = Core.Command.HookClientChat((playerId, text, teamonly) => OnChat(playerId));
+        _chatHookId = Core.Command.HookClientChat(OnChat);
 
         InstallConnectGate();
         LoadSteamRelay();
@@ -233,12 +234,21 @@ public partial class PlayerManagementPlugin : BasePlugin
         }
 
         _loop.Start();
+
+        _chat = new ServerChatLog(
+            new SanctionsClient(),
+            Settings,
+            message => _logger.LogWarning("{message}", message)
+        );
+        _chat.Start();
     }
 
     public override void Unload()
     {
         _loop?.Dispose();
         _loop = null;
+        _chat?.Dispose();
+        _chat = null;
 
         UninstallConnectGate();
 
@@ -1157,7 +1167,7 @@ public partial class PlayerManagementPlugin : BasePlugin
         Core.Engine.ExecuteCommand(command);
     }
 
-    private HookResult OnChat(int playerId)
+    private HookResult OnChat(int playerId, string text, bool teamonly)
     {
         IPlayer? player = Core.PlayerManager.GetPlayer(playerId);
 
@@ -1175,6 +1185,14 @@ public partial class PlayerManagementPlugin : BasePlugin
 
         if (!state.IsGagged)
         {
+            _chat?.Said(
+                SteamIdOf(player).ToString(),
+                player.Name,
+                teamonly,
+                text,
+                DateTimeOffset.UtcNow
+            );
+
             return HookResult.Continue;
         }
 
