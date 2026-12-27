@@ -8,11 +8,12 @@ namespace FiveStack.Utilities
         public const string LaunchFlag = "-addhltv1";
         public const float CheckAfterSeconds = 5.0f;
 
-        // A plain tv_stoprecord leaves instance 1 recording.
+        // A plain tv_stoprecord leaves instance 1 recording. It can also hold the server for over a second, so it goes
+        // last: the demo on instance 1 would stay open that long after its map is marked over.
         public static readonly string[] StopCommands =
         {
-            "tv_stoprecord",
             "tv_stoprecord -instance 1",
+            "tv_stoprecord",
         };
 
         public static string RecordCommand(string path, bool undelayed)
