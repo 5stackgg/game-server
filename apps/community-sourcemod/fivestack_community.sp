@@ -3,10 +3,10 @@
  *
  * What CS:S and CS:GO community servers tell the panel: what players write in
  * chat, and who plays with which numbers. The plugin leaves both as JSON files
- * in <game>/5stack-community, and community-report.sh sends them on.
+ * in <game>/5stack-community, and community-report.sh sends them on in order.
  *
- *   chat/<number>.json  lines to add, one file at a time, gone once sent
- *   roster.json         everybody's numbers as they are now, written over
+ *   <when>-<number>-chat.json    lines that were written
+ *   <when>-<number>-roster.json  everybody's numbers at that moment
  *
  * The numbers are totals for one connection, so a report that is lost or sent
  * twice changes nothing. They follow the rules of the CS2 plugin: nothing in
@@ -84,10 +84,10 @@ int g_started;
 StringMap g_isFirearm;
 ArrayList g_chat;
 ArrayList g_departed;
-int g_chatFile;
+int g_file;
 int g_lastSecond;
 int g_inSecond;
-bool g_chatLost;
+bool g_unwritable;
 
 ConVar g_teammatesAreEnemies;
 ConVar g_dmEnabled;
@@ -104,6 +104,7 @@ int g_spawnedOn[MAXPLAYERS + 1];
 bool g_opposed[MAXPLAYERS + 1];
 int g_hitTick[MAXPLAYERS + 1];
 bool g_hitThisTick[MAXPLAYERS + 1][MAXPLAYERS + 1];
+int g_dealt[MAXPLAYERS + 1][MAXPLAYERS + 1];
 char g_weapon[MAXPLAYERS + 1][WEAPONS][24];
 int g_weaponCount[MAXPLAYERS + 1][WEAPONS][WeaponCounters];
 
@@ -120,7 +121,6 @@ public void OnPluginStart()
 	}
 
 	CreateDirectory(DIR, 511);
-	CreateDirectory(DIR ... "/chat", 511);
 
 	HookEvent("player_spawn", Event_PlayerSpawn);
 	HookEvent("player_team", Event_PlayerTeam);
@@ -175,6 +175,11 @@ public void OnClientConnected(int client)
 	g_spawnedOn[client] = 0;
 	g_opposed[client] = false;
 	g_hitTick[client] = 0;
+	Unhurt(client);
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		g_dealt[i][client] = 0;
+	}
 	for (int i = 0; i < Counters; i++)
 	{
 		g_count[client][i] = 0;
@@ -232,15 +237,23 @@ public void OnClientDisconnect(int client)
 public void OnClientDisconnect_Post(int client)
 {
 	g_conn[client][0] = '\0';
+	if (!AnyHuman())
+	{
+		WriteChat();
+		WriteRoster();
+	}
+}
+
+bool AnyHuman()
+{
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		if (i != client && IsClientConnected(i) && !IsFakeClient(i))
+		if (g_conn[i][0] != '\0' && IsClientConnected(i) && !IsFakeClient(i))
 		{
-			return;
+			return true;
 		}
 	}
-	WriteChat();
-	WriteRoster();
+	return false;
 }
 
 void ForgetDeparted()
@@ -400,6 +413,15 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
 	if (client != 0)
 	{
 		g_spawnedOn[client] = GetClientTeam(client);
+		Unhurt(client);
+	}
+}
+
+void Unhurt(int client)
+{
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		g_dealt[client][i] = 0;
 	}
 }
 
@@ -475,6 +497,7 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 		}
 	}
 
+	g_dealt[victim][attacker] += damage;
 	g_count[attacker][Damage] += damage;
 	g_count[victim][DamageTaken] += damage;
 	AddWeapon(attacker, weapon, WeaponDamage, damage);
@@ -524,7 +547,13 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	g_count[victim][Deaths]++;
 	if (suicide)
 	{
-		g_count[victim][Suicides]++;
+		char how[32];
+		event.GetString("weapon", how, sizeof(how));
+		// The bomb has no attacker, and dying to it is no suicide.
+		if (attacker == victim || StrContains(how, "planted_c4") == -1)
+		{
+			g_count[victim][Suicides]++;
+		}
 		return;
 	}
 	if (IsFakeClient(victim))
@@ -570,6 +599,11 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 
 	if (!g_csgo)
 	{
+		int helper = MostDamage(victim, attacker);
+		if (helper != 0)
+		{
+			g_count[helper][Assists]++;
+		}
 		return;
 	}
 	g_count[attacker][NoScopeKills] += event.GetBool("noscope") ? 1 : 0;
@@ -582,6 +616,20 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	{
 		g_count[assister][event.GetBool("assistedflash") ? FlashAssists : Assists]++;
 	}
+}
+
+// CS:S names no assister. CS:GO gives the assist to who did more than 40.
+int MostDamage(int victim, int killer)
+{
+	int most = 0;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (i != killer && g_dealt[victim][i] > 40 && Human(i) && Enemies(i, victim) && (most == 0 || g_dealt[victim][i] > g_dealt[victim][most]))
+		{
+			most = i;
+		}
+	}
+	return most;
 }
 
 public void Event_WeaponFire(Event event, const char[] name, bool dontBroadcast)
@@ -771,21 +819,11 @@ void WriteChat()
 	}
 
 	char path[PLATFORM_MAX_PATH];
-	char part[PLATFORM_MAX_PATH];
-	FormatEx(path, sizeof(path), DIR ... "/chat/%d-%06d.json", g_started, ++g_chatFile);
-	FormatEx(part, sizeof(part), "%s.new", path);
-
-	File file = OpenFile(part, "w");
+	File file = Report("chat", path, sizeof(path));
 	if (file == null)
 	{
-		if (!g_chatLost)
-		{
-			LogError("cannot write %s, chat waits", part);
-		}
-		g_chatLost = true;
 		return;
 	}
-	g_chatLost = false;
 
 	char line[2048];
 	int lines = g_chat.Length < 50 ? g_chat.Length : 50;
@@ -797,13 +835,35 @@ void WriteChat()
 		file.WriteString(line, false);
 	}
 	file.WriteString("]}", false);
-	delete file;
-	RenameFile(path, part);
+	Finish(file, path);
 
 	for (int i = 0; i < lines; i++)
 	{
 		g_chat.Erase(0);
 	}
+}
+
+// A report has its name once it is whole.
+File Report(const char[] kind, char[] path, int length)
+{
+	FormatEx(path, length, DIR ... "/%d-%09d-%s.json", g_started, ++g_file, kind);
+	char part[PLATFORM_MAX_PATH];
+	FormatEx(part, sizeof(part), "%s.new", path);
+	File file = OpenFile(part, "w");
+	if (file == null && !g_unwritable)
+	{
+		LogError("cannot write %s", part);
+	}
+	g_unwritable = file == null;
+	return file;
+}
+
+void Finish(File file, const char[] path)
+{
+	delete file;
+	char part[PLATFORM_MAX_PATH];
+	FormatEx(part, sizeof(part), "%s.new", path);
+	RenameFile(path, part);
 }
 
 void Json(const char[] text, char[] json, int length)
@@ -839,11 +899,30 @@ public Action Timer_Roster(Handle timer)
 
 void WriteRoster()
 {
-	File file = OpenFile(DIR ... "/roster.json.new", "w");
+	while (g_departed.Length > 0)
+	{
+		DataPack oldest = g_departed.Get(0);
+		oldest.Reset();
+		if (oldest.ReadCell() > GetTime() - DEPARTED_SECONDS)
+		{
+			break;
+		}
+		ForgetDeparted();
+	}
+
+	static bool nobody = true;
+	bool empty = g_departed.Length == 0 && !AnyHuman();
+	if (empty && nobody)
+	{
+		return;
+	}
+	char path[PLATFORM_MAX_PATH];
+	File file = Report("roster", path, sizeof(path));
 	if (file == null)
 	{
 		return;
 	}
+	nobody = empty;
 
 	char map[PLATFORM_MAX_PATH];
 	char mapJson[PLATFORM_MAX_PATH];
@@ -877,23 +956,12 @@ void WriteRoster()
 	}
 	file.WriteString("],\"departed\":[", false);
 
-	while (g_departed.Length > 0)
-	{
-		DataPack oldest = g_departed.Get(0);
-		oldest.Reset();
-		if (oldest.ReadCell() > GetTime() - DEPARTED_SECONDS)
-		{
-			break;
-		}
-		ForgetDeparted();
-	}
 	for (int i = 0; i < g_departed.Length; i++)
 	{
 		WriteDeparted(file, i == 0, g_departed.Get(i));
 	}
 	file.WriteString("]}", false);
-	delete file;
-	RenameFile(DIR ... "/roster.json", DIR ... "/roster.json.new");
+	Finish(file, path);
 }
 
 void WriteDeparted(File file, bool first, DataPack left)
