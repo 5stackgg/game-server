@@ -32,6 +32,13 @@ sed 's#^gamedll_linux .*#gamedll_linux "addons/metamod/metamod_i386.so"#' \
 # the first: without this a map change undoes the server's own cvars.
 echo "exec server.cfg" >> "$game/game.cfg"
 
+# "status" tells players the address the machine's name leads to, which can be
+# the node's own, hidden behind a player tunnel. Kubernetes mounts the file, so
+# it is written in place.
+hosts="${HOSTS_FILE:-/etc/hosts}"
+others="$(cat "$hosts")"
+printf '127.0.1.1 %s\n%s\n' "$(hostname)" "$others" > "$hosts"
+
 # A match is run by one plugin and the panel. Its files stay in the instance:
 # the servers a match can be given share the node's folder.
 if [ "$SERVER_TYPE" = "Ranked" ]; then

@@ -45,6 +45,7 @@ run_setup() {
     BASE_SERVER_DIR="$work/base" \
     INSTANCE_SERVER_DIR="$work/instance" \
     ENABLED_PLUGINS="wanted@1.0.0" \
+    HOSTS_FILE="$work/hosts" \
     "$@" \
     bash "$work/scripts/$script" > "$work/out" 2>&1 || fail "$script failed: $(tail -n 3 "$work/out")"
 }
@@ -199,8 +200,13 @@ put "$own/models/player/custom/custom.mdl" "own"
 put "$own/addons/amxmodx/configs/users.ini" "my admins"
 base_before="$(snapshot "$work/base")"
 node_before="$(snapshot "$node")"
+printf "127.0.0.1 localhost\n203.0.113.7 %s\n" "$(hostname)" > "$work/hosts"
 run_setup setup-cs16.sh GAME_ID=90 SERVER_TYPE=Custom
 configs="$game/addons/amxmodx/configs"
+
+echo "CS 1.6 cannot show players the node's own address"
+[ "$(grep -iw -- "$(hostname)" "$work/hosts" | head -n 1)" = "127.0.1.1 $(hostname)" ] || fail "the hosts file is: $(cat "$work/hosts")"
+grep -qx "127.0.0.1 localhost" "$work/hosts" || fail "the hosts file lost its other lines"
 
 echo "CS 1.6 runs ReHLDS and ReGameDLL over Valve's files"
 for file in hlds_linux engine_i486.so valve/dlls/director.so; do
