@@ -788,9 +788,10 @@ WriteDeparted(file, bool:first, which, bool:playing)
 
 bool:AnyHuman()
 {
+	new steam[24];
 	for (new i = 1; i <= MaxClients; i++)
 	{
-		if (Human(i))
+		if (Human(i) && SteamId(i, steam, charsmax(steam)))
 		{
 			return true;
 		}

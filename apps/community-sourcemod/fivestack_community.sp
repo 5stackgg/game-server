@@ -277,7 +277,7 @@ public void OnClientDisconnect_Post(int client)
 {
 	bool counted = g_conn[client][0] != '\0';
 	g_conn[client][0] = '\0';
-	if (counted && !g_betweenMaps && !AnyHuman())
+	if (counted && !AnyHuman())
 	{
 		WriteChat();
 		g_emptied[0] = '\0';
