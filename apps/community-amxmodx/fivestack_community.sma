@@ -16,6 +16,9 @@
 
 #define PLUGIN_VERSION "1.0.0"
 #define DIR "5stack-community"
+// The engine hands players any file they ask for, except a few
+// kinds; .ini is one of those, and the reports have addresses in them.
+#define PART "5stack-community/part.ini"
 #define PLAYERS 33
 #define ROSTER_EVERY 20.0
 #define CHAT_WAITING 200
@@ -77,6 +80,8 @@ enum _:Departed
 	DepartedAt,
 	DepartedSteam[20],
 	DepartedConn[40],
+	DepartedName[MAX_NAME_LENGTH],
+	DepartedIp[32],
 	DepartedCounts[Counters],
 	DepartedWeapons[WEAPONS * WeaponCounters]
 };
@@ -89,6 +94,7 @@ new Array:g_departed;
 new g_lastSecond;
 new g_inSecond;
 new bool:g_nobody = true;
+new bool:g_mapEnds;
 
 new bool:g_roundLive;
 new bool:g_roundEnded;
@@ -112,7 +118,8 @@ public plugin_init()
 
 	register_clcmd("say", "Command_Say");
 	register_clcmd("say_team", "Command_SayTeam");
-	register_logevent("Hostage_Rescued", 3, "2=Rescued_A_Hostage");
+	// Without "triggered" a player could write the name of the event in chat.
+	register_logevent("Hostage_Rescued", 3, "1=triggered", "2=Rescued_A_Hostage");
 
 	RegisterHookChain(RG_CSGameRules_RestartRound, "RestartRound_Pre", false);
 	RegisterHookChain(RG_CSGameRules_OnRoundFreezeEnd, "FreezeEnd_Post", true);
@@ -131,10 +138,12 @@ public plugin_init()
 	set_task(ROSTER_EVERY, "WriteRoster", TASK_ROSTER, .flags = "b");
 }
 
-// Everybody has left the map by now, so this holds its last numbers.
+// The map ends. Everybody has just been disconnected, and most come back on
+// the next map, so they still count as playing, with their last numbers.
 public plugin_end()
 {
 	while (ArraySize(g_chat) > 0 && WriteChat()) {}
+	g_mapEnds = true;
 	WriteRoster();
 	ArrayDestroy(g_chat);
 	ArrayDestroy(g_departed);
@@ -159,6 +168,8 @@ public client_disconnected(client, bool:drop, message[], maxlen)
 	{
 		left[DepartedAt] = get_systime();
 		copy(left[DepartedConn], charsmax(left[DepartedConn]), g_conn[client]);
+		get_user_name(client, left[DepartedName], charsmax(left[DepartedName]));
+		get_user_ip(client, left[DepartedIp], charsmax(left[DepartedIp]), 1);
 		for (new i = 0; i < Counters; i++)
 		{
 			left[DepartedCounts + i] = g_count[client][i];
@@ -339,7 +350,7 @@ public TakeDamage_Pre(victim, inflictor, attacker, Float:damage, type)
 		return;
 	}
 	g_hitBy[victim] = 0;
-	if (attacker == victim || !Human(attacker) || !Human(victim))
+	if (!Human(attacker) || !Human(victim))
 	{
 		return;
 	}
@@ -381,7 +392,10 @@ public TakeDamage_Post(victim)
 	}
 	if (!Enemies(attacker, victim))
 	{
-		g_count[attacker][TeamDamage] += damage;
+		if (!FreeForAll())
+		{
+			g_count[attacker][TeamDamage] += damage;
+		}
 		return;
 	}
 
@@ -479,7 +493,7 @@ public PlayerBlind_Post(victim, inflictor, attacker, Float:fadeTime, Float:fadeH
 		g_count[attacker][EnemiesFlashed]++;
 		g_count[attacker][FlashDuration] += floatround(duration * 1000.0);
 	}
-	else
+	else if (!FreeForAll())
 	{
 		g_count[attacker][TeamFlashed]++;
 	}
@@ -638,13 +652,11 @@ public bool:WriteChat()
 // A report has its name once it is whole.
 Report(const kind[], path[], length)
 {
-	formatex(path, length, "%s/%d-%09d-%s.json", DIR, g_started, ++g_file, kind);
-	new part[100];
-	formatex(part, charsmax(part), "%s.new", path);
-	new file = fopen(part, "wt");
+	formatex(path, length, "%s/%d-%09d-%s.ini", DIR, g_started, ++g_file, kind);
+	new file = fopen(PART, "wt");
 	if (!file && !g_unwritable)
 	{
-		log_amx("cannot write %s", part);
+		log_amx("cannot write %s", PART);
 	}
 	g_unwritable = !file;
 	return file;
@@ -653,9 +665,7 @@ Report(const kind[], path[], length)
 Finish(file, const path[])
 {
 	fclose(file);
-	new part[100];
-	formatex(part, charsmax(part), "%s.new", path);
-	rename_file(part, path, 1);
+	rename_file(PART, path, 1);
 }
 
 Json(const text[], json[], length)
@@ -728,24 +738,52 @@ public WriteRoster()
 		WriteNumbers(file, g_count[i], g_weapons[i]);
 	}
 
-	fputs(file, "],^"departed^":[");
-	new left[Departed], counts[Counters], weapons[WEAPONS * WeaponCounters];
-	for (new i = 0; i < ArraySize(g_departed); i++)
+	new stay = g_mapEnds ? LeftWithTheMap() : ArraySize(g_departed);
+	for (new i = stay; i < ArraySize(g_departed); i++)
 	{
-		ArrayGetArray(g_departed, i, left);
-		for (new j = 0; j < Counters; j++)
-		{
-			counts[j] = left[DepartedCounts + j];
-		}
-		for (new j = 0; j < sizeof(weapons); j++)
-		{
-			weapons[j] = left[DepartedWeapons + j];
-		}
-		fprintf(file, "%s{^"steam_id^":^"%s^",^"conn^":^"%s^"", i == 0 ? "" : ",", left[DepartedSteam], left[DepartedConn]);
-		WriteNumbers(file, counts, weapons);
+		WriteDeparted(file, first, i, true);
+		first = false;
+	}
+	fputs(file, "],^"departed^":[");
+	for (new i = 0; i < stay; i++)
+	{
+		WriteDeparted(file, i == 0, i, false);
 	}
 	fputs(file, "]}");
 	Finish(file, path);
+}
+
+// The first of those who left just now, in the order they left.
+LeftWithTheMap()
+{
+	new first = ArraySize(g_departed);
+	while (first > 0 && get_systime() - ArrayGetCell(g_departed, first - 1, DepartedAt) <= 1)
+	{
+		first--;
+	}
+	return first;
+}
+
+WriteDeparted(file, bool:first, which, bool:playing)
+{
+	new left[Departed], counts[Counters], weapons[WEAPONS * WeaponCounters];
+	ArrayGetArray(g_departed, which, left);
+	for (new j = 0; j < Counters; j++)
+	{
+		counts[j] = left[DepartedCounts + j];
+	}
+	for (new j = 0; j < sizeof(weapons); j++)
+	{
+		weapons[j] = left[DepartedWeapons + j];
+	}
+	fprintf(file, "%s{^"steam_id^":^"%s^",^"conn^":^"%s^"", first ? "" : ",", left[DepartedSteam], left[DepartedConn]);
+	if (playing)
+	{
+		new nameJson[MAX_NAME_LENGTH * 6];
+		Json(left[DepartedName], nameJson, charsmax(nameJson));
+		fprintf(file, ",^"name^":^"%s^",^"ip^":^"%s^"", nameJson, left[DepartedIp]);
+	}
+	WriteNumbers(file, counts, weapons);
 }
 
 bool:AnyHuman()

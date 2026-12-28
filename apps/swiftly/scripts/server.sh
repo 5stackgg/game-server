@@ -40,8 +40,11 @@ if [ "${SERVER_TYPE}" != "Ranked" ] && [ -n "${SERVER_API_PASSWORD}" ]; then
         232330 | 90) community_dir="${INSTANCE_SERVER_DIR}/cstrike/5stack-community" ;;
     esac
     if [ -n "${community_dir}" ]; then
-        rm -rf "${community_dir}"
+        # What the last run left waiting still goes, but who played long ago
+        # must not count as playing now.
         mkdir -p "${community_dir}"
+        rm -f "${community_dir}/part.ini"
+        find "${community_dir}" -name '*-roster.ini' -mmin +10 -delete
         "${SCRIPT_DIR}/community-report.sh" "${community_dir}" &
     fi
 fi

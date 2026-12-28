@@ -5,8 +5,10 @@
  * chat, and who plays with which numbers. The plugin leaves both as JSON files
  * in <game>/5stack-community, and community-report.sh sends them on in order.
  *
- *   <when>-<number>-chat.json    lines that were written
- *   <when>-<number>-roster.json  everybody's numbers at that moment
+ *   <when>-<number>-chat.ini    lines that were written
+ *   <when>-<number>-roster.ini  everybody's numbers at that moment
+ *
+ * <when> is the start of the map: of the rosters of one map only the last counts.
  *
  * The numbers are totals for one connection, so a report that is lost or sent
  * twice changes nothing. They follow the rules of the CS2 plugin: nothing in
@@ -23,11 +25,16 @@
 
 #define VERSION "1.0.0"
 #define DIR "5stack-community"
+// The engine hands players any file they ask for, except a few
+// kinds; .ini is one of those, and the reports have addresses in them.
+#define PART DIR ... "/part.ini"
 #define ROSTER_EVERY 20.0
 #define CHAT_WAITING 200
 #define DEPARTED_KEPT 64
 #define DEPARTED_SECONDS 600
 #define WEAPONS 48
+// How long a new map may stay empty before its players count as gone.
+#define LOADING_SECONDS 120
 
 public Plugin myinfo =
 {
@@ -81,12 +88,19 @@ static const char g_firearms[][] = {
 
 bool g_csgo;
 int g_started;
+int g_mapStarted;
+bool g_betweenMaps;
+int g_emptiedAt;
+char g_emptied[PLATFORM_MAX_PATH];
 StringMap g_isFirearm;
 ArrayList g_chat;
 ArrayList g_departed;
 int g_file;
 int g_lastSecond;
 int g_inSecond;
+// A name and a message in which every byte takes six.
+#define MAX_LINE 2560
+
 bool g_unwritable;
 
 ConVar g_teammatesAreEnemies;
@@ -112,7 +126,8 @@ public void OnPluginStart()
 {
 	g_csgo = GetEngineVersion() == Engine_CSGO;
 	g_started = GetTime();
-	g_chat = new ArrayList(ByteCountToCells(2048));
+	g_mapStarted = g_started;
+	g_chat = new ArrayList(ByteCountToCells(MAX_LINE));
 	g_departed = new ArrayList();
 	g_isFirearm = new StringMap();
 	for (int i = 0; i < sizeof(g_firearms); i++)
@@ -149,6 +164,24 @@ public void OnPluginStart()
 
 	CreateTimer(1.0, Timer_Chat, _, TIMER_REPEAT);
 	CreateTimer(ROSTER_EVERY, Timer_Roster, _, TIMER_REPEAT);
+}
+
+public void OnMapStart()
+{
+	g_mapStarted = GetTime();
+}
+
+// Everybody has just been disconnected, and most come back on the next map.
+// They still count as playing, with the numbers they left with.
+public void OnMapEnd()
+{
+	WriteChat();
+	if (g_emptied[0] != '\0' && GetTime() - g_emptiedAt <= 1)
+	{
+		DeleteFile(g_emptied);
+	}
+	WriteRoster(true);
+	g_betweenMaps = true;
 }
 
 public void OnConfigsExecuted()
@@ -203,9 +236,15 @@ public void OnClientDisconnect(int client)
 	}
 
 	DataPack left = new DataPack();
+	char player[MAX_NAME_LENGTH];
+	char ip[48];
+	GetClientName(client, player, sizeof(player));
+	GetClientIP(client, ip, sizeof(ip));
 	left.WriteCell(GetTime());
 	left.WriteString(steam);
 	left.WriteString(g_conn[client]);
+	left.WriteString(player);
+	left.WriteString(ip);
 	for (int i = 0; i < Counters; i++)
 	{
 		left.WriteCell(g_count[client][i]);
@@ -236,12 +275,28 @@ public void OnClientDisconnect(int client)
 // leave is reported right here.
 public void OnClientDisconnect_Post(int client)
 {
+	bool counted = g_conn[client][0] != '\0';
 	g_conn[client][0] = '\0';
-	if (!AnyHuman())
+	if (counted && !g_betweenMaps && !AnyHuman())
 	{
 		WriteChat();
+		g_emptied[0] = '\0';
+		g_emptiedAt = GetTime();
 		WriteRoster();
 	}
+}
+
+bool AnyKnownHuman()
+{
+	char steam[24];
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (g_conn[i][0] != '\0' && IsClientConnected(i) && SteamId(i, steam, sizeof(steam)))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool AnyHuman()
@@ -662,7 +717,7 @@ public void Event_Blind(Event event, const char[] name, bool dontBroadcast)
 		g_count[flasher][EnemiesFlashed]++;
 		g_count[flasher][FlashDuration] += RoundToNearest(duration * 1000.0);
 	}
-	else
+	else if (!FreeForAll())
 	{
 		g_count[flasher][TeamFlashed]++;
 	}
@@ -799,7 +854,7 @@ public void OnClientSayCommand_Post(int client, const char[] command, const char
 	Json(player, playerJson, sizeof(playerJson));
 	Json(message, messageJson, sizeof(messageJson));
 
-	char line[2048];
+	char line[MAX_LINE];
 	FormatEx(line, sizeof(line), "{\"steam_id\":\"%s\",\"name\":\"%s\",\"team\":%s,\"at\":%d%03d,\"message\":\"%s\"}",
 		steam, playerJson, StrEqual(command, "say_team") ? "true" : "false", now, g_inSecond, messageJson);
 	g_chat.PushString(line);
@@ -825,7 +880,7 @@ void WriteChat()
 		return;
 	}
 
-	char line[2048];
+	char line[MAX_LINE];
 	int lines = g_chat.Length < 50 ? g_chat.Length : 50;
 	file.WriteString("{\"lines\":[", false);
 	for (int i = 0; i < lines; i++)
@@ -846,13 +901,11 @@ void WriteChat()
 // A report has its name once it is whole.
 File Report(const char[] kind, char[] path, int length)
 {
-	FormatEx(path, length, DIR ... "/%d-%09d-%s.json", g_started, ++g_file, kind);
-	char part[PLATFORM_MAX_PATH];
-	FormatEx(part, sizeof(part), "%s.new", path);
-	File file = OpenFile(part, "w");
+	FormatEx(path, length, DIR ... "/%d-%09d-%s.ini", g_mapStarted, ++g_file, kind);
+	File file = OpenFile(PART, "w");
 	if (file == null && !g_unwritable)
 	{
-		LogError("cannot write %s", part);
+		LogError("cannot write %s", PART);
 	}
 	g_unwritable = file == null;
 	return file;
@@ -861,9 +914,7 @@ File Report(const char[] kind, char[] path, int length)
 void Finish(File file, const char[] path)
 {
 	delete file;
-	char part[PLATFORM_MAX_PATH];
-	FormatEx(part, sizeof(part), "%s.new", path);
-	RenameFile(path, part);
+	RenameFile(path, PART);
 }
 
 void Json(const char[] text, char[] json, int length)
@@ -897,8 +948,17 @@ public Action Timer_Roster(Handle timer)
 	return Plugin_Continue;
 }
 
-void WriteRoster()
+void WriteRoster(bool mapEnds = false)
 {
+	if (g_betweenMaps)
+	{
+		if (!AnyKnownHuman() && GetTime() - g_mapStarted < LOADING_SECONDS)
+		{
+			return;
+		}
+		g_betweenMaps = false;
+	}
+
 	while (g_departed.Length > 0)
 	{
 		DataPack oldest = g_departed.Get(0);
@@ -923,6 +983,10 @@ void WriteRoster()
 		return;
 	}
 	nobody = empty;
+	if (!mapEnds && !AnyHuman())
+	{
+		strcopy(g_emptied, sizeof(g_emptied), path);
+	}
 
 	char map[PLATFORM_MAX_PATH];
 	char mapJson[PLATFORM_MAX_PATH];
@@ -954,30 +1018,63 @@ void WriteRoster()
 		}
 		file.WriteString("}}", false);
 	}
+	int stay = mapEnds ? LeftWithTheMap() : g_departed.Length;
+	for (int i = stay; i < g_departed.Length; i++)
+	{
+		WriteDeparted(file, first, g_departed.Get(i), true);
+		first = false;
+	}
 	file.WriteString("],\"departed\":[", false);
 
-	for (int i = 0; i < g_departed.Length; i++)
+	for (int i = 0; i < stay; i++)
 	{
-		WriteDeparted(file, i == 0, g_departed.Get(i));
+		WriteDeparted(file, i == 0, g_departed.Get(i), false);
 	}
 	file.WriteString("]}", false);
 	Finish(file, path);
 }
 
-void WriteDeparted(File file, bool first, DataPack left)
+// The first of those who left just now, in the order they left.
+int LeftWithTheMap()
+{
+	int first = g_departed.Length;
+	while (first > 0)
+	{
+		DataPack left = g_departed.Get(first - 1);
+		left.Reset();
+		if (GetTime() - left.ReadCell() > 1)
+		{
+			break;
+		}
+		first--;
+	}
+	return first;
+}
+
+void WriteDeparted(File file, bool first, DataPack left, bool playing)
 {
 	char steam[24];
 	char conn[48];
+	char player[MAX_NAME_LENGTH];
+	char ip[48];
 	int counts[Counters];
 	left.Reset();
 	left.ReadCell();
 	left.ReadString(steam, sizeof(steam));
 	left.ReadString(conn, sizeof(conn));
+	left.ReadString(player, sizeof(player));
+	left.ReadString(ip, sizeof(ip));
 	for (int i = 0; i < Counters; i++)
 	{
 		counts[i] = left.ReadCell();
 	}
 	WriteText(file, "%s{\"steam_id\":\"%s\",\"conn\":\"%s\"", first ? "" : ",", steam, conn);
+	if (playing)
+	{
+		char playerJson[MAX_NAME_LENGTH * 6];
+		Json(player, playerJson, sizeof(playerJson));
+		WriteText(file, ",\"name\":\"%s\",\"ip\":\"%s\"", playerJson, ip);
+	}
 	WriteCounters(file, counts);
 	file.WriteString(",\"weapons\":{", false);
 	int weapons = left.ReadCell();

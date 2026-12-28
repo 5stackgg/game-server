@@ -62,10 +62,10 @@ left() {
 }
 
 echo "community-report.sh sends chat and stats in the order they were written"
-echo 'one' > "$reports/100-000000001-chat.json"
-echo 'two' > "$reports/100-000000002-roster.json"
-echo 'three' > "$reports/100-000000003-chat.json"
-echo 'half' > "$reports/100-000000004-chat.json.new"
+echo 'one' > "$reports/100-000000001-chat.ini"
+echo 'two' > "$reports/100-000000002-roster.ini"
+echo 'three' > "$reports/100-000000003-chat.ini"
+echo 'half' > "$reports/part.ini"
 send_waiting || fail "it says the panel did not take them"
 expected="200 /sanctions/server/some-server/chat Bearer secret one
 
@@ -73,13 +73,13 @@ expected="200 /sanctions/server/some-server/chat Bearer secret one
 
 200 /sanctions/server/some-server/chat Bearer secret three"
 [ "$(cat "$work/got")" = "$expected" ] || fail "the panel got: $(cat "$work/got")"
-[ "$(left)" = "100-000000004-chat.json.new" ] || fail "left behind: $(left)"
-rm "$reports/100-000000004-chat.json.new"
+[ "$(left)" = "part.ini" ] || fail "left behind: $(left)"
+rm "$reports/part.ini"
 
 echo "community-report.sh sends the last stats of every map, not the ones before"
 : > "$work/got"
 for name in 100-000000005 100-000000006 200-000000001 200-000000002; do
-  echo "$name" > "$reports/$name-roster.json"
+  echo "$name" > "$reports/$name-roster.ini"
 done
 send_waiting
 [ "$(sed -n 's/.*secret //p' "$work/got" | xargs)" = "100-000000006 200-000000002" ] || fail "the panel got: $(cat "$work/got")"
@@ -88,15 +88,15 @@ send_waiting
 echo "community-report.sh keeps what the panel does not take for now"
 for answer in 500 401 403 404 429; do
   echo "$answer" > "$work/answer"
-  echo 'later' > "$reports/300-000000001-chat.json"
+  echo 'later' > "$reports/300-000000001-chat.ini"
   send_waiting > /dev/null && fail "it says the panel took them with $answer"
-  [ "$(left)" = "300-000000001-chat.json" ] || fail "gone after $answer"
+  [ "$(left)" = "300-000000001-chat.ini" ] || fail "gone after $answer"
 done
 
 echo "community-report.sh drops what the panel will never take"
 for answer in 400 413; do
   echo "$answer" > "$work/answer"
-  echo 'bad' > "$reports/300-000000001-chat.json"
+  echo 'bad' > "$reports/300-000000001-chat.ini"
   send_waiting || fail "it waits after $answer"
   [ -z "$(left)" ] || fail "kept after $answer"
 done
@@ -104,13 +104,13 @@ done
 echo "community-report.sh keeps no more than the newest while the panel is away"
 echo 500 > "$work/answer"
 for ((i = 1; i <= 503; i++)); do
-  printf -v name '400-%09d-chat.json' "$i"
+  printf -v name '400-%09d-chat.ini' "$i"
   echo x > "$reports/$name"
 done
 send_waiting > /dev/null
 [ "$(left | wc -l)" = "500" ] || fail "$(left | wc -l) are waiting"
-[ -e "$reports/400-000000003-chat.json" ] && fail "the oldest is still there"
-[ -e "$reports/400-000000503-chat.json" ] || fail "the newest is gone"
+[ -e "$reports/400-000000003-chat.ini" ] && fail "the oldest is still there"
+[ -e "$reports/400-000000503-chat.ini" ] || fail "the newest is gone"
 
 echo "community-report.sh takes the panel's domain with and without its scheme"
 for domain in api.example.com https://api.example.com https://https://api.example.com/; do

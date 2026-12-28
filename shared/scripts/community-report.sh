@@ -3,8 +3,9 @@
 # The older games' community plugin cannot reach the panel by itself. It leaves
 # each report as a file, named so that they sort in the order they were made,
 # and this sends them on:
-#   <start>-<number>-chat.json    lines players wrote
-#   <start>-<number>-roster.json  who is on, with everybody's totals
+#   <start>-<number>-chat.ini    lines players wrote
+#   <start>-<number>-roster.ini  who is on, with everybody's totals
+# Their content is JSON, but the engine hands a .json file to any player who asks.
 
 export LC_ALL=C
 shopt -s nullglob
@@ -38,12 +39,12 @@ post() {
 
 # Sends what waits, oldest first. Fails when the panel does not take it for now.
 send_waiting() {
-  local waiting=("$REPORT_DIR"/*.json) file next kind start i status
+  local waiting=("$REPORT_DIR"/*-*-*.ini) file next kind start i status
   local extra=$((${#waiting[@]} - MAX_WAITING))
   for i in "${!waiting[@]}"; do
     file="${waiting[$i]}"
     kind="${file##*-}"
-    kind="${kind%.json}"
+    kind="${kind%.ini}"
     start="${file##*/}"
     start="${start%%-*}"
     if [ "$i" -lt "$extra" ]; then
@@ -53,7 +54,7 @@ send_waiting() {
     # Totals: a later report of the same map says all that this one does.
     if [ "$kind" = "roster" ]; then
       for next in "${waiting[@]:$((i + 1))}"; do
-        if [[ "$next" == "$REPORT_DIR/$start"-*-roster.json ]]; then
+        if [[ "$next" == "$REPORT_DIR/$start"-*-roster.ini ]]; then
           rm -f "$file"
           continue 2
         fi
