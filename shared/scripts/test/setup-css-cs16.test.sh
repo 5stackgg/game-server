@@ -174,6 +174,7 @@ put "$work/opt/cs16-rehlds/engine_i486.so" "rehlds"
 put "$work/opt/cs16-rehlds/valve/dlls/director.so" "rehlds"
 put "$work/opt/cs16-regamedll/dlls/cs.so" "regamedll"
 put "$work/opt/cs16-regamedll/game.cfg" "mp_timelimit 20"
+put "$work/opt/cs16-regamedll/game_init.cfg" 'bot_enable "0"'
 put "$work/opt/match-cs16/fivestack_match.amxx" "match"
 put "$work/opt/access-amxmodx/fivestack_access.amxx" "access"
 put "$work/opt/community-amxmodx/fivestack_community.amxx" "community"
@@ -219,6 +220,11 @@ cmp -s "$game/server.cfg" "$REPO_DIR/shared/cfg/cs16/public.server.cfg" || fail 
 echo "CS 1.6 runs its server.cfg on every map, after ReGameDLL's defaults"
 [ "$(cat "$game/game.cfg")" = "mp_timelimit 20
 exec server.cfg" ] || fail "game.cfg is: $(cat "$game/game.cfg")"
+
+echo "CS 1.6 can have bots, and has none until a server asks for them"
+[ "$(tail -n 1 "$game/game_init.cfg")" = 'bot_enable "1"' ] || fail "game_init.cfg is: $(cat "$game/game_init.cfg")"
+cmp -s "$game/BotProfile.db" "$REPO_DIR/shared/cfg/cs16/BotProfile.db" || fail "the bots have no profiles"
+grep -rq "bot_quota" "$game/server.cfg" "$game/game_init.cfg" && fail "bots join on their own"
 
 echo "CS 1.6 has the server's own models beside the game's"
 [ "$(cat "$game/models/player/custom/custom.mdl")" = "own" ] || fail "the server's own model is missing"
@@ -294,6 +300,7 @@ run_setup setup-cs16.sh GAME_ID=90
 echo "CS 1.6 runs a match with one plugin, and writes nothing to the shared folder"
 own_before="$(snapshot "$own")"
 run_setup setup-cs16.sh GAME_ID=90 SERVER_TYPE=Ranked
+grep -q 'bot_enable "1"' "$game/game_init.cfg" && fail "a match can have bots"
 configs="$game/addons/amxmodx/configs"
 [ -e "$game/addons/amxmodx/plugins/fivestack_access.amxx" ] && fail "a match has the access plugin"
 [ -e "$game/addons/amxmodx/plugins/fivestack_community.amxx" ] && fail "a match has the community plugin"

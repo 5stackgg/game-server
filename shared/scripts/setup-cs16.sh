@@ -52,6 +52,13 @@ if [ ! -e "$own/server.cfg" ]; then
   cp "/opt/server-cfg/cs16/public.server.cfg" "$own/server.cfg"
 fi
 
+# The game decides at start whether it can have bots, and has no profiles for
+# them. None join until the server sets a bot_quota.
+echo 'bot_enable "1"' >> "$game/game_init.cfg"
+if [ ! -e "$own/BotProfile.db" ]; then
+  cp "/opt/server-cfg/cs16/BotProfile.db" "$game/BotProfile.db"
+fi
+
 # Only what is missing, so the server keeps its edits (admins, plugins).
 cp -rn "$game/${GAME_MOD}/configs/." "$own/${GAME_MOD}/configs"
 

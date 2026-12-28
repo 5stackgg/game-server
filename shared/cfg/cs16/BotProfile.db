@@ -1,0 +1,251 @@
+// The bots of a CS 1.6 server. bot_difficulty (0 to 3) picks the level,
+// and a bot joins only while a name of that level is free.
+
+Default
+	Skill = 50
+	Aggression = 50
+	ReactionTime = 0.3
+	AttackDelay = 0
+	Teamwork = 75
+	WeaponPreference = none
+	Cost = 1
+	Difficulty = NORMAL
+	VoicePitch = 100
+	Skin = 0
+End
+
+Template Easy
+	Skill = 15
+	Aggression = 20
+	ReactionTime = 0.6
+	AttackDelay = 1.2
+	Difficulty = EASY
+	WeaponPreference = mp5
+	WeaponPreference = ak47
+End
+
+Template Normal
+	Skill = 45
+	Aggression = 50
+	ReactionTime = 0.4
+	AttackDelay = 0.6
+	Difficulty = NORMAL
+	WeaponPreference = m4a1
+	WeaponPreference = ak47
+End
+
+Template Hard
+	Skill = 70
+	Aggression = 70
+	ReactionTime = 0.3
+	AttackDelay = 0.2
+	Difficulty = HARD
+	WeaponPreference = m4a1
+	WeaponPreference = ak47
+End
+
+Template Expert
+	Skill = 95
+	Aggression = 90
+	ReactionTime = 0.2
+	AttackDelay = 0
+	Difficulty = EXPERT
+	WeaponPreference = m4a1
+	WeaponPreference = ak47
+End
+
+Easy Ante
+End
+Easy Bruno
+End
+Easy Cvita
+End
+Easy Dino
+End
+Easy Ema
+End
+Easy Filip
+End
+Easy Goran
+End
+Easy Hana
+End
+Easy Ivan
+End
+Easy Jure
+End
+Easy Klara
+End
+Easy Luka
+End
+Easy Marko
+End
+Easy Nina
+End
+Easy Oskar
+End
+Easy Petra
+End
+Easy Roko
+End
+Easy Sara
+End
+Easy Tin
+End
+Easy Una
+End
+Easy Vito
+End
+Easy Zoran
+End
+Easy Lana
+End
+Easy Dora
+End
+
+Normal Ante
+End
+Normal Bruno
+End
+Normal Cvita
+End
+Normal Dino
+End
+Normal Ema
+End
+Normal Filip
+End
+Normal Goran
+End
+Normal Hana
+End
+Normal Ivan
+End
+Normal Jure
+End
+Normal Klara
+End
+Normal Luka
+End
+Normal Marko
+End
+Normal Nina
+End
+Normal Oskar
+End
+Normal Petra
+End
+Normal Roko
+End
+Normal Sara
+End
+Normal Tin
+End
+Normal Una
+End
+Normal Vito
+End
+Normal Zoran
+End
+Normal Lana
+End
+Normal Dora
+End
+
+Hard Ante
+End
+Hard Bruno
+End
+Hard Cvita
+End
+Hard Dino
+End
+Hard Ema
+End
+Hard Filip
+End
+Hard Goran
+End
+Hard Hana
+End
+Hard Ivan
+End
+Hard Jure
+End
+Hard Klara
+End
+Hard Luka
+End
+Hard Marko
+End
+Hard Nina
+End
+Hard Oskar
+End
+Hard Petra
+End
+Hard Roko
+End
+Hard Sara
+End
+Hard Tin
+End
+Hard Una
+End
+Hard Vito
+End
+Hard Zoran
+End
+Hard Lana
+End
+Hard Dora
+End
+
+Expert Ante
+End
+Expert Bruno
+End
+Expert Cvita
+End
+Expert Dino
+End
+Expert Ema
+End
+Expert Filip
+End
+Expert Goran
+End
+Expert Hana
+End
+Expert Ivan
+End
+Expert Jure
+End
+Expert Klara
+End
+Expert Luka
+End
+Expert Marko
+End
+Expert Nina
+End
+Expert Oskar
+End
+Expert Petra
+End
+Expert Roko
+End
+Expert Sara
+End
+Expert Tin
+End
+Expert Una
+End
+Expert Vito
+End
+Expert Zoran
+End
+Expert Lana
+End
+Expert Dora
+End
