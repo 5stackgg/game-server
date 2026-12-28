@@ -139,6 +139,16 @@ if [ "$PANEL_EXTRAS" = "true" ]; then
   fi
 fi
 
+# SourceMod refuses to change skins, gloves and knives while this is on, and
+# turning it off can get the server's token banned, so the panel decides.
+if [ "$GAME_ID" = "740" ]; then
+  guidelines="yes"
+  [ "$SERVER_TYPE" != "Ranked" ] && [ "$DISABLE_SERVER_GUIDELINES" = "true" ] && guidelines="no"
+  sed -i --follow-symlinks -E \
+    "s/(\"FollowCSGOServerGuidelines\"[[:space:]]+)\"[^\"]*\"/\1\"${guidelines}\"/" \
+    "/opt/custom-plugins/addons/sourcemod/configs/core.cfg"
+fi
+
 create_symlinks "/opt/custom-plugins" "${INSTANCE_SERVER_DIR}/${GAME_DIR}"
 
 # SourceMod plugins installed on the node, after the server's own files so

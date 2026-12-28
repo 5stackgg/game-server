@@ -207,6 +207,24 @@ if [ "$(cat "$sm/configs/core.cfg" 2> /dev/null)" != "stock" ]; then
   fail "a missing SourceMod config did not come back"
 fi
 
+echo "setup-csgo.sh turns SourceMod's server guidelines off only when the panel says so"
+guidelines() {
+  grep -o '"FollowCSGOServerGuidelines".*' "$sm/configs/core.cfg"
+}
+printf '\t"Other"\t"no"\n\t"FollowCSGOServerGuidelines"\t"yes"\n' > "$own_configs/core.cfg"
+run_setup SERVER_TYPE=Casual DISABLE_SERVER_GUIDELINES=true
+if [ "$(guidelines)" != "$(printf '"FollowCSGOServerGuidelines"\t"no"')" ]; then
+  fail "the guidelines stayed on for a server that had them turned off"
+fi
+run_setup SERVER_TYPE=Casual
+if [ "$(guidelines)" != "$(printf '"FollowCSGOServerGuidelines"\t"yes"')" ]; then
+  fail "the guidelines did not come back on"
+fi
+run_setup SERVER_TYPE=Ranked DISABLE_SERVER_GUIDELINES=true
+if [ "$(guidelines)" != "$(printf '"FollowCSGOServerGuidelines"\t"yes"')" ]; then
+  fail "a Ranked server turned the guidelines off"
+fi
+
 echo "setup-csgo.sh writes the panel's settings over a plugin's config"
 panel_configs() {
   jq -nc --arg text "$1" '{
