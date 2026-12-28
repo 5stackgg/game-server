@@ -108,3 +108,15 @@ write_plugin_configs "$game"
 } > "$own/${GAME_MOD}/configs/plugins-5stack.ini"
 
 cp -rsn "$BASE_SERVER_DIR/." "$INSTANCE_SERVER_DIR"
+
+# The first bot on a map makes the game learn it, which holds the server up. The
+# file it saves lands in the server's own folder, so it does that once.
+mkdir -p "$own/maps"
+for map in "$game/maps"/*.bsp; do
+  [ -e "$map" ] || continue
+  nav="${map##*/}"
+  nav="${nav%.bsp}.nav"
+  if [ ! -e "$game/maps/$nav" ] && [ ! -L "$game/maps/$nav" ]; then
+    ln -s "$own/maps/$nav" "$game/maps/$nav"
+  fi
+done

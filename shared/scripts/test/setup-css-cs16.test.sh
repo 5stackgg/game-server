@@ -268,6 +268,19 @@ run_setup setup-cs16.sh GAME_ID=90 PLUGIN_CONFIGS="$panel"
 exec 5stack.cfg" ] || fail "server.cfg is: $(cat "$game/server.cfg")"
 [ "$(cat "$game/5stack.cfg")" = "sv_gravity 600" ] || fail "5stack.cfg is: $(cat "$game/5stack.cfg")"
 
+echo "CS 1.6 keeps what its bots learned about a map, and the server's own profiles"
+put "$own/maps/my_map.bsp"
+put "$own/BotProfile.db" "own"
+run_setup setup-cs16.sh GAME_ID=90
+[ "$(cat "$game/BotProfile.db")" = "own" ] || fail "the server's own profiles were replaced"
+[ -e "$own/maps/my_map.nav" ] && fail "the server has a navigation file before any bot"
+echo "learned" > "$game/maps/my_map.nav"
+[ "$(cat "$own/maps/my_map.nav")" = "learned" ] || fail "what the bots learned is not in the server's own folder"
+rm -f "$own/BotProfile.db"
+run_setup setup-cs16.sh GAME_ID=90
+[ "$(cat "$game/maps/my_map.nav")" = "learned" ] || fail "the bots learn the map again"
+rm -f "$own/maps"/my_map.*
+
 echo "CS 1.6 drops a plugin from its list once the server stops asking for it"
 run_setup setup-cs16.sh GAME_ID=90 ENABLED_PLUGINS=""
 grep -q "wanted" "$configs/plugins-5stack.ini" && fail "plugins-5stack.ini still lists it"
