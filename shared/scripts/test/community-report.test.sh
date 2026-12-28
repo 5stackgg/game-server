@@ -106,7 +106,7 @@ for answer in 403 404 422 500; do
   send_waiting > /dev/null || fail "it still waits after 10 tries with $answer"
   [ -z "$(left)" ] || fail "kept after 10 tries with $answer"
 done
-for answer in 401 429 502 503 504; do
+for answer in 401 429 502 503 504 521 530; do
   echo "$answer" > "$work/answer"
   echo 'later' > "$reports/350-000000001-chat.ini"
   for ((try = 1; try <= 12; try++)); do

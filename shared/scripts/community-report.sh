@@ -72,7 +72,7 @@ send_waiting() {
       *)
         # Away, busy or a wrong password says nothing about this one report.
         case "$status" in
-          000 | 401 | 429 | 502 | 503 | 504) ;;
+          000 | 401 | 429 | 502 | 503 | 504 | 52? | 530) ;;
           *)
             [ "$file" = "$refused_file" ] || refused=0
             refused_file="$file"
