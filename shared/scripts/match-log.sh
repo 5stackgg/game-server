@@ -7,6 +7,8 @@
 #   logs           a line for each map's log, the newest last
 #   log/<name>     what was logged on that map
 #   addresses/<n>  where to send it; removed once the panel answers 410
+#   backup/<name>  the rounds of a match, which outlive a restart of the server;
+#                  removed once another match has its address here
 
 # Offsets count bytes.
 export LC_ALL=C
@@ -105,6 +107,20 @@ forward() {
   done
 }
 
+# An address ends in /<match>/<token>.
+keep_rounds_of() {
+  local address match kept="" last="${MATCH_DIR}/backup/.match"
+  # An address the last match left behind is older.
+  [ "$1" -nt "$last" ] || return
+  read -r address < "$1" || return
+  match="${address%/*}"
+  match="${match##*/}"
+  [ -e "$last" ] && read -r kept < "$last"
+  [ "$match" = "$kept" ] || rm -f "${MATCH_DIR}/backup"/*
+  echo "$match" > "$last"
+  touch -r "$1" "$last"
+}
+
 if [ "${BASH_SOURCE[0]}" != "$0" ]; then
   return 0
 fi
@@ -112,6 +128,7 @@ fi
 declare -A sending
 while true; do
   for file in "${MATCH_DIR}/addresses"/*; do
+    [ -s "$file" ] && keep_rounds_of "$file"
     # One that stopped early starts over; the panel skips what it has.
     if [ -s "$file" ] && ! kill -0 "${sending[$file]:-none}" 2> /dev/null; then
       forward "$file" &
