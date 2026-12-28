@@ -65,6 +65,8 @@ sandbox() {
   put "$work/opt/csgo-sourcemod/addons/sourcemod/plugins/basebans.smx"
   put "$work/opt/access-sourcemod/fivestack_access.smx"
   put "$work/opt/access-amxmodx/fivestack_access.amxx"
+  put "$work/opt/community-sourcemod/fivestack_community.smx"
+  put "$work/opt/community-amxmodx/fivestack_community.amxx"
   put "$work/opt/cs16-addons/addons/amxmodx/plugins/admin.amxx"
 }
 

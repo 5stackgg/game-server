@@ -45,8 +45,8 @@ if [ "$SERVER_TYPE" = "Ranked" ]; then
 fi
 
 # Who may join and moderate, from the panel. After the game's admin plugin,
-# which it adds to.
-cp "/opt/access-amxmodx/fivestack_access.amxx" "$game/${GAME_MOD}/plugins/"
+# which it adds to. The other one tells the panel about chat and stats.
+cp "/opt/access-amxmodx/fivestack_access.amxx" "/opt/community-amxmodx/fivestack_community.amxx" "$game/${GAME_MOD}/plugins/"
 
 if [ ! -e "$own/server.cfg" ]; then
   cp "/opt/server-cfg/cs16/public.server.cfg" "$own/server.cfg"
@@ -92,6 +92,7 @@ write_plugin_configs "$game"
 {
   echo "; Written by 5stack on every start: the plugins chosen in the panel"
   echo "fivestack_access.amxx"
+  echo "fivestack_community.amxx"
   for plugin in "$game/${GAME_MOD}/plugins"/*.amxx; do
     if [ "$plugin" -ef "$node/${GAME_MOD}/plugins/${plugin##*/}" ]; then
       echo "${plugin##*/}"

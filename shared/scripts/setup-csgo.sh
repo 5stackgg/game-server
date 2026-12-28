@@ -88,8 +88,9 @@ else
 fi
 
 if [ "$PANEL_EXTRAS" = "true" ]; then
-  # Who may join and moderate, from the panel.
-  cp "/opt/access-sourcemod/fivestack_access.smx" "$INSTANCE_SERVER_DIR/${GAME_DIR}/addons/sourcemod/plugins/"
+  # Who may join and moderate, from the panel, and chat and stats for it.
+  cp "/opt/access-sourcemod/fivestack_access.smx" "/opt/community-sourcemod/fivestack_community.smx" \
+    "$INSTANCE_SERVER_DIR/${GAME_DIR}/addons/sourcemod/plugins/"
 fi
 
 if [ ! -d "/opt/custom-plugins/addons/sourcemod/configs" ]; then

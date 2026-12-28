@@ -32,6 +32,20 @@ if [ "${SERVER_TYPE}" = "Ranked" ] && { [ "${GAME_ID}" = "232330" ] || [ "${GAME
     "${SCRIPT_DIR}/match-log.sh" "${match_dir}" &
 fi
 
+# What players write and their numbers, sent to the panel for the older games.
+if [ "${SERVER_TYPE}" != "Ranked" ] && [ -n "${SERVER_API_PASSWORD}" ]; then
+    community_dir=""
+    case "${GAME_ID}" in
+        740) community_dir="${INSTANCE_SERVER_DIR}/csgo/5stack-community" ;;
+        232330 | 90) community_dir="${INSTANCE_SERVER_DIR}/cstrike/5stack-community" ;;
+    esac
+    if [ -n "${community_dir}" ]; then
+        rm -rf "${community_dir}"
+        mkdir -p "${community_dir}"
+        "${SCRIPT_DIR}/community-report.sh" "${community_dir}" &
+    fi
+fi
+
 # HLTV is a separate program there, so the server takes no TV port.
 # Its console otherwise prints every RCON message, password included.
 # It ignores an address that sent it more than 3 packets a second, taken over a

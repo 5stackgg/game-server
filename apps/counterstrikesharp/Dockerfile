@@ -83,10 +83,13 @@ RUN mkdir -p /tmp/sourcemod && \
 
 COPY apps/match-css /opt/match-css
 COPY apps/access-sourcemod /opt/access-sourcemod
+COPY apps/community-sourcemod /opt/community-sourcemod
 RUN cd /tmp/sourcemod/addons/sourcemod/scripting && \
 	./spcomp64 /opt/match-css/fivestack_match.sp -o/opt/match-css/fivestack_match.smx && \
 	./spcomp64 /opt/access-sourcemod/fivestack_access.sp -o/opt/access-sourcemod/fivestack_access.smx && \
+	./spcomp64 /opt/community-sourcemod/fivestack_community.sp -o/opt/community-sourcemod/fivestack_community.smx && \
 	test -s /opt/match-css/fivestack_match.smx && \
+	test -s /opt/community-sourcemod/fivestack_community.smx && \
 	test -s /opt/access-sourcemod/fivestack_access.smx
 
 # What only CS 1.6 servers need. Its sites are nothing CS2 depends on, so the
@@ -139,7 +142,7 @@ RUN mkdir -p /opt/cs16-rehlds /opt/cs16-regamedll /opt/cs16-addons && \
 # The last release's CS 1.6 files; releases before them have empty folders.
 FROM ghcr.io/5stackgg/game-server-css:latest AS cs16-previous
 
-RUN rm -rf /opt/match-cs16 /opt/access-amxmodx && \
+RUN rm -rf /opt/match-cs16 /opt/access-amxmodx /opt/community-amxmodx && \
 	mkdir -p /opt/cs16-rehlds /opt/cs16-regamedll /opt/cs16-addons
 
 FROM ${CS16_STAGE} AS cs16
@@ -149,13 +152,16 @@ FROM ${CS16_STAGE} AS cs16
 # The compiler reports a missing include but exits 0 and writes a file.
 COPY apps/match-cs16 /opt/match-cs16
 COPY apps/access-amxmodx /opt/access-amxmodx
+COPY apps/community-amxmodx /opt/community-amxmodx
 RUN if [ ! -d /opt/cs16-addons/addons ]; then exit 0; fi && \
 	cd /opt/cs16-addons/addons/amxmodx/scripting && \
 	{ ./amxxpc /opt/match-cs16/fivestack_match.sma -o/opt/match-cs16/fivestack_match.amxx && \
+	./amxxpc /opt/community-amxmodx/fivestack_community.sma -o/opt/community-amxmodx/fivestack_community.amxx && \
 	./amxxpc /opt/access-amxmodx/fivestack_access.sma -o/opt/access-amxmodx/fivestack_access.amxx; } > /tmp/amxxpc.log; \
 	cat /tmp/amxxpc.log && \
 	! grep -E ' error [0-9]+:' /tmp/amxxpc.log && \
 	test -s /opt/match-cs16/fivestack_match.amxx && \
+	test -s /opt/community-amxmodx/fivestack_community.amxx && \
 	test -s /opt/access-amxmodx/fivestack_access.amxx
 
 # New stage for creating the zip file
@@ -267,11 +273,13 @@ RUN mkdir -p /opt/csgo-metamod /opt/csgo-sourcemod /opt/csgo-no-lobby-reservatio
 
 COPY --from=sourcemod-plugins /opt/match-css /opt/match-css
 COPY --from=sourcemod-plugins /opt/access-sourcemod /opt/access-sourcemod
+COPY --from=sourcemod-plugins /opt/community-sourcemod /opt/community-sourcemod
 COPY --from=cs16 /opt/cs16-rehlds /opt/cs16-rehlds
 COPY --from=cs16 /opt/cs16-regamedll /opt/cs16-regamedll
 COPY --from=cs16 /opt/cs16-addons /opt/cs16-addons
 COPY --from=cs16 /opt/match-cs16 /opt/match-cs16
 COPY --from=cs16 /opt/access-amxmodx /opt/access-amxmodx
+COPY --from=cs16 /opt/community-amxmodx /opt/community-amxmodx
 
 COPY shared/cfg /opt/server-cfg
 COPY apps/counterstrikesharp/cfg /opt/server-cfg

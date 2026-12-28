@@ -36,9 +36,10 @@ mkdir -p \
 echo "appID=730" > "$workdir/base/csgo/steam.inf"
 echo "stock" > "$workdir/opt/csgo-sourcemod/addons/sourcemod/configs/admins_simple.ini"
 echo "stock" > "$workdir/opt/csgo-sourcemod/addons/sourcemod/configs/core.cfg"
-mkdir -p "$workdir/opt/csgo-sourcemod/addons/sourcemod/plugins" "$workdir/opt/access-sourcemod"
+mkdir -p "$workdir/opt/csgo-sourcemod/addons/sourcemod/plugins" "$workdir/opt/access-sourcemod" "$workdir/opt/community-sourcemod"
 echo "stock" > "$workdir/opt/csgo-sourcemod/addons/sourcemod/plugins/basebans.smx"
 echo "access" > "$workdir/opt/access-sourcemod/fivestack_access.smx"
+echo "community" > "$workdir/opt/community-sourcemod/fivestack_community.smx"
 touch \
   "$workdir/opt/csgo-metamod/addons/metamod.vdf" \
   "$workdir/opt/csgo-metamod/addons/metamod_x64.vdf" \
@@ -123,6 +124,9 @@ sm="$addons/sourcemod"
 echo "setup-csgo.sh lets the panel say who may join and moderate a community server"
 if [ "$(cat "$sm/plugins/fivestack_access.smx")" != "access" ]; then
   fail "the access plugin is missing"
+fi
+if [ "$(cat "$sm/plugins/fivestack_community.smx")" != "community" ]; then
+  fail "the community plugin is missing"
 fi
 if [ -e "$sm/plugins/basebans.smx" ]; then
   fail "bans can be made in the game"
