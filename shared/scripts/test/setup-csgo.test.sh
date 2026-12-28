@@ -39,6 +39,8 @@ echo "stock" > "$workdir/opt/csgo-sourcemod/addons/sourcemod/configs/core.cfg"
 mkdir -p "$workdir/opt/csgo-sourcemod/addons/sourcemod/plugins" "$workdir/opt/access-sourcemod" "$workdir/opt/community-sourcemod"
 echo "stock" > "$workdir/opt/csgo-sourcemod/addons/sourcemod/plugins/basebans.smx"
 echo "access" > "$workdir/opt/access-sourcemod/fivestack_access.smx"
+mkdir -p "$workdir/opt/teams-sourcemod"
+echo "teams" > "$workdir/opt/teams-sourcemod/fivestack_teams.smx"
 echo "community" > "$workdir/opt/community-sourcemod/fivestack_community.smx"
 touch \
   "$workdir/opt/csgo-metamod/addons/metamod.vdf" \
@@ -429,6 +431,16 @@ fi
 echo "setup-csgo.sh still loads SourceMod's own plugins"
 if [ ! -d "$sm/plugins" ] || [ -L "$sm/plugins" ]; then
   fail "addons/sourcemod/plugins is not a real directory"
+fi
+
+echo "setup-csgo.sh puts players on their team on a Ranked server only"
+run_setup SERVER_TYPE=Custom
+if [ -e "$sm/plugins/fivestack_teams.smx" ]; then
+  fail "a community CS:GO server has the teams plugin"
+fi
+run_setup SERVER_TYPE=Ranked
+if [ "$(cat "$sm/plugins/fivestack_teams.smx" 2> /dev/null)" != "teams" ]; then
+  fail "a Ranked CS:GO server lacks the teams plugin"
 fi
 
 echo "setup-csgo.sh links no node plugins on a Ranked server"

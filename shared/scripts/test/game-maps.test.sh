@@ -61,6 +61,7 @@ sandbox() {
   put "$work/opt/cs16-regamedll/game.cfg"
   put "$work/opt/cs16-addons/addons/amxmodx/configs/plugins.ini"
   put "$work/opt/match-css/fivestack_match.smx"
+  put "$work/opt/teams-sourcemod/fivestack_teams.smx"
   put "$work/opt/match-cs16/fivestack_match.amxx"
   put "$work/opt/csgo-sourcemod/addons/sourcemod/plugins/basebans.smx"
   put "$work/opt/access-sourcemod/fivestack_access.smx"

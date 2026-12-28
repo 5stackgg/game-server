@@ -150,9 +150,12 @@ run_setup setup-csgo.sh GAME_ID=232330 SERVER_TYPE=Custom ACCESS_RESTRICTED=true
 
 echo "CS:S runs a match with the match plugin, a community server without it"
 put "$work/opt/match-css/fivestack_match.smx" "match"
+put "$work/opt/teams-sourcemod/fivestack_teams.smx" "teams"
+[ -e "$game/addons/sourcemod/plugins/fivestack_teams.smx" ] && fail "a community server has the teams plugin"
 [ -e "$game/addons/sourcemod/plugins/fivestack_match.smx" ] && fail "a community server has the match plugin"
 run_setup setup-csgo.sh GAME_ID=232330 SERVER_TYPE=Ranked
 [ "$(cat "$game/addons/sourcemod/plugins/fivestack_match.smx")" = "match" ] || fail "the match plugin is missing"
+[ "$(cat "$game/addons/sourcemod/plugins/fivestack_teams.smx")" = "teams" ] || fail "the teams plugin is missing"
 [ -e "$game/addons/sourcemod/plugins/fivestack_access.smx" ] && fail "a match has the access plugin"
 [ -e "$game/addons/sourcemod/plugins/fivestack_community.smx" ] && fail "a match has the community plugin"
 cmp -s "$game/cfg/server.cfg" "$REPO_DIR/shared/cfg/css/ranked.server.cfg" || fail "server.cfg is: $(cat "$game/cfg/server.cfg")"

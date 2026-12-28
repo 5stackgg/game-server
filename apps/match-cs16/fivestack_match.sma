@@ -12,6 +12,9 @@
 
 #define DIR "5stack-match"
 #define PLAYERS 33
+#define MAX_IDS 64
+#define TASK_SETTLE 5100
+#define TASK_PLACE 5200
 #define MAX_MONEY 16000
 
 const T = 1;
@@ -113,6 +116,15 @@ new Float:g_armorBefore[PLAYERS];
 new g_hitBy[PLAYERS];
 new g_hitWeapon[PLAYERS][32];
 
+new g_ids[2][MAX_IDS];
+new g_idCount[2];
+new bool:g_lineupKnown[2];
+new bool:g_firstIsCT = true;
+new g_openSeats;
+new g_seats;
+// Asked for a team by the game, and without one yet.
+new bool:g_choosing[PLAYERS];
+
 public plugin_init()
 {
 	register_plugin("5Stack Match", "1.0.0", "5Stack.gg");
@@ -158,6 +170,7 @@ public plugin_init()
 	register_srvcmd("kickid", "Command_Kick");
 	register_srvcmd("fivestack_status", "Command_Status");
 	register_srvcmd("fivestack_exec", "Command_Exec");
+	register_srvcmd("fivestack_lineup", "Command_Lineup");
 	register_clcmd("say", "Command_Say");
 	register_clcmd("say_team", "Command_SayTeam");
 
@@ -176,6 +189,8 @@ public plugin_init()
 	RegisterHookChain(RG_ThrowSmokeGrenade, "ThrowSmokeGrenade_Post", true);
 	RegisterHookChain(RG_PlantBomb, "PlantBomb_Post", true);
 	RegisterHookChain(RG_CGrenade_DefuseBombEnd, "DefuseBombEnd_Post", true);
+	RegisterHookChain(RG_ShowVGUIMenu, "ShowMenu_Pre", false);
+	RegisterHookChain(RG_HandleMenu_ChooseTeam, "ChooseTeam_Pre", false);
 
 	new const folders[][] = { DIR, DIR + "/log", DIR + "/addresses", DIR + "/backup" };
 	for (new i = 0; i < sizeof(folders); i++)
@@ -1079,6 +1094,286 @@ public Command_SwapTeams()
 	return PLUGIN_HANDLED;
 }
 
+// ---- Lineups
+// apps/teams-sourcemod does the same for the Source games.
+
+// fivestack_lineup <1|2> <CT|T> <open seats> <seats a side> <account id>...
+// fivestack_lineup 0
+public Command_Lineup()
+{
+	new arg[16];
+	new lineup = read_argv_int(1) - 1;
+	if (lineup != 0 && lineup != 1)
+	{
+		g_lineupKnown[0] = false;
+		g_lineupKnown[1] = false;
+		return PLUGIN_HANDLED;
+	}
+	if (read_argc() < 5)
+	{
+		return PLUGIN_HANDLED;
+	}
+
+	read_argv(2, arg, charsmax(arg));
+	g_firstIsCT = bool:equal(arg, "CT") == (lineup == 0);
+	g_openSeats = read_argv_int(3);
+	g_seats = read_argv_int(4);
+
+	g_idCount[lineup] = 0;
+	for (new i = 5; i < read_argc() && g_idCount[lineup] < MAX_IDS; i++)
+	{
+		read_argv(i, arg, charsmax(arg));
+		g_ids[lineup][g_idCount[lineup]++] = ParseNumber(arg);
+	}
+	g_lineupKnown[lineup] = true;
+
+	// The two lineups come one after the other.
+	remove_task(TASK_SETTLE);
+	set_task(0.5, "Task_Settle", TASK_SETTLE);
+	return PLUGIN_HANDLED;
+}
+
+// An account id can be past what a cell holds as a positive number. Both sides
+// of the comparison wrap around in the same way.
+ParseNumber(const text[])
+{
+	new number = 0;
+	for (new i = 0; text[i] >= '0' && text[i] <= '9'; i++)
+	{
+		number = number * 10 + (text[i] - '0');
+	}
+	return number;
+}
+
+bool:PlacesTeams()
+{
+	return g_lineupKnown[0] && g_lineupKnown[1];
+}
+
+bool:IsHuman(client)
+{
+	return IsPlayer(client) && !is_user_bot(client) && !is_user_hltv(client);
+}
+
+bool:Placed(client)
+{
+	return TeamOf(client) == T || TeamOf(client) == CT;
+}
+
+AccountOf(client)
+{
+	new steam[40];
+	get_user_authid(client, steam, charsmax(steam));
+	if (!equal(steam, "STEAM_", 6) || steam[7] != ':' || steam[9] != ':')
+	{
+		return 0;
+	}
+	return ParseNumber(steam[10]) * 2 + (steam[8] - '0');
+}
+
+LineupOf(client)
+{
+	new account = AccountOf(client);
+	for (new lineup = 0; account != 0 && lineup < 2; lineup++)
+	{
+		for (new i = 0; i < g_idCount[lineup]; i++)
+		{
+			if (g_ids[lineup][i] == account)
+			{
+				return lineup;
+			}
+		}
+	}
+	return -1;
+}
+
+// The side most of the two lineups already stand for, so that they can never
+// both be sent to the same one. Halves and swaps move them on their own.
+SideOf(lineup, except = 0)
+{
+	new score = 0;
+	for (new i = 1; i <= MaxClients; i++)
+	{
+		if (i == except || !IsHuman(i) || !Placed(i))
+		{
+			continue;
+		}
+		new other = LineupOf(i);
+		if (other != -1)
+		{
+			score += (TeamOf(i) == CT) == (other == 0) ? 1 : -1;
+		}
+	}
+	new bool:firstIsCT = score == 0 ? g_firstIsCT : score > 0;
+	return firstIsCT == (lineup == 0) ? CT : T;
+}
+
+bool:IsFull(lineup, except)
+{
+	new playing = 0;
+	for (new i = 1; i <= MaxClients; i++)
+	{
+		if (i != except && IsHuman(i) && Placed(i) && LineupOf(i) == lineup)
+		{
+			playing++;
+		}
+	}
+	return playing >= g_seats;
+}
+
+// The team this player may join: 0 for whichever they like, 3 to watch.
+TeamFor(client, bool:tell)
+{
+	new lineup = LineupOf(client);
+	if (lineup == -1)
+	{
+		// Without an account yet, the panel sorts them out.
+		if (g_openSeats > 0 || AccountOf(client) == 0)
+		{
+			return 0;
+		}
+		if (tell)
+		{
+			client_print(client, print_chat, "[5Stack] You can only watch this match");
+		}
+		return 3;
+	}
+	if (!Placed(client) && IsFull(lineup, client))
+	{
+		if (tell)
+		{
+			client_print(client, print_chat, "[5Stack] Your lineup already has %d playing", g_seats);
+		}
+		return 3;
+	}
+	return SideOf(lineup, client);
+}
+
+Put(client, team)
+{
+	// The game refuses the command while the class menu is open.
+	set_member(client, m_iMenu, 0);
+	if (team == 3)
+	{
+		// The living may only leave for the spectators in freeze time.
+		if (is_user_alive(client))
+		{
+			user_silentkill(client);
+		}
+		engclient_cmd(client, "jointeam", "6");
+		return;
+	}
+	engclient_cmd(client, "jointeam", team == CT ? "2" : "1");
+	// The game allows one change a round.
+	if (Placed(client) && TeamOf(client) != team)
+	{
+		rg_set_user_team(client, TeamName:team);
+	}
+}
+
+public Task_Settle()
+{
+	if (!PlacesTeams())
+	{
+		return;
+	}
+
+	new sides[2];
+	sides[0] = SideOf(0);
+	sides[1] = SideOf(1);
+	for (new i = 1; i <= MaxClients; i++)
+	{
+		if (!IsHuman(i))
+		{
+			continue;
+		}
+		if (!Placed(i))
+		{
+			if (g_choosing[i] && TeamOf(i) == 0)
+			{
+				PlaceLater(i);
+			}
+			continue;
+		}
+
+		new lineup = LineupOf(i);
+		new team = lineup == -1 ? TeamFor(i, true) : sides[lineup];
+		if (team != 0 && team != TeamOf(i))
+		{
+			Put(i, team);
+		}
+	}
+}
+
+PlaceLater(client)
+{
+	remove_task(TASK_PLACE + client);
+	set_task(0.1, "Task_Place", TASK_PLACE + client);
+}
+
+public Task_Place(task)
+{
+	new client = task - TASK_PLACE;
+	if (!PlacesTeams() || !IsHuman(client) || TeamOf(client) != 0)
+	{
+		return;
+	}
+	new team = TeamFor(client, true);
+	if (team != 0)
+	{
+		Put(client, team);
+	}
+}
+
+public ShowMenu_Pre(client, VGUIMenu:menu)
+{
+	if (menu != VGUI_Menu_Team || !IsHuman(client) || TeamOf(client) != 0)
+	{
+		return HC_CONTINUE;
+	}
+	g_choosing[client] = true;
+	if (!PlacesTeams() || TeamFor(client, false) == 0)
+	{
+		return HC_CONTINUE;
+	}
+	// The game is still about to note that it asked.
+	PlaceLater(client);
+	return HC_SUPERCEDE;
+}
+
+public ChooseTeam_Pre(client, MenuChooseTeam:slot)
+{
+	if (!PlacesTeams() || !IsHuman(client) || slot == MenuChoose_Spec)
+	{
+		return HC_CONTINUE;
+	}
+
+	new team = TeamFor(client, true);
+	if (team == 0 || _:slot == team)
+	{
+		return HC_CONTINUE;
+	}
+	if (team == TeamOf(client))
+	{
+		if (team == CT)
+		{
+			client_print(client, print_chat, "[5Stack] Your lineup plays as the Counter-Terrorists");
+		}
+		else if (team == T)
+		{
+			client_print(client, print_chat, "[5Stack] Your lineup plays as the Terrorists");
+		}
+		SetHookChainReturn(ATYPE_INTEGER, 0);
+		return HC_SUPERCEDE;
+	}
+	if (team == 3)
+	{
+		team = _:MenuChoose_Spec;
+	}
+	SetHookChainArg(2, ATYPE_INTEGER, team);
+	return HC_CONTINUE;
+}
+
 // ---- Round backups
 
 public Spawn_Post(client)
@@ -1497,6 +1792,7 @@ public client_connect(client)
 	g_hitBy[client] = 0;
 	g_connectLogged[client] = false;
 	g_enterLogged[client] = false;
+	g_choosing[client] = false;
 }
 
 public client_authorized(client, const authid[])

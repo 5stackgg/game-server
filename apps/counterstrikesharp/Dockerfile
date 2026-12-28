@@ -83,13 +83,16 @@ RUN mkdir -p /tmp/sourcemod && \
 
 COPY apps/match-css /opt/match-css
 COPY apps/access-sourcemod /opt/access-sourcemod
+COPY apps/teams-sourcemod /opt/teams-sourcemod
 COPY apps/community-sourcemod /opt/community-sourcemod
 RUN cd /tmp/sourcemod/addons/sourcemod/scripting && \
 	./spcomp64 /opt/match-css/fivestack_match.sp -o/opt/match-css/fivestack_match.smx && \
 	./spcomp64 /opt/access-sourcemod/fivestack_access.sp -o/opt/access-sourcemod/fivestack_access.smx && \
+	./spcomp64 /opt/teams-sourcemod/fivestack_teams.sp -o/opt/teams-sourcemod/fivestack_teams.smx && \
 	./spcomp64 /opt/community-sourcemod/fivestack_community.sp -o/opt/community-sourcemod/fivestack_community.smx && \
 	test -s /opt/match-css/fivestack_match.smx && \
 	test -s /opt/community-sourcemod/fivestack_community.smx && \
+	test -s /opt/teams-sourcemod/fivestack_teams.smx && \
 	test -s /opt/access-sourcemod/fivestack_access.smx
 
 # What only CS 1.6 servers need. Its sites are nothing CS2 depends on, so the
@@ -275,6 +278,7 @@ COPY shared/gamedata/csgo /opt/csgo-sourcemod/addons/sourcemod/gamedata/core.gam
 
 COPY --from=sourcemod-plugins /opt/match-css /opt/match-css
 COPY --from=sourcemod-plugins /opt/access-sourcemod /opt/access-sourcemod
+COPY --from=sourcemod-plugins /opt/teams-sourcemod /opt/teams-sourcemod
 COPY --from=sourcemod-plugins /opt/community-sourcemod /opt/community-sourcemod
 COPY --from=cs16 /opt/cs16-rehlds /opt/cs16-rehlds
 COPY --from=cs16 /opt/cs16-regamedll /opt/cs16-regamedll
