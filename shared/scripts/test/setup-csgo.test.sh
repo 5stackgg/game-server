@@ -226,12 +226,14 @@ run_setup SERVER_TYPE=Ranked DISABLE_SERVER_GUIDELINES=true
 if [ "$(guidelines)" != "$(printf '"FollowCSGOServerGuidelines"\t"yes"')" ]; then
   fail "a Ranked server turned the guidelines off"
 fi
-printf '"Core"\n{\n\t"Other"\t"no"\n\tfollowcsgoserverguidelines no\n}\n' > "$own_configs/core.cfg"
-run_setup SERVER_TYPE=Casual
-if [ "$(grep -ic guidelines "$sm/configs/core.cfg")" != 1 ] ||
-  [ "$(guidelines)" != "$(printf '"FollowCSGOServerGuidelines"\t"yes"')" ]; then
-  fail "a hand-edited line kept the guidelines off"
-fi
+for line in 'followcsgoserverguidelines no' '"FollowCSGOServerGuidelines""no"'; do
+  printf '"Core"\n{\n\t"Other"\t"no"\n\t%s\n}\n' "$line" > "$own_configs/core.cfg"
+  run_setup SERVER_TYPE=Casual
+  if [ "$(grep -ic guidelines "$sm/configs/core.cfg")" != 1 ] ||
+    [ "$(guidelines)" != "$(printf '"FollowCSGOServerGuidelines"\t"yes"')" ]; then
+    fail "a hand-edited line kept the guidelines off: $line"
+  fi
+done
 
 echo "setup-csgo.sh writes the panel's settings over a plugin's config"
 panel_configs() {

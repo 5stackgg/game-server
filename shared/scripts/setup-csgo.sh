@@ -173,7 +173,7 @@ if [ "$GAME_ID" = "740" ]; then
   guidelines="yes"
   [ "$SERVER_TYPE" != "Ranked" ] && [ "$DISABLE_SERVER_GUIDELINES" = "true" ] && guidelines="no"
   core_cfg="${INSTANCE_SERVER_DIR}/${GAME_DIR}/addons/sourcemod/configs/core.cfg"
-  sed -i --follow-symlinks -E '/^[[:space:]]*"?FollowCSGOServerGuidelines"?[[:space:]]/Id' "$core_cfg"
+  sed -i --follow-symlinks -E '/^[[:space:]]*"?FollowCSGOServerGuidelines("|[[:space:]])/Id' "$core_cfg"
   sed -i --follow-symlinks "0,/{/s//{\n\t\"FollowCSGOServerGuidelines\"\t\"${guidelines}\"/" "$core_cfg"
 fi
 
