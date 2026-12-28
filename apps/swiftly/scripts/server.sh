@@ -22,8 +22,12 @@ fi
 # The match plugin's log, sent to the panel the way CS:GO sends its own.
 if [ "${SERVER_TYPE}" = "Ranked" ] && { [ "${GAME_ID}" = "232330" ] || [ "${GAME_ID}" = "90" ]; }; then
     match_dir="${INSTANCE_SERVER_DIR}/cstrike/5stack-match"
+    # A server that crashed comes back with an empty instance, so the rounds its
+    # match can go on from are in its own folder. match-log.sh clears them.
+    rounds_dir="${CUSTOM_PLUGINS_DIR:-/opt/custom-plugins}/.5stack-rounds/${SERVER_ID:-server}"
     rm -rf "${match_dir}"
-    mkdir -p "${match_dir}/log" "${match_dir}/addresses" "${match_dir}/backup"
+    mkdir -p "${match_dir}/log" "${match_dir}/addresses" "${rounds_dir}"
+    ln -s "${rounds_dir}" "${match_dir}/backup"
     "${SCRIPT_DIR}/match-log.sh" "${match_dir}" &
 fi
 

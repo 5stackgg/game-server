@@ -16,7 +16,7 @@ fail() {
 
 work="$(mktemp -d)"
 match="$work/match"
-mkdir -p "$match/log" "$match/addresses" "$work/got"
+mkdir -p "$match/log" "$match/addresses" "$match/backup" "$work/got"
 echo 200 > "$work/answer"
 
 cat > "$work/panel.py" << 'EOP'
@@ -29,7 +29,7 @@ class Panel(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         answer = int(open(work + "/answer").read())
-        name = self.path.strip("/")
+        name = self.path.strip("/").replace("/", "-")
         with open(work + "/got/" + name + ".requests", "a") as out:
             out.write("%d %s %s\n" % (answer, self.headers["x-logbytes-beginoffset"], self.headers["x-timestamp"]))
         if answer == 200:
@@ -124,6 +124,40 @@ wait_for 'cmp -s "$match/log/2.log" "$work/got/three"' || fail "the third addres
 pkill -P "$sender" 2> /dev/null
 rm -f "$work/got/three"
 wait_for 'cmp -s "$match/log/2.log" "$work/got/three"' || fail "nothing was sent after the sender died"
+
+echo "the rounds of a match stay while it goes on, also over a restart"
+restart() {
+  kill -- "-$sender" 2> /dev/null
+  wait "$sender" 2> /dev/null
+  rm -f "$match/addresses"/*
+  setsid bash "$REPO_DIR/shared/scripts/match-log.sh" "$match" &
+  sender=$!
+}
+address() {
+  rm -f "$work/got/$1-$2"
+  echo "http://127.0.0.1:$port/$1/$2" > "$match/addresses/$3"
+  wait_for '[ -s "$work/got/'"$1-$2"'" ]' || fail "nothing was sent to $1/$2"
+}
+restart
+echo "of a match before" > "$match/backup/fivestack_0_round01.txt"
+address match-1 token 4
+[ ! -e "$match/backup/fivestack_0_round01.txt" ] || fail "the rounds of an unknown match were kept"
+echo "round 3" > "$match/backup/fivestack_1_round03.txt"
+address match-1 token 5
+restart
+address match-1 token 6
+[ -e "$match/backup/fivestack_1_round03.txt" ] || fail "the rounds of the match that goes on are gone"
+
+echo "the rounds of a match go before another one"
+address match-2 token 7
+[ ! -e "$match/backup/fivestack_1_round03.txt" ] || fail "the rounds of the last match are still there"
+
+echo "the last match's address does not take the new one's rounds"
+echo "round 1" > "$match/backup/fivestack_2_round01.txt"
+rm -f "$match/addresses/7"
+sleep 1
+address match-2 token 8
+[ -e "$match/backup/fivestack_2_round01.txt" ] || fail "the rounds of the match being played are gone"
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures failure(s)" >&2

@@ -22,7 +22,7 @@ launch_args() {
   if [ -n "$replay_tv_port" ]; then
     extra=(REPLAY_TV_PORT="$replay_tv_port")
   fi
-  workdir="$(mktemp -d)"
+  workdir="${WORKDIR:-$(mktemp -d)}"
 
   cp "$server_sh" "$workdir/server.sh"
   cat > "$workdir/crash-report.sh" << 'EOF'
@@ -41,6 +41,8 @@ EOF
     GAME_ID="$game_id" \
     SERVER_TYPE="$server_type" \
     INSTANCE_SERVER_DIR="$workdir/instance" \
+    CUSTOM_PLUGINS_DIR="$workdir/plugins" \
+    SERVER_ID="server-1" \
     STEAMCMD_DIR="$workdir/steamcmd" \
     SERVER_PORT="$server_port" \
     TV_PORT="$tv_port" \
@@ -49,7 +51,7 @@ EOF
     ${extra[@]+"${extra[@]}"} \
     bash "$workdir/server.sh" 2> /dev/null | sed '1,/^---Starting Server/d'
 
-  rm -rf "$workdir"
+  [ -n "${WORKDIR:-}" ] || rm -rf "$workdir"
 }
 
 has_arg() {
@@ -236,6 +238,24 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
       fail "$name does not send the match log of game $game_id"
     has_arg "$(launch_args "$server_sh" "$game_id" Custom)" "match-log 5stack-match" &&
       fail "$name sends a match log from a community server of game $game_id"
+  done
+  for game_id in 232330 90; do
+    echo "$name keeps the rounds of game $game_id over a restart, also one that empties the instance"
+    kept="$(mktemp -d)"
+    match_dir="$kept/instance/cstrike/5stack-match"
+    WORKDIR="$kept" launch_args "$server_sh" "$game_id" Ranked > /dev/null
+    echo "round 3" > "$match_dir/backup/fivestack_1_round03.txt"
+    echo "http://panel" > "$match_dir/addresses/1"
+    WORKDIR="$kept" launch_args "$server_sh" "$game_id" Ranked > /dev/null
+    grep -qs "round 3" "$match_dir/backup/fivestack_1_round03.txt" ||
+      fail "$name lost the rounds of game $game_id when it restarted"
+    [ -z "$(ls "$match_dir/addresses")" ] ||
+      fail "$name kept the log addresses of game $game_id"
+    rm -rf "$kept/instance"
+    WORKDIR="$kept" launch_args "$server_sh" "$game_id" Ranked > /dev/null
+    grep -qs "round 3" "$match_dir/backup/fivestack_1_round03.txt" ||
+      fail "$name lost the rounds of game $game_id with its instance"
+    rm -rf "$kept"
   done
   for game_id in 730 740; do
     has_arg "$(launch_args "$server_sh" "$game_id" Ranked)" "match-log 5stack-match" &&
