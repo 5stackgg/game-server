@@ -24,7 +24,8 @@ if [ "${SERVER_TYPE}" = "Ranked" ] && { [ "${GAME_ID}" = "232330" ] || [ "${GAME
     match_dir="${INSTANCE_SERVER_DIR}/cstrike/5stack-match"
     # A server that crashed comes back with an empty instance, so the rounds its
     # match can go on from are in its own folder. match-log.sh clears them.
-    rounds_dir="${CUSTOM_PLUGINS_DIR:-/opt/custom-plugins}/.5stack-rounds/${SERVER_ID:-server}"
+    server_id="${SERVER_ID//[^A-Za-z0-9-]/}"
+    rounds_dir="${CUSTOM_PLUGINS_DIR:-/opt/custom-plugins}/.5stack-rounds/${server_id:-server}"
     rm -rf "${match_dir}"
     mkdir -p "${match_dir}/log" "${match_dir}/addresses" "${rounds_dir}"
     ln -s "${rounds_dir}" "${match_dir}/backup"

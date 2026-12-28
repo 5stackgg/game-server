@@ -42,7 +42,7 @@ EOF
     SERVER_TYPE="$server_type" \
     INSTANCE_SERVER_DIR="$workdir/instance" \
     CUSTOM_PLUGINS_DIR="$workdir/plugins" \
-    SERVER_ID="server-1" \
+    SERVER_ID="${SERVER_ID:-server-1}" \
     STEAMCMD_DIR="$workdir/steamcmd" \
     SERVER_PORT="$server_port" \
     TV_PORT="$tv_port" \
@@ -255,6 +255,11 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
     WORKDIR="$kept" launch_args "$server_sh" "$game_id" Ranked > /dev/null
     grep -qs "round 3" "$match_dir/backup/fivestack_1_round03.txt" ||
       fail "$name lost the rounds of game $game_id with its instance"
+    for server_id in . .. ../..; do
+      SERVER_ID="$server_id" WORKDIR="$kept" launch_args "$server_sh" "$game_id" Ranked > /dev/null
+      [ "$(readlink "$match_dir/backup")" = "$kept/plugins/.5stack-rounds/server" ] ||
+        fail "$name keeps the rounds of a server called '$server_id' in $(readlink "$match_dir/backup")"
+    done
     rm -rf "$kept"
   done
   for game_id in 730 740; do
