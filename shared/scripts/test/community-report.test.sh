@@ -93,6 +93,29 @@ for answer in 500 401 403 404 429; do
   [ "$(left)" = "300-000000001-chat.ini" ] || fail "gone after $answer"
 done
 
+rm "$reports/300-000000001-chat.ini"
+
+echo "community-report.sh gives up on one report the panel keeps refusing"
+for answer in 403 404 422 500; do
+  echo "$answer" > "$work/answer"
+  echo 'refused' > "$reports/350-000000001-chat.ini"
+  for ((try = 1; try < 10; try++)); do
+    send_waiting > /dev/null && fail "it says the panel took it with $answer"
+  done
+  [ "$(left)" = "350-000000001-chat.ini" ] || fail "gone after 9 tries with $answer"
+  send_waiting > /dev/null || fail "it still waits after 10 tries with $answer"
+  [ -z "$(left)" ] || fail "kept after 10 tries with $answer"
+done
+for answer in 401 429 502 503 504; do
+  echo "$answer" > "$work/answer"
+  echo 'later' > "$reports/350-000000001-chat.ini"
+  for ((try = 1; try <= 12; try++)); do
+    send_waiting > /dev/null
+  done
+  [ "$(left)" = "350-000000001-chat.ini" ] || fail "gone after 12 tries with $answer"
+done
+rm "$reports/350-000000001-chat.ini"
+
 echo "community-report.sh drops what the panel will never take"
 for answer in 400 413; do
   echo "$answer" > "$work/answer"

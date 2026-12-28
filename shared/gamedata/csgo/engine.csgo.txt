@@ -1,0 +1,20 @@
+/**
+ * The stock LevelShutdown signature is mostly wildcards and starts with E8. When
+ * Linux loads server.so near 0xE8000000, relocated addresses match it earlier in
+ * the file, gEntList comes out wrong, and SDKHooks writes into foreign memory.
+ * CS:S reads this file too, so it names its game.
+ */
+"Games"
+{
+	"csgo"
+	{
+		"Signatures"
+		{
+			"LevelShutdown"
+			{
+				"library"	"server"
+				"linux"		"\xE8\x2A\x2A\x2A\x2A\xE8\x2A\x2A\x2A\x2A\x83\xEC\x0C\x68\x2A\x2A\x2A\x2A\xE8\x2A\x2A\x2A\x2A\x83\xC4\x10\xE8\x2A\x2A\x2A\x2A\xE8\x2A\x2A\x2A\x2A\x83\xEC\x0C\x6A\x00"
+			}
+		}
+	}
+}

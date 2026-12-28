@@ -207,6 +207,10 @@ configs="$game/addons/amxmodx/configs"
 echo "CS 1.6 cannot show players the node's own address"
 [ "$(grep -iw -- "$(hostname)" "$work/hosts" | head -n 1)" = "127.0.1.1 $(hostname)" ] || fail "the hosts file is: $(cat "$work/hosts")"
 grep -qx "127.0.0.1 localhost" "$work/hosts" || fail "the hosts file lost its other lines"
+: > "$work/hosts-empty"
+run_setup setup-cs16.sh GAME_ID=90 SERVER_TYPE=Custom HOSTS_FILE="$work/hosts-empty"
+[ -s "$work/hosts-empty" ] && fail "wrote a hosts file without localhost"
+run_setup setup-cs16.sh GAME_ID=90 SERVER_TYPE=Custom
 
 echo "CS 1.6 runs ReHLDS and ReGameDLL over Valve's files"
 for file in hlds_linux engine_i486.so valve/dlls/director.so; do

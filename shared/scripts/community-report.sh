@@ -12,6 +12,10 @@ shopt -s nullglob
 
 REPORT_DIR="${1:?the folder of the community plugin}"
 MAX_WAITING=500
+# How often one report may be refused before the ones behind it go first.
+MAX_REFUSED=10
+refused_file=""
+refused=0
 
 exec {never}<> <(:)
 nap() {
@@ -66,6 +70,21 @@ send_waiting() {
       # Taken, or never going to be.
       2?? | 400 | 413) rm -f "$file" ;;
       *)
+        # Away, busy or a wrong password says nothing about this one report.
+        case "$status" in
+          000 | 401 | 429 | 502 | 503 | 504) ;;
+          *)
+            [ "$file" = "$refused_file" ] || refused=0
+            refused_file="$file"
+            refused=$((refused + 1))
+            if [ "$refused" -ge "$MAX_REFUSED" ]; then
+              echo "community report: gave up on a ${kind}, the panel answered ${status} ${refused} times"
+              rm -f "$file"
+              refused=0
+              continue
+            fi
+            ;;
+        esac
         echo "community report: the panel answered ${status} to ${kind}"
         return 1
         ;;

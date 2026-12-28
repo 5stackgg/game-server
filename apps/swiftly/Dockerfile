@@ -331,6 +331,8 @@ RUN mkdir -p /opt/csgo-metamod /opt/csgo-sourcemod /opt/csgo-no-lobby-reservatio
 	unzip -q /tmp/no-lobby-reservation.zip -d /opt/csgo-no-lobby-reservation && \
 	rm /tmp/no-lobby-reservation.zip
 
+COPY shared/gamedata/csgo /opt/csgo-sourcemod/addons/sourcemod/gamedata/core.games/custom
+
 COPY --from=sourcemod-plugins /opt/match-css /opt/match-css
 COPY --from=sourcemod-plugins /opt/access-sourcemod /opt/access-sourcemod
 COPY --from=sourcemod-plugins /opt/community-sourcemod /opt/community-sourcemod

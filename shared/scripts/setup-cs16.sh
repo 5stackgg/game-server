@@ -36,8 +36,11 @@ echo "exec server.cfg" >> "$game/game.cfg"
 # the node's own, hidden behind a player tunnel. Kubernetes mounts the file, so
 # it is written in place.
 hosts="${HOSTS_FILE:-/etc/hosts}"
-others="$(cat "$hosts")"
-printf '127.0.1.1 %s\n%s\n' "$(hostname)" "$others" > "$hosts"
+if others="$(cat "$hosts")" && [ -n "$others" ]; then
+  printf '127.0.1.1 %s\n%s\n' "$(hostname)" "$others" > "$hosts"
+else
+  echo "could not read $hosts, left as it is"
+fi
 
 # A match is run by one plugin and the panel. Its files stay in the instance:
 # the servers a match can be given share the node's folder.
