@@ -101,7 +101,7 @@ public partial class UtilityPracticePlugin
             // Without the card it is a line in chat for each.
             if (carded)
             {
-                RecordFlash(thrower!, blinded, @event.UserIdPawn, duration);
+                RecordFlash(thrower!, blinded, blinded.PlayerPawn, duration);
             }
             else if (blinded.IsFakeClient)
             {
@@ -127,7 +127,7 @@ public partial class UtilityPracticePlugin
             return HookResult.Continue;
         }
 
-        CCSPlayerPawn? pawn = @event.UserIdPawn;
+        CCSPlayerPawn? pawn = blinded is { IsValid: true } ? blinded.PlayerPawn : null;
 
         if (pawn == null || !pawn.IsValid)
         {
