@@ -319,7 +319,8 @@ Action Listener_JoinTeam(int client, const char[] command, int argc)
 
 	char arg[8];
 	GetCmdArg(1, arg, sizeof(arg));
-	int wanted = StringToInt(arg);
+	// The game reads the whole argument: only a plain digit goes through to it.
+	int wanted = strlen(arg) == 1 ? StringToInt(arg) : CS_TEAM_NONE;
 	if (wanted == CS_TEAM_SPECTATOR)
 	{
 		return Plugin_Continue;

@@ -141,16 +141,6 @@ if [ "$PANEL_EXTRAS" = "true" ]; then
   fi
 fi
 
-# SourceMod refuses to change skins, gloves and knives while this is on, and
-# turning it off can get the server's token banned, so the panel decides.
-if [ "$GAME_ID" = "740" ]; then
-  guidelines="yes"
-  [ "$SERVER_TYPE" != "Ranked" ] && [ "$DISABLE_SERVER_GUIDELINES" = "true" ] && guidelines="no"
-  sed -i --follow-symlinks -E \
-    "s/(\"FollowCSGOServerGuidelines\"[[:space:]]+)\"[^\"]*\"/\1\"${guidelines}\"/" \
-    "/opt/custom-plugins/addons/sourcemod/configs/core.cfg"
-fi
-
 create_symlinks "/opt/custom-plugins" "${INSTANCE_SERVER_DIR}/${GAME_DIR}"
 
 # SourceMod plugins installed on the node, after the server's own files so
@@ -174,6 +164,17 @@ if [ "$PANEL_EXTRAS" = "true" ]; then
   if [ "$ACCESS_RESTRICTED" = "true" ]; then
     touch "$marker"
   fi
+fi
+
+# SourceMod refuses to change skins, gloves and knives while this is on, and
+# turning it off can get the server's token banned, so the panel decides. After
+# everything that can write the file.
+if [ "$GAME_ID" = "740" ]; then
+  guidelines="yes"
+  [ "$SERVER_TYPE" != "Ranked" ] && [ "$DISABLE_SERVER_GUIDELINES" = "true" ] && guidelines="no"
+  core_cfg="${INSTANCE_SERVER_DIR}/${GAME_DIR}/addons/sourcemod/configs/core.cfg"
+  sed -i --follow-symlinks -E '/^[[:space:]]*"?FollowCSGOServerGuidelines"?[[:space:]]/Id' "$core_cfg"
+  sed -i --follow-symlinks "0,/{/s//{\n\t\"FollowCSGOServerGuidelines\"\t\"${guidelines}\"/" "$core_cfg"
 fi
 
 # srcds_linux is 32-bit; the 64-bit loader only logs a failed dlopen. Removed
