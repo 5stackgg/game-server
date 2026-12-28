@@ -29,9 +29,11 @@ fi
 
 # HLTV is a separate program there, so the server takes no TV port.
 # Its console otherwise prints every RCON message, password included.
+# It ignores an address that sent it more than 3 packets a second, taken over a
+# minute, until that minute is over: a match's RCON goes past that by itself.
 if [ "${GAME_ID}" = "90" ]; then
     export LD_LIBRARY_PATH="${INSTANCE_SERVER_DIR}:${LD_LIBRARY_PATH}"
-    run_server "${INSTANCE_SERVER_DIR}/hlds_linux" -game cstrike -ip 0.0.0.0 -port ${SERVER_PORT} +sv_rcon_condebug 0 +rcon_password ${RCON_PASSWORD} ${EXTRA_GAME_PARAMS}
+    run_server "${INSTANCE_SERVER_DIR}/hlds_linux" -game cstrike -ip 0.0.0.0 -port ${SERVER_PORT} +sv_rcon_condebug 0 +max_queries_sec 20 +max_queries_sec_global 200 +rcon_password ${RCON_PASSWORD} ${EXTRA_GAME_PARAMS}
     exit $?
 fi
 

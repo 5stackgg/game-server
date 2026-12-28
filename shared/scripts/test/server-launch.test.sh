@@ -224,6 +224,8 @@ for server_sh in "$REPO_DIR/apps/counterstrikesharp/scripts/server.sh" "$REPO_DI
     [ "$(arg_after "$args" "-port")" != "27015" ] ||
     [ "$(arg_after "$args" "+rcon_password")" != "hunter2" ] ||
     [ "$(arg_after "$args" "+sv_rcon_condebug")" != "0" ] ||
+    [ "$(arg_after "$args" "+max_queries_sec")" != "20" ] ||
+    [ "$(arg_after "$args" "+max_queries_sec_global")" != "200" ] ||
     has_arg "$args" "+tv_port" || has_arg "$args" "-usercon" || ! has_arg "$args" "de_overpass"; then
     fail "$name starts CS 1.6 with: $(printf '%s' "$args" | tr '\n' ' ')"
   fi
