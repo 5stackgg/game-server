@@ -784,7 +784,8 @@ set_aside_sourcemod_configs() {
 }
 
 # These games load plugins of their own framework only, and the node's store
-# holds CS2 plugins too, so only that framework's folders are linked. Its
+# holds CS2 plugins too, so only that framework's folders are linked, and the
+# materials a SourceMod plugin sends to its players. Its
 # configs folder is left out: the server's own configs folder is linked there,
 # and splitting it would stop the server's edits from landing in its own
 # directory. See
@@ -797,8 +798,21 @@ link_sourcemod_plugins() {
     return 0
   fi
 
-  plugin_link_skips "$plugins_root"
   local mod="${GAME_MOD:-addons/sourcemod}"
+  local materials="$destination/materials"
+
+  # A link to the server's own folder becomes a folder of links first, or the
+  # plugins' materials would be written into it.
+  if [ "$mod" = "addons/sourcemod" ] && [ -d "$plugins_root/materials" ] && [ -L "$materials" ]; then
+    local own_materials
+    own_materials="$(readlink -f "$materials")"
+    rm "$materials"
+    mkdir "$materials"
+    LINK_TREE_SKIP=""
+    link_tree "$own_materials" "$materials"
+  fi
+
+  plugin_link_skips "$plugins_root"
   LINK_TREE_SKIP="${LINK_TREE_SKIP}${mod}/configs|"
 
   local dir
@@ -808,6 +822,11 @@ link_sourcemod_plugins() {
       link_tree "$plugins_root/$dir" "$destination/$dir" "$dir"
     fi
   done
+
+  if [ "$mod" = "addons/sourcemod" ] && [ -d "$plugins_root/materials" ]; then
+    mkdir -p "$materials"
+    link_tree "$plugins_root/materials" "$materials" "materials"
+  fi
 
   LINK_TREE_SKIP=""
 }

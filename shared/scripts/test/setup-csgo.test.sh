@@ -235,6 +235,33 @@ for line in 'followcsgoserverguidelines no' '"FollowCSGOServerGuidelines""no"'; 
   fi
 done
 
+echo "setup-csgo.sh links the materials of the chosen plugins only"
+as_dedicated=(
+  SERVER_TYPE=Casual
+  NODE_PLUGINS_DIR="$node"
+  CUSTOM_PLUGINS_DIR="$workdir/opt/custom-plugins"
+)
+materials="$workdir/instance/csgo/materials"
+mkdir -p "$node/materials/wanted" "$node/materials/unwanted" "$workdir/base/csgo/materials/models"
+touch "$node/materials/wanted/one.vmt" "$node/materials/unwanted/two.vmt" "$workdir/base/csgo/materials/allow1024.txt"
+cp "$node/.5stack-plugins/index" "$workdir/index.before-materials"
+printf 'wanted\t1.0.0\tmaterials/wanted/one.vmt\nunwanted\t1.0.0\tmaterials/unwanted/two.vmt\n' >> "$node/.5stack-plugins/index"
+run_setup "${as_dedicated[@]}"
+[ -f "$materials/wanted/one.vmt" ] || fail "a chosen plugin's materials are not on the server"
+[ -e "$materials/unwanted" ] && fail "a plugin that was not chosen left its materials on the server"
+[ -f "$materials/allow1024.txt" ] && [ -d "$materials/models" ] || fail "the game's own materials are gone"
+[ -e "$workdir/base/csgo/materials/wanted" ] && fail "a plugin's materials were written into the game's files"
+
+echo "setup-csgo.sh keeps the server's own materials next to a plugin's"
+mkdir -p "$workdir/opt/custom-plugins/materials/wanted"
+echo "own" > "$workdir/opt/custom-plugins/materials/own.vmt"
+run_setup "${as_dedicated[@]}"
+[ "$(cat "$materials/own.vmt" 2> /dev/null)" = "own" ] || fail "the server's own materials are gone"
+[ -f "$materials/allow1024.txt" ] || fail "the game's own materials are gone next to the server's own"
+[ -e "$workdir/opt/custom-plugins/materials/wanted/one.vmt" ] && fail "a plugin's materials were written into the server's own directory"
+rm -rf "$workdir/opt/custom-plugins/materials" "$node/materials"
+mv "$workdir/index.before-materials" "$node/.5stack-plugins/index"
+
 echo "setup-csgo.sh writes the panel's settings over a plugin's config"
 panel_configs() {
   jq -nc --arg text "$1" '{
@@ -243,11 +270,6 @@ panel_configs() {
     "cfg/gamemode_custom_server.cfg": "mp_timelimit 10"
   }' | base64 -w0
 }
-as_dedicated=(
-  SERVER_TYPE=Casual
-  NODE_PLUGINS_DIR="$node"
-  CUSTOM_PLUGINS_DIR="$workdir/opt/custom-plugins"
-)
 echo "edited" > "$own_configs/wanted/wanted.ini"
 run_setup "${as_dedicated[@]}" PLUGIN_CONFIGS="$(panel_configs first)"
 if [ "$(cat "$sm/configs/wanted/wanted.ini")" != "first" ] ||
