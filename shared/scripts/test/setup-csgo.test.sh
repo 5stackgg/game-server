@@ -259,6 +259,22 @@ run_setup "${as_dedicated[@]}"
 [ "$(cat "$materials/own.vmt" 2> /dev/null)" = "own" ] || fail "the server's own materials are gone"
 [ -f "$materials/allow1024.txt" ] || fail "the game's own materials are gone next to the server's own"
 [ -e "$workdir/opt/custom-plugins/materials/wanted/one.vmt" ] && fail "a plugin's materials were written into the server's own directory"
+
+echo "setup-csgo.sh shares no materials folder between the game, a plugin and the server"
+own_materials="$workdir/opt/custom-plugins/materials"
+mkdir -p "$workdir/base/csgo/materials/models/game" "$node/materials/models/plugin" "$own_materials/models" "$own_materials/wanted"
+touch "$workdir/base/csgo/materials/models/game/a.vmt" "$workdir/base/csgo/materials/models/top.vmt"
+touch "$node/materials/models/plugin/b.vmt" "$own_materials/models/c.vmt"
+# What an earlier start left in the server's own folder.
+ln -s "$workdir/base/csgo/materials/models/game" "$own_materials/models/game"
+printf 'wanted\t1.0.0\tmaterials/models/plugin/b.vmt\n' >> "$node/.5stack-plugins/index"
+before="$(cd "$workdir" && find "$node/materials" "$own_materials" base/csgo/materials | sort)"
+run_setup "${as_dedicated[@]}"
+for file in models/game/a.vmt models/top.vmt models/plugin/b.vmt models/c.vmt wanted/one.vmt; do
+  [ -f "$materials/$file" ] || fail "the server has no $file"
+done
+[ "$(cd "$workdir" && find "$node/materials" "$own_materials" base/csgo/materials | sort)" = "$before" ] ||
+  fail "a start wrote into a folder it only reads from"
 rm -rf "$workdir/opt/custom-plugins/materials" "$node/materials"
 mv "$workdir/index.before-materials" "$node/.5stack-plugins/index"
 
@@ -282,6 +298,20 @@ fi
 if [ -e "$workdir/opt/custom-plugins/cfg/gamemode_custom_server.cfg" ]; then
   fail "the panel's server config was left in the server's own directory"
 fi
+
+echo "setup-csgo.sh runs the server's own mode config before the panel's"
+mkdir -p "$workdir/opt/custom-plugins/cfg"
+printf 'sv_own 1' > "$workdir/opt/custom-plugins/cfg/gamemode_custom_server.cfg"
+for _ in 1 2; do
+  run_setup "${as_dedicated[@]}" PLUGIN_CONFIGS="$(panel_configs first)"
+  if [ "$(cat "$workdir/instance/csgo/cfg/gamemode_custom_server.cfg")" != "$(printf 'sv_own 1\nmp_timelimit 10')" ]; then
+    fail "the server's own mode config is not run next to the panel's"
+  fi
+done
+if [ "$(cat "$workdir/opt/custom-plugins/cfg/gamemode_custom_server.cfg")" != "sv_own 1" ]; then
+  fail "the panel's server config was written into the server's own file"
+fi
+rm -r "$workdir/opt/custom-plugins/cfg"
 if [ "$(cat "$node/addons/sourcemod/configs/wanted/wanted.ini")" != "shipped" ]; then
   fail "the panel's settings were written into the node's store"
 fi

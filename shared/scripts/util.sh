@@ -98,8 +98,13 @@ private_steamapps() {
 # later pass descend through an earlier directory symlink and write into whatever
 # it points at -- the node-wide custom-plugins volume itself. Keeping every
 # directory real keeps every write inside the instance.
-# True when any gated path lives beneath this directory.
+# True when any gated path lives beneath this directory, or when every
+# directory has to be a real one (LINK_TREE_SPLIT).
 subtree_has_skips() {
+  if [ "${LINK_TREE_SPLIT:-}" = true ]; then
+    return 0
+  fi
+
   case "${LINK_TREE_SKIP:-}" in
     *"|$1/"*) return 0 ;;
   esac
@@ -127,6 +132,13 @@ link_tree() {
     if [ -n "${LINK_TREE_SKIP:-}" ]; then
       case "$LINK_TREE_SKIP" in
         *"|$rooted_path|"*) continue ;;
+      esac
+    fi
+
+    # An old link to the game's own files. The base is linked in last anyway.
+    if [ "${LINK_TREE_SPLIT:-}" = true ] && [ -L "$file" ]; then
+      case "$(readlink -f "$file")/" in
+        "$(readlink -f "$BASE_SERVER_DIR")"/*) continue ;;
       esac
     fi
 
@@ -783,6 +795,23 @@ set_aside_sourcemod_configs() {
   done < <(printf '%s' "$PLUGIN_CONFIGS" | base64 -d 2>/dev/null | jq -r 'keys[]' 2>/dev/null)
 }
 
+# The panel writes the config the server's mode runs last. A server that has its
+# own copy of that file keeps it, run first so the panel's values stand.
+keep_own_mode_cfgs() {
+  local game_dir="$1"
+  local own_dir="$2"
+
+  local path file own
+  while IFS= read -r path; do
+    file="$game_dir/$path"
+    own="$own_dir/$path"
+    if [ -f "$file" ] && [ ! -L "$file" ] && [ -f "$own" ] && [ ! "$file" -ef "$own" ]; then
+      { cat "$own"; echo; cat "$file"; } > "$file.own" && mv "$file.own" "$file"
+    fi
+  done < <(printf '%s' "$PLUGIN_CONFIGS" | base64 -d 2>/dev/null \
+    | jq -r 'keys[] | select(test("^cfg/gamemode_[a-z0-9]+_server\\.cfg$"))' 2>/dev/null)
+}
+
 # These games load plugins of their own framework only, and the node's store
 # holds CS2 plugins too, so only that framework's folders are linked, and the
 # materials a SourceMod plugin sends to its players. Its
@@ -801,15 +830,15 @@ link_sourcemod_plugins() {
   local mod="${GAME_MOD:-addons/sourcemod}"
   local materials="$destination/materials"
 
-  # A link to the server's own folder becomes a folder of links first, or the
-  # plugins' materials would be written into it.
+  # The game has a materials folder too, and its files are linked in last. Only
+  # real directories keep them out of the server's own folder and the store.
   if [ "$mod" = "addons/sourcemod" ] && [ -d "$plugins_root/materials" ] && [ -L "$materials" ]; then
     local own_materials
     own_materials="$(readlink -f "$materials")"
     rm "$materials"
     mkdir "$materials"
     LINK_TREE_SKIP=""
-    link_tree "$own_materials" "$materials"
+    LINK_TREE_SPLIT=true link_tree "$own_materials" "$materials"
   fi
 
   plugin_link_skips "$plugins_root"
@@ -825,7 +854,7 @@ link_sourcemod_plugins() {
 
   if [ "$mod" = "addons/sourcemod" ] && [ -d "$plugins_root/materials" ]; then
     mkdir -p "$materials"
-    link_tree "$plugins_root/materials" "$materials" "materials"
+    LINK_TREE_SPLIT=true link_tree "$plugins_root/materials" "$materials" "materials"
   fi
 
   LINK_TREE_SKIP=""

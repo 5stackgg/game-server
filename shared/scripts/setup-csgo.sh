@@ -154,6 +154,9 @@ if [ "$PANEL_EXTRAS" = "true" ]; then
     ensure_panel_cfg "/opt/custom-plugins/cfg/server.cfg" "${INSTANCE_SERVER_DIR}/${GAME_DIR}/cfg/5stack.cfg"
   fi
   write_plugin_configs "${INSTANCE_SERVER_DIR}/${GAME_DIR}"
+  if [ "$GAME_ID" = "740" ]; then
+    keep_own_mode_cfgs "${INSTANCE_SERVER_DIR}/${GAME_DIR}" "/opt/custom-plugins"
+  fi
 fi
 
 # The access plugin lets in nobody but the panel's list, and nobody at all until
