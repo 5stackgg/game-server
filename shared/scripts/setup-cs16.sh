@@ -32,6 +32,16 @@ sed 's#^gamedll_linux .*#gamedll_linux "addons/metamod/metamod_i386.so"#' \
 # the first: without this a map change undoes the server's own cvars.
 echo "exec server.cfg" >> "$game/game.cfg"
 
+# "status" tells players the address the machine's name leads to, which can be
+# the node's own, hidden behind a player tunnel. Kubernetes mounts the file, so
+# it is written in place.
+hosts="${HOSTS_FILE:-/etc/hosts}"
+if others="$(cat "$hosts")" && [ -n "$others" ]; then
+  printf '127.0.1.1 %s\n%s\n' "$(hostname)" "$others" > "$hosts"
+else
+  echo "could not read $hosts, left as it is"
+fi
+
 # A match is run by one plugin and the panel. Its files stay in the instance:
 # the servers a match can be given share the node's folder.
 if [ "$SERVER_TYPE" = "Ranked" ]; then
@@ -45,11 +55,18 @@ if [ "$SERVER_TYPE" = "Ranked" ]; then
 fi
 
 # Who may join and moderate, from the panel. After the game's admin plugin,
-# which it adds to.
-cp "/opt/access-amxmodx/fivestack_access.amxx" "$game/${GAME_MOD}/plugins/"
+# which it adds to. The other one tells the panel about chat and stats.
+cp "/opt/access-amxmodx/fivestack_access.amxx" "/opt/community-amxmodx/fivestack_community.amxx" "$game/${GAME_MOD}/plugins/"
 
 if [ ! -e "$own/server.cfg" ]; then
   cp "/opt/server-cfg/cs16/public.server.cfg" "$own/server.cfg"
+fi
+
+# The game decides at start whether it can have bots, and has no profiles for
+# them. None join until the server sets a bot_quota.
+echo 'bot_enable "1"' >> "$game/game_init.cfg"
+if [ ! -e "$own/BotProfile.db" ]; then
+  cp "/opt/server-cfg/cs16/BotProfile.db" "$game/BotProfile.db"
 fi
 
 # Only what is missing, so the server keeps its edits (admins, plugins).
@@ -92,6 +109,7 @@ write_plugin_configs "$game"
 {
   echo "; Written by 5stack on every start: the plugins chosen in the panel"
   echo "fivestack_access.amxx"
+  echo "fivestack_community.amxx"
   for plugin in "$game/${GAME_MOD}/plugins"/*.amxx; do
     if [ "$plugin" -ef "$node/${GAME_MOD}/plugins/${plugin##*/}" ]; then
       echo "${plugin##*/}"
@@ -100,3 +118,15 @@ write_plugin_configs "$game"
 } > "$own/${GAME_MOD}/configs/plugins-5stack.ini"
 
 cp -rsn "$BASE_SERVER_DIR/." "$INSTANCE_SERVER_DIR"
+
+# The first bot on a map makes the game learn it, which holds the server up. The
+# file it saves lands in the server's own folder, so it does that once.
+mkdir -p "$own/maps"
+for map in "$game/maps"/*.bsp; do
+  [ -e "$map" ] || continue
+  nav="${map##*/}"
+  nav="${nav%.bsp}.nav"
+  if [ ! -e "$game/maps/$nav" ] && [ ! -L "$game/maps/$nav" ]; then
+    ln -s "$own/maps/$nav" "$game/maps/$nav"
+  fi
+done

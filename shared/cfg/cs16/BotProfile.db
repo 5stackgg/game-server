@@ -1,0 +1,251 @@
+// The bots of a CS 1.6 server. bot_difficulty (0 to 3) picks the level,
+// and a bot joins only while a name of that level is free.
+
+Default
+	Skill = 50
+	Aggression = 50
+	ReactionTime = 0.3
+	AttackDelay = 0
+	Teamwork = 75
+	WeaponPreference = none
+	Cost = 1
+	Difficulty = NORMAL
+	VoicePitch = 100
+	Skin = 0
+End
+
+Template Easy
+	Skill = 15
+	Aggression = 20
+	ReactionTime = 0.6
+	AttackDelay = 1.2
+	Difficulty = EASY
+	WeaponPreference = mp5
+	WeaponPreference = ak47
+End
+
+Template Normal
+	Skill = 45
+	Aggression = 50
+	ReactionTime = 0.4
+	AttackDelay = 0.6
+	Difficulty = NORMAL
+	WeaponPreference = m4a1
+	WeaponPreference = ak47
+End
+
+Template Hard
+	Skill = 70
+	Aggression = 70
+	ReactionTime = 0.3
+	AttackDelay = 0.2
+	Difficulty = HARD
+	WeaponPreference = m4a1
+	WeaponPreference = ak47
+End
+
+Template Expert
+	Skill = 95
+	Aggression = 90
+	ReactionTime = 0.2
+	AttackDelay = 0
+	Difficulty = EXPERT
+	WeaponPreference = m4a1
+	WeaponPreference = ak47
+End
+
+Easy Alex
+End
+Easy Blake
+End
+Easy Casey
+End
+Easy Drew
+End
+Easy Ellis
+End
+Easy Finn
+End
+Easy Gray
+End
+Easy Harper
+End
+Easy Indy
+End
+Easy Jamie
+End
+Easy Kai
+End
+Easy Logan
+End
+Easy Max
+End
+Easy Nico
+End
+Easy Owen
+End
+Easy Parker
+End
+Easy Riley
+End
+Easy Sam
+End
+Easy Toby
+End
+Easy Quinn
+End
+Easy Vic
+End
+Easy Wes
+End
+Easy Lee
+End
+Easy Dana
+End
+
+Normal Alex
+End
+Normal Blake
+End
+Normal Casey
+End
+Normal Drew
+End
+Normal Ellis
+End
+Normal Finn
+End
+Normal Gray
+End
+Normal Harper
+End
+Normal Indy
+End
+Normal Jamie
+End
+Normal Kai
+End
+Normal Logan
+End
+Normal Max
+End
+Normal Nico
+End
+Normal Owen
+End
+Normal Parker
+End
+Normal Riley
+End
+Normal Sam
+End
+Normal Toby
+End
+Normal Quinn
+End
+Normal Vic
+End
+Normal Wes
+End
+Normal Lee
+End
+Normal Dana
+End
+
+Hard Alex
+End
+Hard Blake
+End
+Hard Casey
+End
+Hard Drew
+End
+Hard Ellis
+End
+Hard Finn
+End
+Hard Gray
+End
+Hard Harper
+End
+Hard Indy
+End
+Hard Jamie
+End
+Hard Kai
+End
+Hard Logan
+End
+Hard Max
+End
+Hard Nico
+End
+Hard Owen
+End
+Hard Parker
+End
+Hard Riley
+End
+Hard Sam
+End
+Hard Toby
+End
+Hard Quinn
+End
+Hard Vic
+End
+Hard Wes
+End
+Hard Lee
+End
+Hard Dana
+End
+
+Expert Alex
+End
+Expert Blake
+End
+Expert Casey
+End
+Expert Drew
+End
+Expert Ellis
+End
+Expert Finn
+End
+Expert Gray
+End
+Expert Harper
+End
+Expert Indy
+End
+Expert Jamie
+End
+Expert Kai
+End
+Expert Logan
+End
+Expert Max
+End
+Expert Nico
+End
+Expert Owen
+End
+Expert Parker
+End
+Expert Riley
+End
+Expert Sam
+End
+Expert Toby
+End
+Expert Quinn
+End
+Expert Vic
+End
+Expert Wes
+End
+Expert Lee
+End
+Expert Dana
+End

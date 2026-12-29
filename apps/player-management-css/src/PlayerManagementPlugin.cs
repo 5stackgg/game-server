@@ -40,6 +40,7 @@ public partial class PlayerManagementPlugin : BasePlugin, IPluginConfig<PlayerMa
     // Looked up once a map rather than on every shot and hit.
     private CCSGameRules? _gameRules;
     private SanctionSyncLoop? _loop;
+    private ServerChatLog? _chat;
     private volatile bool _hibernating;
 
     // What was last applied to each player present, so changes are announced
@@ -200,6 +201,13 @@ public partial class PlayerManagementPlugin : BasePlugin, IPluginConfig<PlayerMa
 
         _loop.Start();
 
+        _chat = new ServerChatLog(
+            new SanctionsClient(),
+            Config.Settings,
+            message => Logger.LogWarning("{message}", message)
+        );
+        _chat.Start();
+
         // Queued onto a world update by a thread timer: an empty server
         // hibernates, and its frames and game timers stop while it does.
         _networkServerService = new INetworkServerService();
@@ -218,6 +226,8 @@ public partial class PlayerManagementPlugin : BasePlugin, IPluginConfig<PlayerMa
 
         _loop?.Dispose();
         _loop = null;
+        _chat?.Dispose();
+        _chat = null;
 
         UninstallConnectGate();
     }
@@ -1006,6 +1016,14 @@ public partial class PlayerManagementPlugin : BasePlugin, IPluginConfig<PlayerMa
 
         if (!state.IsGagged)
         {
+            _chat?.Said(
+                SteamIdOf(player).ToString(),
+                player.PlayerName,
+                info.GetArg(0).Equals("say_team", StringComparison.OrdinalIgnoreCase),
+                info.ArgString.Trim().Trim('"'),
+                DateTimeOffset.UtcNow
+            );
+
             return HookResult.Continue;
         }
 

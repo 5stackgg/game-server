@@ -45,6 +45,7 @@ run_setup() {
     BASE_SERVER_DIR="$work/base" \
     INSTANCE_SERVER_DIR="$work/instance" \
     ENABLED_PLUGINS="wanted@1.0.0" \
+    HOSTS_FILE="$work/hosts" \
     "$@" \
     bash "$work/scripts/$script" > "$work/out" 2>&1 || fail "$script failed: $(tail -n 3 "$work/out")"
 }
@@ -57,6 +58,7 @@ sandbox css
 put "$work/opt/csgo-sourcemod/addons/sourcemod/plugins/basebans.smx"
 put "$work/opt/csgo-sourcemod/addons/sourcemod/plugins/basecomm.smx"
 put "$work/opt/access-sourcemod/fivestack_access.smx" "access"
+put "$work/opt/community-sourcemod/fivestack_community.smx" "community"
 put "$work/opt/custom-plugins/addons/sourcemod/plugins/basebans.smx" "own"
 put "$work/base/srcds_linux"
 put "$work/base/cstrike/steam.inf" "appID=240"
@@ -136,6 +138,7 @@ exec 5stack.cfg" ] || fail "server.cfg is: $(cat "$game/cfg/server.cfg")"
 
 echo "CS:S lets the panel say who may join and moderate a community server"
 [ "$(cat "$game/addons/sourcemod/plugins/fivestack_access.smx")" = "access" ] || fail "the access plugin is missing"
+[ "$(cat "$game/addons/sourcemod/plugins/fivestack_community.smx")" = "community" ] || fail "the community plugin is missing"
 [ -e "$game/addons/sourcemod/plugins/basebans.smx" ] && fail "bans can be made in the game"
 [ -e "$own/addons/sourcemod/plugins/basebans.smx" ] || fail "the server's own basebans.smx was deleted"
 [ -e "$game/addons/sourcemod/plugins/basecomm.smx" ] || fail "another SourceMod plugin is missing"
@@ -147,10 +150,14 @@ run_setup setup-csgo.sh GAME_ID=232330 SERVER_TYPE=Custom ACCESS_RESTRICTED=true
 
 echo "CS:S runs a match with the match plugin, a community server without it"
 put "$work/opt/match-css/fivestack_match.smx" "match"
+put "$work/opt/teams-sourcemod/fivestack_teams.smx" "teams"
+[ -e "$game/addons/sourcemod/plugins/fivestack_teams.smx" ] && fail "a community server has the teams plugin"
 [ -e "$game/addons/sourcemod/plugins/fivestack_match.smx" ] && fail "a community server has the match plugin"
 run_setup setup-csgo.sh GAME_ID=232330 SERVER_TYPE=Ranked
 [ "$(cat "$game/addons/sourcemod/plugins/fivestack_match.smx")" = "match" ] || fail "the match plugin is missing"
+[ "$(cat "$game/addons/sourcemod/plugins/fivestack_teams.smx")" = "teams" ] || fail "the teams plugin is missing"
 [ -e "$game/addons/sourcemod/plugins/fivestack_access.smx" ] && fail "a match has the access plugin"
+[ -e "$game/addons/sourcemod/plugins/fivestack_community.smx" ] && fail "a match has the community plugin"
 cmp -s "$game/cfg/server.cfg" "$REPO_DIR/shared/cfg/css/ranked.server.cfg" || fail "server.cfg is: $(cat "$game/cfg/server.cfg")"
 
 sandbox cs16
@@ -171,8 +178,10 @@ put "$work/opt/cs16-rehlds/engine_i486.so" "rehlds"
 put "$work/opt/cs16-rehlds/valve/dlls/director.so" "rehlds"
 put "$work/opt/cs16-regamedll/dlls/cs.so" "regamedll"
 put "$work/opt/cs16-regamedll/game.cfg" "mp_timelimit 20"
+put "$work/opt/cs16-regamedll/game_init.cfg" 'bot_enable "0"'
 put "$work/opt/match-cs16/fivestack_match.amxx" "match"
 put "$work/opt/access-amxmodx/fivestack_access.amxx" "access"
+put "$work/opt/community-amxmodx/fivestack_community.amxx" "community"
 mod="$work/opt/cs16-addons/addons"
 put "$mod/metamod/metamod_i386.so"
 put "$mod/metamod/plugins.ini"
@@ -194,8 +203,17 @@ put "$own/models/player/custom/custom.mdl" "own"
 put "$own/addons/amxmodx/configs/users.ini" "my admins"
 base_before="$(snapshot "$work/base")"
 node_before="$(snapshot "$node")"
+printf "127.0.0.1 localhost\n203.0.113.7 %s\n" "$(hostname)" > "$work/hosts"
 run_setup setup-cs16.sh GAME_ID=90 SERVER_TYPE=Custom
 configs="$game/addons/amxmodx/configs"
+
+echo "CS 1.6 cannot show players the node's own address"
+[ "$(grep -iw -- "$(hostname)" "$work/hosts" | head -n 1)" = "127.0.1.1 $(hostname)" ] || fail "the hosts file is: $(cat "$work/hosts")"
+grep -qx "127.0.0.1 localhost" "$work/hosts" || fail "the hosts file lost its other lines"
+: > "$work/hosts-empty"
+run_setup setup-cs16.sh GAME_ID=90 SERVER_TYPE=Custom HOSTS_FILE="$work/hosts-empty"
+[ -s "$work/hosts-empty" ] && fail "wrote a hosts file without localhost"
+run_setup setup-cs16.sh GAME_ID=90 SERVER_TYPE=Custom
 
 echo "CS 1.6 runs ReHLDS and ReGameDLL over Valve's files"
 for file in hlds_linux engine_i486.so valve/dlls/director.so; do
@@ -216,6 +234,11 @@ echo "CS 1.6 runs its server.cfg on every map, after ReGameDLL's defaults"
 [ "$(cat "$game/game.cfg")" = "mp_timelimit 20
 exec server.cfg" ] || fail "game.cfg is: $(cat "$game/game.cfg")"
 
+echo "CS 1.6 can have bots, and has none until a server asks for them"
+[ "$(tail -n 1 "$game/game_init.cfg")" = 'bot_enable "1"' ] || fail "game_init.cfg is: $(cat "$game/game_init.cfg")"
+cmp -s "$game/BotProfile.db" "$REPO_DIR/shared/cfg/cs16/BotProfile.db" || fail "the bots have no profiles"
+grep -rq "bot_quota" "$game/server.cfg" "$game/game_init.cfg" && fail "bots join on their own"
+
 echo "CS 1.6 has the server's own models beside the game's"
 [ "$(cat "$game/models/player/custom/custom.mdl")" = "own" ] || fail "the server's own model is missing"
 [ "$(cat "$game/models/player/gign/gign.mdl")" = "valve" ] || fail "the game's model is missing"
@@ -225,7 +248,9 @@ echo "CS 1.6 loads the AMX Mod X plugins the server asked for"
 [ -e "$game/addons/amxmodx/plugins/wanted.amxx" ] || fail "wanted.amxx is missing"
 [ -e "$game/addons/amxmodx/plugins/unwanted.amxx" ] && fail "unwanted.amxx is there"
 [ "$(cat "$game/addons/amxmodx/plugins/fivestack_access.amxx")" = "access" ] || fail "the access plugin is missing"
+[ "$(cat "$game/addons/amxmodx/plugins/fivestack_community.amxx")" = "community" ] || fail "the community plugin is missing"
 [ "$(grep -v '^;' "$configs/plugins-5stack.ini")" = "fivestack_access.amxx
+fivestack_community.amxx
 wanted.amxx" ] || fail "plugins-5stack.ini is: $(cat "$configs/plugins-5stack.ini")"
 [ -e "$configs/plugins-wanted.ini" ] && fail "the plugin's own list would load it twice"
 [ -e "$game/addons/sourcemod" ] && fail "a SourceMod plugin was linked"
@@ -255,6 +280,19 @@ run_setup setup-cs16.sh GAME_ID=90 PLUGIN_CONFIGS="$panel"
 [ "$(cat "$game/server.cfg")" = "sv_gravity 400
 exec 5stack.cfg" ] || fail "server.cfg is: $(cat "$game/server.cfg")"
 [ "$(cat "$game/5stack.cfg")" = "sv_gravity 600" ] || fail "5stack.cfg is: $(cat "$game/5stack.cfg")"
+
+echo "CS 1.6 keeps what its bots learned about a map, and the server's own profiles"
+put "$own/maps/my_map.bsp"
+put "$own/BotProfile.db" "own"
+run_setup setup-cs16.sh GAME_ID=90
+[ "$(cat "$game/BotProfile.db")" = "own" ] || fail "the server's own profiles were replaced"
+[ -e "$own/maps/my_map.nav" ] && fail "the server has a navigation file before any bot"
+echo "learned" > "$game/maps/my_map.nav"
+[ "$(cat "$own/maps/my_map.nav")" = "learned" ] || fail "what the bots learned is not in the server's own folder"
+rm -f "$own/BotProfile.db"
+run_setup setup-cs16.sh GAME_ID=90
+[ "$(cat "$game/maps/my_map.nav")" = "learned" ] || fail "the bots learn the map again"
+rm -f "$own/maps"/my_map.*
 
 echo "CS 1.6 drops a plugin from its list once the server stops asking for it"
 run_setup setup-cs16.sh GAME_ID=90 ENABLED_PLUGINS=""
@@ -288,8 +326,10 @@ run_setup setup-cs16.sh GAME_ID=90
 echo "CS 1.6 runs a match with one plugin, and writes nothing to the shared folder"
 own_before="$(snapshot "$own")"
 run_setup setup-cs16.sh GAME_ID=90 SERVER_TYPE=Ranked
+grep -q 'bot_enable "1"' "$game/game_init.cfg" && fail "a match can have bots"
 configs="$game/addons/amxmodx/configs"
 [ -e "$game/addons/amxmodx/plugins/fivestack_access.amxx" ] && fail "a match has the access plugin"
+[ -e "$game/addons/amxmodx/plugins/fivestack_community.amxx" ] && fail "a match has the community plugin"
 [ "$(cat "$configs/plugins.ini")" = "fivestack_match.amxx" ] || fail "plugins.ini is: $(cat "$configs/plugins.ini")"
 [ "$(cat "$game/addons/amxmodx/plugins/fivestack_match.amxx")" = "match" ] || fail "the match plugin is missing"
 ls "$configs"/plugins-*.ini > /dev/null 2>&1 && fail "a match loads other plugins: $(ls "$configs"/plugins-*.ini)"

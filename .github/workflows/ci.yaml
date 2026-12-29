@@ -60,6 +60,9 @@ jobs:
               - 'apps/match-cs16/**'
               - 'apps/access-sourcemod/**'
               - 'apps/access-amxmodx/**'
+              - 'apps/community-sourcemod/**'
+              - 'apps/teams-sourcemod/**'
+              - 'apps/community-amxmodx/**'
             # each game-server image builds its match plugin and the player
             # management plugin, and the SwiftlyS2 one the practice plugin as
             # well, so any of those source trees rebuilds it

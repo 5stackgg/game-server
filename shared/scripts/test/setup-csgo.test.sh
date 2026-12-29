@@ -36,9 +36,12 @@ mkdir -p \
 echo "appID=730" > "$workdir/base/csgo/steam.inf"
 echo "stock" > "$workdir/opt/csgo-sourcemod/addons/sourcemod/configs/admins_simple.ini"
 echo "stock" > "$workdir/opt/csgo-sourcemod/addons/sourcemod/configs/core.cfg"
-mkdir -p "$workdir/opt/csgo-sourcemod/addons/sourcemod/plugins" "$workdir/opt/access-sourcemod"
+mkdir -p "$workdir/opt/csgo-sourcemod/addons/sourcemod/plugins" "$workdir/opt/access-sourcemod" "$workdir/opt/community-sourcemod"
 echo "stock" > "$workdir/opt/csgo-sourcemod/addons/sourcemod/plugins/basebans.smx"
 echo "access" > "$workdir/opt/access-sourcemod/fivestack_access.smx"
+mkdir -p "$workdir/opt/teams-sourcemod"
+echo "teams" > "$workdir/opt/teams-sourcemod/fivestack_teams.smx"
+echo "community" > "$workdir/opt/community-sourcemod/fivestack_community.smx"
 touch \
   "$workdir/opt/csgo-metamod/addons/metamod.vdf" \
   "$workdir/opt/csgo-metamod/addons/metamod_x64.vdf" \
@@ -124,6 +127,9 @@ echo "setup-csgo.sh lets the panel say who may join and moderate a community ser
 if [ "$(cat "$sm/plugins/fivestack_access.smx")" != "access" ]; then
   fail "the access plugin is missing"
 fi
+if [ "$(cat "$sm/plugins/fivestack_community.smx")" != "community" ]; then
+  fail "the community plugin is missing"
+fi
 if [ -e "$sm/plugins/basebans.smx" ]; then
   fail "bans can be made in the game"
 fi
@@ -203,6 +209,83 @@ if [ "$(cat "$sm/configs/core.cfg" 2> /dev/null)" != "stock" ]; then
   fail "a missing SourceMod config did not come back"
 fi
 
+echo "setup-csgo.sh turns SourceMod's server guidelines off only when the panel says so"
+guidelines() {
+  grep -o '"FollowCSGOServerGuidelines".*' "$sm/configs/core.cfg"
+}
+printf '"Core"\n{\n\t"Other"\t"no"\n\t"FollowCSGOServerGuidelines"\t"yes"\n}\n' > "$own_configs/core.cfg"
+run_setup SERVER_TYPE=Casual DISABLE_SERVER_GUIDELINES=true
+if [ "$(guidelines)" != "$(printf '"FollowCSGOServerGuidelines"\t"no"')" ]; then
+  fail "the guidelines stayed on for a server that had them turned off"
+fi
+run_setup SERVER_TYPE=Casual
+if [ "$(guidelines)" != "$(printf '"FollowCSGOServerGuidelines"\t"yes"')" ]; then
+  fail "the guidelines did not come back on"
+fi
+run_setup SERVER_TYPE=Ranked DISABLE_SERVER_GUIDELINES=true
+if [ "$(guidelines)" != "$(printf '"FollowCSGOServerGuidelines"\t"yes"')" ]; then
+  fail "a Ranked server turned the guidelines off"
+fi
+for after in "SERVER_TYPE=Ranked" "SERVER_TYPE=Casual OLDER_GAMES="; do
+  run_setup SERVER_TYPE=Casual DISABLE_SERVER_GUIDELINES=true
+  # shellcheck disable=SC2086
+  run_setup $after DISABLE_SERVER_GUIDELINES=true
+  if [ "$(guidelines)" != "$(printf '"FollowCSGOServerGuidelines"\t"yes"')" ]; then
+    fail "the panel's own line stayed after: $after"
+  fi
+done
+for line in 'followcsgoserverguidelines no' '"FollowCSGOServerGuidelines""no"'; do
+  printf '"Core"\n{\n\t"Other"\t"no"\n\t%s\n}\n' "$line" > "$own_configs/core.cfg"
+  run_setup SERVER_TYPE=Casual
+  if [ "$(grep -ic guidelines "$sm/configs/core.cfg")" != 1 ] ||
+    [ "$(guidelines)" != "$(printf '"FollowCSGOServerGuidelines"\t"yes"')" ]; then
+    fail "a hand-edited line kept the guidelines off: $line"
+  fi
+done
+
+echo "setup-csgo.sh links the materials of the chosen plugins only"
+as_dedicated=(
+  SERVER_TYPE=Casual
+  NODE_PLUGINS_DIR="$node"
+  CUSTOM_PLUGINS_DIR="$workdir/opt/custom-plugins"
+)
+materials="$workdir/instance/csgo/materials"
+mkdir -p "$node/materials/wanted" "$node/materials/unwanted" "$workdir/base/csgo/materials/models"
+touch "$node/materials/wanted/one.vmt" "$node/materials/unwanted/two.vmt" "$workdir/base/csgo/materials/allow1024.txt"
+cp "$node/.5stack-plugins/index" "$workdir/index.before-materials"
+printf 'wanted\t1.0.0\tmaterials/wanted/one.vmt\nunwanted\t1.0.0\tmaterials/unwanted/two.vmt\n' >> "$node/.5stack-plugins/index"
+run_setup "${as_dedicated[@]}"
+[ -f "$materials/wanted/one.vmt" ] || fail "a chosen plugin's materials are not on the server"
+[ -e "$materials/unwanted" ] && fail "a plugin that was not chosen left its materials on the server"
+[ -f "$materials/allow1024.txt" ] && [ -d "$materials/models" ] || fail "the game's own materials are gone"
+[ -e "$workdir/base/csgo/materials/wanted" ] && fail "a plugin's materials were written into the game's files"
+
+echo "setup-csgo.sh keeps the server's own materials next to a plugin's"
+mkdir -p "$workdir/opt/custom-plugins/materials/wanted"
+echo "own" > "$workdir/opt/custom-plugins/materials/own.vmt"
+run_setup "${as_dedicated[@]}"
+[ "$(cat "$materials/own.vmt" 2> /dev/null)" = "own" ] || fail "the server's own materials are gone"
+[ -f "$materials/allow1024.txt" ] || fail "the game's own materials are gone next to the server's own"
+[ -e "$workdir/opt/custom-plugins/materials/wanted/one.vmt" ] && fail "a plugin's materials were written into the server's own directory"
+
+echo "setup-csgo.sh shares no materials folder between the game, a plugin and the server"
+own_materials="$workdir/opt/custom-plugins/materials"
+mkdir -p "$workdir/base/csgo/materials/models/game" "$node/materials/models/plugin" "$own_materials/models" "$own_materials/wanted"
+touch "$workdir/base/csgo/materials/models/game/a.vmt" "$workdir/base/csgo/materials/models/top.vmt"
+touch "$node/materials/models/plugin/b.vmt" "$own_materials/models/c.vmt"
+# What an earlier start left in the server's own folder.
+ln -s "$workdir/base/csgo/materials/models/game" "$own_materials/models/game"
+printf 'wanted\t1.0.0\tmaterials/models/plugin/b.vmt\n' >> "$node/.5stack-plugins/index"
+before="$(cd "$workdir" && find "$node/materials" "$own_materials" base/csgo/materials | sort)"
+run_setup "${as_dedicated[@]}"
+for file in models/game/a.vmt models/top.vmt models/plugin/b.vmt models/c.vmt wanted/one.vmt; do
+  [ -f "$materials/$file" ] || fail "the server has no $file"
+done
+[ "$(cd "$workdir" && find "$node/materials" "$own_materials" base/csgo/materials | sort)" = "$before" ] ||
+  fail "a start wrote into a folder it only reads from"
+rm -rf "$workdir/opt/custom-plugins/materials" "$node/materials"
+mv "$workdir/index.before-materials" "$node/.5stack-plugins/index"
+
 echo "setup-csgo.sh writes the panel's settings over a plugin's config"
 panel_configs() {
   jq -nc --arg text "$1" '{
@@ -211,11 +294,6 @@ panel_configs() {
     "cfg/gamemode_custom_server.cfg": "mp_timelimit 10"
   }' | base64 -w0
 }
-as_dedicated=(
-  SERVER_TYPE=Casual
-  NODE_PLUGINS_DIR="$node"
-  CUSTOM_PLUGINS_DIR="$workdir/opt/custom-plugins"
-)
 echo "edited" > "$own_configs/wanted/wanted.ini"
 run_setup "${as_dedicated[@]}" PLUGIN_CONFIGS="$(panel_configs first)"
 if [ "$(cat "$sm/configs/wanted/wanted.ini")" != "first" ] ||
@@ -228,6 +306,20 @@ fi
 if [ -e "$workdir/opt/custom-plugins/cfg/gamemode_custom_server.cfg" ]; then
   fail "the panel's server config was left in the server's own directory"
 fi
+
+echo "setup-csgo.sh runs the server's own mode config before the panel's"
+mkdir -p "$workdir/opt/custom-plugins/cfg"
+printf 'sv_own 1' > "$workdir/opt/custom-plugins/cfg/gamemode_custom_server.cfg"
+for _ in 1 2; do
+  run_setup "${as_dedicated[@]}" PLUGIN_CONFIGS="$(panel_configs first)"
+  if [ "$(cat "$workdir/instance/csgo/cfg/gamemode_custom_server.cfg")" != "$(printf 'sv_own 1\nmp_timelimit 10')" ]; then
+    fail "the server's own mode config is not run next to the panel's"
+  fi
+done
+if [ "$(cat "$workdir/opt/custom-plugins/cfg/gamemode_custom_server.cfg")" != "sv_own 1" ]; then
+  fail "the panel's server config was written into the server's own file"
+fi
+rm -r "$workdir/opt/custom-plugins/cfg"
 if [ "$(cat "$node/addons/sourcemod/configs/wanted/wanted.ini")" != "shipped" ]; then
   fail "the panel's settings were written into the node's store"
 fi
@@ -409,6 +501,16 @@ if [ ! -d "$sm/plugins" ] || [ -L "$sm/plugins" ]; then
   fail "addons/sourcemod/plugins is not a real directory"
 fi
 
+echo "setup-csgo.sh puts players on their team on a Ranked server only"
+run_setup SERVER_TYPE=Custom
+if [ -e "$sm/plugins/fivestack_teams.smx" ]; then
+  fail "a community CS:GO server has the teams plugin"
+fi
+run_setup SERVER_TYPE=Ranked
+if [ "$(cat "$sm/plugins/fivestack_teams.smx" 2> /dev/null)" != "teams" ]; then
+  fail "a Ranked CS:GO server lacks the teams plugin"
+fi
+
 echo "setup-csgo.sh links no node plugins on a Ranked server"
 run_setup SERVER_TYPE=Ranked
 if [ -e "$sm/plugins/wanted.smx" ] || [ -e "$sm/plugins/handplaced.smx" ]; then
@@ -433,9 +535,11 @@ echo "setup-csgo.sh adds nothing of the panel's while its older games are off"
 run_setup SERVER_TYPE=Casual
 cp "$own_configs/wanted/wanted.ini" "$workdir/before-off.ini"
 run_setup "${as_dedicated[@]}" PLUGIN_CONFIGS="$(panel_configs first)"
+printf '"Core"\n{\n\t"FollowCSGOServerGuidelines"\t"no"\n}\n' > "$own_configs/core.cfg"
 run_setup "${as_dedicated[@]}" OLDER_GAMES= GAME_MAPS="surf_mesa" PLUGIN_CONFIGS="$(panel_configs second)"
 for added in \
   "$sm/plugins/fivestack_access.smx" \
+  "$sm/plugins/fivestack_community.smx" \
   "$sm/plugins/wanted.smx" \
   "$sm/plugins/handplaced.smx" \
   "$sm/data/sqlite" \
@@ -448,6 +552,9 @@ for added in \
 done
 if [ ! -e "$sm/plugins/basebans.smx" ]; then
   fail "SourceMod's own bans are gone"
+fi
+if ! grep -q '"no"' "$sm/configs/core.cfg"; then
+  fail "the server's own guidelines line was written over"
 fi
 if ! cmp -s "$own_configs/wanted/wanted.ini" "$workdir/before-off.ini"; then
   fail "the server's own config did not come back"

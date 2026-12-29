@@ -43,6 +43,9 @@ jobs:
       - name: Test the match log sender
         run: bash shared/scripts/test/match-log.test.sh
 
+      - name: Test the chat and stats sender
+        run: bash shared/scripts/test/community-report.test.sh
+
       - name: Test CS:GO ranked TV
         run: bash shared/scripts/test/csgo-ranked-tv.test.sh
 

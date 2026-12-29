@@ -74,6 +74,8 @@ fi
 # Into the instance, not the server's folder, where an earlier boot may have left public.server.cfg.
 if [ "$SERVER_TYPE" = "Ranked" ]; then
   cp "${SERVER_CFG_DIR}/ranked.server.cfg" "$INSTANCE_SERVER_DIR/${GAME_DIR}/cfg/server.cfg"
+  # Puts players on their lineup's side, which the console can't.
+  cp "/opt/teams-sourcemod/fivestack_teams.smx" "$INSTANCE_SERVER_DIR/${GAME_DIR}/addons/sourcemod/plugins/"
   # CS:S has none of the commands a match is run with; this plugin adds them.
   if [ "$GAME_ID" = "232330" ]; then
     cp "/opt/match-css/fivestack_match.smx" "$INSTANCE_SERVER_DIR/${GAME_DIR}/addons/sourcemod/plugins/"
@@ -88,8 +90,9 @@ else
 fi
 
 if [ "$PANEL_EXTRAS" = "true" ]; then
-  # Who may join and moderate, from the panel.
-  cp "/opt/access-sourcemod/fivestack_access.smx" "$INSTANCE_SERVER_DIR/${GAME_DIR}/addons/sourcemod/plugins/"
+  # Who may join and moderate, from the panel, and chat and stats for it.
+  cp "/opt/access-sourcemod/fivestack_access.smx" "/opt/community-sourcemod/fivestack_community.smx" \
+    "$INSTANCE_SERVER_DIR/${GAME_DIR}/addons/sourcemod/plugins/"
 fi
 
 if [ ! -d "/opt/custom-plugins/addons/sourcemod/configs" ]; then
@@ -151,6 +154,9 @@ if [ "$PANEL_EXTRAS" = "true" ]; then
     ensure_panel_cfg "/opt/custom-plugins/cfg/server.cfg" "${INSTANCE_SERVER_DIR}/${GAME_DIR}/cfg/5stack.cfg"
   fi
   write_plugin_configs "${INSTANCE_SERVER_DIR}/${GAME_DIR}"
+  if [ "$GAME_ID" = "740" ]; then
+    keep_own_mode_cfgs "${INSTANCE_SERVER_DIR}/${GAME_DIR}" "/opt/custom-plugins"
+  fi
 fi
 
 # The access plugin lets in nobody but the panel's list, and nobody at all until
@@ -161,6 +167,23 @@ if [ "$PANEL_EXTRAS" = "true" ]; then
   if [ "$ACCESS_RESTRICTED" = "true" ]; then
     touch "$marker"
   fi
+fi
+
+# SourceMod refuses to change skins, gloves and knives while this is on, and
+# turning it off can get the server's token banned, so the panel decides. After
+# everything that can write the file, which outlives a restart: the marker takes
+# back the panel's own "no" on a server the panel no longer decides for.
+core_cfg="${INSTANCE_SERVER_DIR}/${GAME_DIR}/addons/sourcemod/configs/core.cfg"
+guidelines_off="$(dirname "$core_cfg")/.5stack-guidelines-off"
+if [ "$GAME_ID" = "740" ] && { [ "$PANEL_EXTRAS" = "true" ] || [ -e "$guidelines_off" ]; }; then
+  guidelines="yes"
+  rm -f "$guidelines_off"
+  if [ "$PANEL_EXTRAS" = "true" ] && [ "$DISABLE_SERVER_GUIDELINES" = "true" ]; then
+    guidelines="no"
+    touch "$guidelines_off"
+  fi
+  sed -i --follow-symlinks -E '/^[[:space:]]*"?FollowCSGOServerGuidelines("|[[:space:]])/Id' "$core_cfg"
+  sed -i --follow-symlinks "0,/{/s//{\n\t\"FollowCSGOServerGuidelines\"\t\"${guidelines}\"/" "$core_cfg"
 fi
 
 # srcds_linux is 32-bit; the 64-bit loader only logs a failed dlopen. Removed
