@@ -172,7 +172,7 @@ fi
 # SourceMod refuses to change skins, gloves and knives while this is on, and
 # turning it off can get the server's token banned, so the panel decides. After
 # everything that can write the file.
-if [ "$GAME_ID" = "740" ]; then
+if [ "$GAME_ID" = "740" ] && { [ "$SERVER_TYPE" = "Ranked" ] || [ "$PANEL_EXTRAS" = "true" ]; }; then
   guidelines="yes"
   [ "$SERVER_TYPE" != "Ranked" ] && [ "$DISABLE_SERVER_GUIDELINES" = "true" ] && guidelines="no"
   core_cfg="${INSTANCE_SERVER_DIR}/${GAME_DIR}/addons/sourcemod/configs/core.cfg"

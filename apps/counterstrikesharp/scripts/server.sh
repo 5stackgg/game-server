@@ -36,7 +36,7 @@ fi
 if [ "${SERVER_TYPE}" != "Ranked" ] && [ -n "${SERVER_API_PASSWORD}" ]; then
     community_dir=""
     case "${GAME_ID}" in
-        740) community_dir="${INSTANCE_SERVER_DIR}/csgo/5stack-community" ;;
+        740) [ "${OLDER_GAMES}" = "true" ] && community_dir="${INSTANCE_SERVER_DIR}/csgo/5stack-community" ;;
         232330 | 90) community_dir="${INSTANCE_SERVER_DIR}/cstrike/5stack-community" ;;
     esac
     if [ -n "${community_dir}" ]; then
