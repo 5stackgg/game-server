@@ -1020,7 +1020,7 @@ public partial class PlayerManagementPlugin : BasePlugin, IPluginConfig<PlayerMa
                 SteamIdOf(player).ToString(),
                 player.PlayerName,
                 info.GetArg(0).Equals("say_team", StringComparison.OrdinalIgnoreCase),
-                info.GetArg(1),
+                info.ArgString.Trim().Trim('"'),
                 DateTimeOffset.UtcNow
             );
 
