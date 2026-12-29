@@ -39,10 +39,10 @@
 public Plugin myinfo =
 {
 	name = "5Stack Community",
-	author = "EsportAdria",
+	author = "5Stack.gg",
 	description = "Sends chat and player stats of community servers to the panel",
 	version = VERSION,
-	url = "https://github.com/EsportAdria"
+	url = "https://5stack.gg"
 };
 
 enum

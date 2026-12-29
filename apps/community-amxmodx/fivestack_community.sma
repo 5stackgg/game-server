@@ -109,7 +109,7 @@ new Float:g_healthBefore[PLAYERS];
 
 public plugin_init()
 {
-	register_plugin("5Stack Community", PLUGIN_VERSION, "EsportAdria");
+	register_plugin("5Stack Community", PLUGIN_VERSION, "5Stack.gg");
 
 	g_started = get_systime();
 	g_chat = ArrayCreate(MAX_LINE);

@@ -17,10 +17,10 @@
 public Plugin myinfo =
 {
 	name = "5Stack Teams",
-	author = "EsportAdria",
+	author = "5Stack.gg",
 	description = "Puts players on their lineup's side",
 	version = "1.0.0",
-	url = "https://github.com/EsportAdria"
+	url = "https://5stack.gg"
 };
 
 int g_ids[2][MAX_IDS];
