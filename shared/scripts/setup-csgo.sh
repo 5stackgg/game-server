@@ -171,11 +171,17 @@ fi
 
 # SourceMod refuses to change skins, gloves and knives while this is on, and
 # turning it off can get the server's token banned, so the panel decides. After
-# everything that can write the file.
-if [ "$GAME_ID" = "740" ] && { [ "$SERVER_TYPE" = "Ranked" ] || [ "$PANEL_EXTRAS" = "true" ]; }; then
+# everything that can write the file, which outlives a restart: the marker takes
+# back the panel's own "no" on a server the panel no longer decides for.
+core_cfg="${INSTANCE_SERVER_DIR}/${GAME_DIR}/addons/sourcemod/configs/core.cfg"
+guidelines_off="$(dirname "$core_cfg")/.5stack-guidelines-off"
+if [ "$GAME_ID" = "740" ] && { [ "$PANEL_EXTRAS" = "true" ] || [ -e "$guidelines_off" ]; }; then
   guidelines="yes"
-  [ "$SERVER_TYPE" != "Ranked" ] && [ "$DISABLE_SERVER_GUIDELINES" = "true" ] && guidelines="no"
-  core_cfg="${INSTANCE_SERVER_DIR}/${GAME_DIR}/addons/sourcemod/configs/core.cfg"
+  rm -f "$guidelines_off"
+  if [ "$PANEL_EXTRAS" = "true" ] && [ "$DISABLE_SERVER_GUIDELINES" = "true" ]; then
+    guidelines="no"
+    touch "$guidelines_off"
+  fi
   sed -i --follow-symlinks -E '/^[[:space:]]*"?FollowCSGOServerGuidelines("|[[:space:]])/Id' "$core_cfg"
   sed -i --follow-symlinks "0,/{/s//{\n\t\"FollowCSGOServerGuidelines\"\t\"${guidelines}\"/" "$core_cfg"
 fi

@@ -18,7 +18,9 @@
 #include <sourcemod>
 #include <sdktools>
 #include <cstrike>
+#undef REQUIRE_PLUGIN
 #include <basecomm>
+#define REQUIRE_PLUGIN
 
 #pragma semicolon 1
 #pragma newdecls required

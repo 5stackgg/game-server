@@ -93,7 +93,7 @@ new Array:g_chat;
 new Array:g_departed;
 new g_lastSecond;
 new g_inSecond;
-new bool:g_nobody = true;
+new bool:g_nobody;
 new bool:g_mapEnds;
 
 new bool:g_roundLive;
@@ -705,7 +705,8 @@ public WriteRoster()
 	}
 
 	new bool:empty = ArraySize(g_departed) == 0 && !AnyHuman();
-	if (empty && g_nobody)
+	// Those still loading the map were here before it.
+	if (empty && (g_nobody || AnyConnecting()))
 	{
 		return;
 	}
@@ -792,6 +793,18 @@ bool:AnyHuman()
 	for (new i = 1; i <= MaxClients; i++)
 	{
 		if (Human(i) && SteamId(i, steam, charsmax(steam)))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool:AnyConnecting()
+{
+	for (new i = 1; i <= MaxClients; i++)
+	{
+		if (is_user_connecting(i) && !is_user_bot(i))
 		{
 			return true;
 		}

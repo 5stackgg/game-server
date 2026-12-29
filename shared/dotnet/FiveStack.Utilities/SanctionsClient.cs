@@ -53,7 +53,7 @@ public class SanctionsClient
                 "application/json"
             );
 
-            (string? text, string? error) = await Send(settings, request);
+            (string? text, string? error, _) = await Send(settings, request);
 
             if (text == null)
             {
@@ -89,7 +89,7 @@ public class SanctionsClient
         {
             using HttpRequestMessage request = new(HttpMethod.Get, settings.AccessUrl());
 
-            (string? text, string? error) = await Send(settings, request);
+            (string? text, string? error, _) = await Send(settings, request);
 
             if (text == null)
             {
@@ -115,8 +115,8 @@ public class SanctionsClient
         }
     }
 
-    // The error, or null once the panel has the lines.
-    public async Task<string?> Chat(PlayerManagementSettings settings, ServerChatRequest body)
+    // The error, or null once the panel has the lines, and the status it came with.
+    public async Task<(string? Error, HttpStatusCode? Status)> Chat(PlayerManagementSettings settings, ServerChatRequest body)
     {
         try
         {
@@ -127,17 +127,17 @@ public class SanctionsClient
                 "application/json"
             );
 
-            (_, string? error) = await Send(settings, request);
+            (_, string? error, HttpStatusCode status) = await Send(settings, request);
 
-            return error;
+            return (error, status);
         }
         catch (Exception error)
         {
-            return error.Message;
+            return (error.Message, null);
         }
     }
 
-    private async Task<(string? Text, string? Error)> Send(
+    private async Task<(string? Text, string? Error, HttpStatusCode Status)> Send(
         PlayerManagementSettings settings,
         HttpRequestMessage request
     )
@@ -153,17 +153,22 @@ public class SanctionsClient
 
         if (response.StatusCode == HttpStatusCode.Unauthorized)
         {
-            return (null, "401 unauthorized; check SERVER_ID and SERVER_API_PASSWORD");
+            return (
+                null,
+                "401 unauthorized; check SERVER_ID and SERVER_API_PASSWORD",
+                response.StatusCode
+            );
         }
 
         if (!response.IsSuccessStatusCode)
         {
             return (
                 null,
-                $"{(int)response.StatusCode} {(text.Length > 200 ? text[..200] : text)}".Trim()
+                $"{(int)response.StatusCode} {(text.Length > 200 ? text[..200] : text)}".Trim(),
+                response.StatusCode
             );
         }
 
-        return (text, null);
+        return (text, null, response.StatusCode);
     }
 }

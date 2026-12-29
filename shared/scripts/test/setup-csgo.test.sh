@@ -226,6 +226,14 @@ run_setup SERVER_TYPE=Ranked DISABLE_SERVER_GUIDELINES=true
 if [ "$(guidelines)" != "$(printf '"FollowCSGOServerGuidelines"\t"yes"')" ]; then
   fail "a Ranked server turned the guidelines off"
 fi
+for after in "SERVER_TYPE=Ranked" "SERVER_TYPE=Casual OLDER_GAMES="; do
+  run_setup SERVER_TYPE=Casual DISABLE_SERVER_GUIDELINES=true
+  # shellcheck disable=SC2086
+  run_setup $after DISABLE_SERVER_GUIDELINES=true
+  if [ "$(guidelines)" != "$(printf '"FollowCSGOServerGuidelines"\t"yes"')" ]; then
+    fail "the panel's own line stayed after: $after"
+  fi
+done
 for line in 'followcsgoserverguidelines no' '"FollowCSGOServerGuidelines""no"'; do
   printf '"Core"\n{\n\t"Other"\t"no"\n\t%s\n}\n' "$line" > "$own_configs/core.cfg"
   run_setup SERVER_TYPE=Casual

@@ -1,3 +1,4 @@
+using System.Net;
 using FiveStack.Entities.PlayerManagement;
 
 namespace FiveStack.Utilities;
@@ -11,6 +12,9 @@ public sealed class ServerChatLog : IDisposable
     public const int MaxPerSend = 50;
     public const int MaxMessageLength = 256;
 
+    // How often the same lines may be refused before the ones behind them go.
+    public const int MaxRefused = 10;
+
     private static readonly TimeSpan Poll = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan MaxBackoff = TimeSpan.FromMinutes(1);
 
@@ -22,6 +26,7 @@ public sealed class ServerChatLog : IDisposable
     private readonly LinkedList<ServerChatLine> _waiting = new();
     private bool _sending;
     private int _failures;
+    private int _refused;
     private DateTimeOffset _notBefore = DateTimeOffset.MinValue;
     private long _lastAt;
     private Timer? _timer;
@@ -105,6 +110,7 @@ public sealed class ServerChatLog : IDisposable
         }
 
         string? error = null;
+        HttpStatusCode? status = null;
         bool connected = false;
 
         try
@@ -114,7 +120,10 @@ public sealed class ServerChatLog : IDisposable
 
             if (connected)
             {
-                error = await _client.Chat(settings, new ServerChatRequest { lines = lines });
+                (error, status) = await _client.Chat(
+                    settings,
+                    new ServerChatRequest { lines = lines }
+                );
             }
         }
         catch (Exception failure)
@@ -123,12 +132,21 @@ public sealed class ServerChatLog : IDisposable
         }
 
         bool first;
+        bool gaveUp = false;
 
         lock (_lock)
         {
             _sending = false;
 
-            if (error == null)
+            if (error != null && Refused(status))
+            {
+                _refused++;
+                gaveUp =
+                    status is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge
+                    || _refused >= MaxRefused;
+            }
+
+            if (error == null || gaveUp)
             {
                 // Some may have been dropped for newer ones while this was sent.
                 HashSet<ServerChatLine> sent = new(lines);
@@ -137,19 +155,33 @@ public sealed class ServerChatLog : IDisposable
                     _waiting.RemoveFirst();
                 }
 
+                first = false;
                 _failures = 0;
-                return;
+                _refused = 0;
             }
-
-            first = _failures == 0;
-            _failures = Math.Min(_failures + 1, 6);
-            double seconds = Math.Min(MaxBackoff.TotalSeconds, Math.Pow(2, _failures));
-            _notBefore = now + TimeSpan.FromSeconds(seconds);
+            else
+            {
+                first = _failures == 0;
+                _failures = Math.Min(_failures + 1, 6);
+                double seconds = Math.Min(MaxBackoff.TotalSeconds, Math.Pow(2, _failures));
+                _notBefore = now + TimeSpan.FromSeconds(seconds);
+            }
         }
 
-        if (first)
+        if (gaveUp)
+        {
+            _warn($"the panel refused {lines.Count} chat lines: {error}");
+        }
+        else if (first)
         {
             _warn($"unable to send chat to the panel: {error}");
         }
+    }
+
+    // Away, busy or a wrong password says nothing about these lines.
+    private static bool Refused(HttpStatusCode? status)
+    {
+        return status is not null
+            && (int)status is not (401 or 429 or 502 or 503 or 504 or (>= 520 and <= 530));
     }
 }

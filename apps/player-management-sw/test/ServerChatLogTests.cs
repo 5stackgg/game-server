@@ -147,4 +147,42 @@ public class ServerChatLogTests
         Assert.Empty(_warnings);
         Assert.Equal(0, log.Waiting());
     }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, 1)]
+    [InlineData(HttpStatusCode.RequestEntityTooLarge, 1)]
+    [InlineData(HttpStatusCode.InternalServerError, ServerChatLog.MaxRefused)]
+    public async Task Gives_up_on_lines_the_panel_keeps_refusing(HttpStatusCode status, int tries)
+    {
+        _panel.Status = status;
+        ServerChatLog log = Log();
+        log.Said(Nyx, "nyx", false, "gg", Now);
+
+        for (int i = 1; i <= tries; i++)
+        {
+            Assert.Equal(1, log.Waiting());
+            await log.Tick(Now.AddMinutes(i));
+        }
+
+        Assert.Equal(tries, _panel.Sent.Count);
+        Assert.Equal(0, log.Waiting());
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task Keeps_the_lines_while_the_panel_is_away(HttpStatusCode status)
+    {
+        _panel.Status = status;
+        ServerChatLog log = Log();
+        log.Said(Nyx, "nyx", false, "gg", Now);
+
+        for (int i = 1; i <= ServerChatLog.MaxRefused * 2; i++)
+        {
+            await log.Tick(Now.AddMinutes(i));
+        }
+
+        Assert.Equal(1, log.Waiting());
+    }
 }
