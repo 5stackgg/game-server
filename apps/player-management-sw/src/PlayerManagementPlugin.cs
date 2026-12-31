@@ -136,6 +136,8 @@ public partial class PlayerManagementPlugin : BasePlugin
 
         _disconnectHandler = @event =>
         {
+            _seats.Left(@event.PlayerId);
+
             IPlayer? player = Core.PlayerManager.GetPlayer(@event.PlayerId);
 
             if (player == null)
@@ -172,6 +174,7 @@ public partial class PlayerManagementPlugin : BasePlugin
         {
             _gameRules = null;
             _roster.MapStarted(DateTimeOffset.UtcNow, @event.MapName);
+            ApplyVisibleMaxPlayers(_access.Seats());
         };
         Core.Event.OnMapLoad += _mapLoadHandler;
 
@@ -428,6 +431,15 @@ public partial class PlayerManagementPlugin : BasePlugin
         catch (Exception error)
         {
             _logger.LogError(error, "unable to enforce sanctions");
+        }
+
+        try
+        {
+            SettleSeats();
+        }
+        catch (Exception error)
+        {
+            _logger.LogError(error, "unable to settle reserved seats");
         }
     }
 

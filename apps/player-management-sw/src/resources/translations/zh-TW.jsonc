@@ -6,5 +6,8 @@
   "sanction.reason": " [grey]原因：{0}",
   "sanction.until": " [grey]截止：{0}",
   "sanction.permanent": " [grey]永久",
-  "access.denied": "此伺服器為私人伺服器：你不在其存取名單中"
+  "access.denied": "此伺服器為私人伺服器：你不在其存取名單中",
+  "reserved.full": "伺服器已滿。保留席位僅供 Supporter 使用。",
+  "reserved.seat_freed": "已為 Supporter 讓出席位。有空位時請重新加入。",
+  "reserved.seat_freed_chat": " [grey]{0} 為 Supporter 讓出了席位"
 }

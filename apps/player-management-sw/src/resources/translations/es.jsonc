@@ -6,5 +6,8 @@
   "sanction.reason": " [grey]Motivo: {0}",
   "sanction.until": " [grey]Hasta {0}",
   "sanction.permanent": " [grey]Permanente",
-  "access.denied": "Este servidor es privado: no estás en su lista de acceso"
+  "access.denied": "Este servidor es privado: no estás en su lista de acceso",
+  "reserved.full": "Servidor lleno. Los puestos reservados son para Supporters.",
+  "reserved.seat_freed": "Puesto liberado para un Supporter. Vuelve a entrar cuando haya un puesto libre.",
+  "reserved.seat_freed_chat": " [grey]{0} dejó su puesto a un Supporter"
 }

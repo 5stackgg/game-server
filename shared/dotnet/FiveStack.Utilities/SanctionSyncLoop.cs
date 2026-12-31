@@ -229,7 +229,7 @@ public sealed class SanctionSyncLoop : IDisposable
     {
         string version = access.version ?? "";
 
-        if (!access.restricted)
+        if (!access.restricted && access.reserved_slots <= 0)
         {
             if (_access.Load(false, version, []))
             {
@@ -258,13 +258,29 @@ public sealed class SanctionSyncLoop : IDisposable
             return;
         }
 
-        if (_access.Load(fetched.List.restricted, fetched.List.version, fetched.List.steam_ids))
+        ReservedSeatsConfig? seats = ReservedSeatsConfig.From(fetched.List);
+
+        if (
+            _access.Load(
+                fetched.List.restricted,
+                fetched.List.version,
+                fetched.List.steam_ids,
+                seats
+            )
+        )
         {
             _info(
                 fetched.List.restricted
                     ? $"access list {fetched.List.version} loaded: {_access.Snapshot().Allowed} steam id(s) allowed"
                     : "server access is open to everyone"
             );
+
+            if (seats != null)
+            {
+                _info(
+                    $"{seats.ReservedSlots} reserved seat(s) over {seats.MaxPlayers}, {seats.Priority.Count} steam id(s) with priority"
+                );
+            }
         }
     }
 

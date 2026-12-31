@@ -6,5 +6,8 @@
   "sanction.reason": " [grey]理由: {0}",
   "sanction.until": " [grey]期限: {0}",
   "sanction.permanent": " [grey]無期限",
-  "access.denied": "このサーバーはプライベートです：アクセスリストに登録されていません"
+  "access.denied": "このサーバーはプライベートです：アクセスリストに登録されていません",
+  "reserved.full": "サーバーは満員です。予約席はSupporter専用です。",
+  "reserved.seat_freed": "Supporterのために席を空けました。席が空いたら再度参加してください。",
+  "reserved.seat_freed_chat": " [grey]{0} がSupporterのために席を空けました"
 }

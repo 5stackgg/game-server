@@ -54,7 +54,11 @@ public class ConnectRefusalTests
         string hook = Code("player-management-sw", "ConnectGate.cs");
 
         Assert.Matches(
-            @"bool refuse =\s*access == eServerAccess\.Denied\s*&&\s*ConnectRefusal\.ByPassword\(Core\.ConVar\.Find<string>\(""sv_password""\)\?\.Value\);",
+            @"bool refuse =\s*\(access == eServerAccess\.Denied \|\| seat == eSeatDecision\.RefuseFull\)\s*&&\s*ConnectRefusal\.ByPassword\(Core\.ConVar\.Find<string>\(""sv_password""\)\?\.Value\);",
+            hook
+        );
+        Assert.Matches(
+            @"eSeatDecision seat =\s*access == eServerAccess\.Denied \? eSeatDecision\.Admit : SeatFor\(steamId\);",
             hook
         );
         Assert.Contains("return refuse ? RefusedPasswordBuffer : password;", hook);

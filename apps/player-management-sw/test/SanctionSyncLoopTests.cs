@@ -90,6 +90,11 @@ public class SanctionSyncLoopTests
             );
         }
 
+        public static HttpResponseMessage Seats(string json)
+        {
+            return Ok(json);
+        }
+
         private static HttpResponseMessage Ok(string json)
         {
             return new HttpResponseMessage(HttpStatusCode.OK)
@@ -449,6 +454,65 @@ public class SanctionSyncLoopTests
 
         Assert.Equal(0, panel.AccessFetches);
         Assert.Equal(eServerAccess.Open, access.Decide("1"));
+    }
+
+    [Fact]
+    public async Task AnOpenServerWithReservedSeatsFetchesItsSeats()
+    {
+        var (loop, _, access, panel, _) = WithAccess();
+        panel.Answer = _ =>
+            Task.FromResult(
+                Panel.Sanctions(
+                    access: JsonSerializer.Serialize(
+                        new
+                        {
+                            restricted = false,
+                            version = "s1",
+                            denied = Array.Empty<string>(),
+                            reserved_slots = 2,
+                        }
+                    )
+                )
+            );
+        panel.AccessAnswer = () =>
+            Panel.Seats(
+                JsonSerializer.Serialize(
+                    new
+                    {
+                        restricted = false,
+                        version = "s1",
+                        steam_ids = Array.Empty<string>(),
+                        reserved_slots = 2,
+                        max_players = 10,
+                        visible_max_players = 11,
+                        priority_steam_ids = new[] { "7" },
+                    }
+                )
+            );
+
+        await loop.Tick(Start);
+        await loop.Tick(Start.AddSeconds(10));
+
+        Assert.Equal(1, panel.AccessFetches);
+        Assert.Equal(eServerAccess.Open, access.Decide("1"));
+
+        ReservedSeatsConfig seats = Assert.IsType<ReservedSeatsConfig>(access.Seats());
+        Assert.Equal(2, seats.ReservedSlots);
+        Assert.Equal(10, seats.MaxPlayers);
+        Assert.Equal(11, seats.VisibleMaxPlayers);
+        Assert.True(seats.HasPriority("7"));
+    }
+
+    [Fact]
+    public async Task ServerAccessOpeningUpDropsTheSeats()
+    {
+        var (loop, _, access, panel, _) = WithAccess();
+        access.Load(false, "s1", [], new ReservedSeatsConfig(2, 10, 10, new HashSet<string>()));
+        panel.Answer = _ => Task.FromResult(Panel.Sanctions(access: Panel.Access("open")));
+
+        await loop.Tick(Start);
+
+        Assert.Null(access.Seats());
     }
 
     [Fact]

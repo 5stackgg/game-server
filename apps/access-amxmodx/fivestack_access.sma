@@ -11,7 +11,7 @@
 #pragma semicolon 1
 #pragma dynamic 32768
 
-#define PLUGIN_VERSION "1.0.0"
+#define PLUGIN_VERSION "1.1.0"
 #define PLAYERS 33
 
 // A player is the two halves of STEAM_x:y:z, y and then z in base 36.
@@ -32,6 +32,14 @@
 
 // From this immunity on, other admins cannot act on a player.
 #define STAFF_IMMUNITY 40
+
+// A listed player: the level, the immunity, and whether they have priority.
+#define LEVEL(%1) ((%1) & 0xFF)
+#define IMMUNITY(%1) (((%1) >> 8) & 0xFF)
+#define PRIORITY (1 << 16)
+
+#define FULL_MESSAGE "Server full. Reserved seats are for Supporters."
+#define FREED_MESSAGE "Seat freed for a Supporter. Rejoin when a seat opens."
 
 #define TASK_VALIDATE 5100
 #define TASK_APPLY 5200
@@ -65,6 +73,12 @@ new g_stagedVersion[MAX_VERSION];
 new g_message[MAX_MESSAGE];
 new g_stagedMessage[MAX_MESSAGE];
 new bool:g_restricted;
+// The seats everyone shares when some are reserved on top of them, else 0.
+new g_openSeats;
+// Kicked, but still here until the server runs the command.
+new bool:g_leaving[PLAYERS];
+// Checked at least once since they connected.
+new bool:g_settled[PLAYERS];
 
 // The rights each player has from the list.
 new g_given[PLAYERS];
@@ -170,9 +184,11 @@ public cmdMessage()
 
 public cmdCommit()
 {
-	new restricted[4], count[12];
+	new restricted[4], count[12], reserved[4], open[4];
 	read_argv(2, restricted, charsmax(restricted));
 	read_argv(3, count, charsmax(count));
+	read_argv(4, reserved, charsmax(reserved));
+	read_argv(5, open, charsmax(open));
 
 	if (!isForStaged() || read_argc() < 4 || TrieGetSize(g_staged) != str_to_num(count))
 	{
@@ -188,6 +204,7 @@ public cmdCommit()
 	g_stagedVersion[0] = 0;
 	copy(g_message, charsmax(g_message), g_stagedMessage);
 	g_restricted = str_to_num(restricted) != 0;
+	g_openSeats = str_to_num(reserved) > 0 ? str_to_num(open) : 0;
 	saveList();
 
 	takeBack();
@@ -199,7 +216,8 @@ public cmdCommit()
 		}
 		if (is_user_authorized(id))
 		{
-			refuseUnlisted(id);
+			g_settled[id] = true;
+			checkClient(id);
 		}
 		else
 		{
@@ -218,17 +236,18 @@ bool:isForStaged()
 	return version[0] && equal(version, g_stagedVersion);
 }
 
-// <id>, or <id>-<level>-<immunity>.
+// <id>, <id>-<level>-<immunity>, or with -1 after it for priority.
 addEntry(Trie:list, const entry[])
 {
-	new id[MAX_ID], rest[MAX_ENTRY], level[4], immunity[4];
+	new id[MAX_ID], rest[MAX_ENTRY], level[4], last[MAX_ENTRY], immunity[4], priority[4];
 	strtok2(entry, id, charsmax(id), rest, charsmax(rest), '-');
-	strtok2(rest, level, charsmax(level), immunity, charsmax(immunity), '-');
+	strtok2(rest, level, charsmax(level), last, charsmax(last), '-');
+	strtok2(last, immunity, charsmax(immunity), priority, charsmax(priority), '-');
 
 	new number = str_to_num(level);
 	if (id[0] && number >= 0 && number < sizeof(LEVEL_FLAGS))
 	{
-		TrieSetCell(list, id, number | (str_to_num(immunity) << 8));
+		TrieSetCell(list, id, number | ((str_to_num(immunity) & 0xFF) << 8) | (str_to_num(priority) ? PRIORITY : 0));
 	}
 }
 
@@ -245,14 +264,14 @@ saveList()
 		return;
 	}
 
-	fprintf(file, "%s %d %d^n%s^n", g_version, g_restricted, TrieGetSize(g_list), g_message);
+	fprintf(file, "%s %d %d %d^n%s^n", g_version, g_restricted, TrieGetSize(g_list), g_openSeats, g_message);
 	new id[MAX_ID], value;
 	new TrieIter:iter = TrieIterCreate(g_list);
 	while (!TrieIterEnded(iter))
 	{
 		TrieIterGetKey(iter, id, charsmax(id));
 		TrieIterGetCell(iter, value);
-		fprintf(file, "%s-%d-%d^n", id, value & 0xFF, value >> 8);
+		fprintf(file, "%s-%d-%d-%d^n", id, LEVEL(value), IMMUNITY(value), value & PRIORITY ? 1 : 0);
 		TrieIterNext(iter);
 	}
 	TrieIterDestroy(iter);
@@ -260,8 +279,8 @@ saveList()
 	fclose(file);
 
 	new Trie:written = TrieCreate();
-	new version[MAX_VERSION], message[MAX_MESSAGE], bool:restricted;
-	if (readList(temp, written, version, message, restricted) && equal(version, g_version))
+	new version[MAX_VERSION], message[MAX_MESSAGE], bool:restricted, openSeats;
+	if (readList(temp, written, version, message, restricted, openSeats) && equal(version, g_version))
 	{
 		rename_file(temp, g_file, 1);
 	}
@@ -284,8 +303,8 @@ loadList()
 		copy(g_message, charsmax(g_message), "This server is still loading who may join. Try again in a minute.");
 	}
 
-	new version[MAX_VERSION], message[MAX_MESSAGE], bool:restricted;
-	if (!readList(g_file, g_list, version, message, restricted))
+	new version[MAX_VERSION], message[MAX_MESSAGE], bool:restricted, openSeats;
+	if (!readList(g_file, g_list, version, message, restricted, openSeats))
 	{
 		TrieClear(g_list);
 		return;
@@ -293,10 +312,11 @@ loadList()
 	copy(g_version, charsmax(g_version), version);
 	copy(g_message, charsmax(g_message), message);
 	g_restricted = restricted;
+	g_openSeats = openSeats;
 }
 
 // Whether the file has a whole list.
-bool:readList(const path[], Trie:list, version[MAX_VERSION], message[MAX_MESSAGE], &bool:restricted)
+bool:readList(const path[], Trie:list, version[MAX_VERSION], message[MAX_MESSAGE], &bool:restricted, &openSeats)
 {
 	new file = fopen(path, "rt");
 	if (!file)
@@ -304,9 +324,9 @@ bool:readList(const path[], Trie:list, version[MAX_VERSION], message[MAX_MESSAGE
 		return false;
 	}
 
-	new line[MAX_MESSAGE], flag[4], count[12], bool:ended;
+	new line[MAX_MESSAGE], flag[4], count[12], seats[4], bool:ended;
 	fgets(file, line, charsmax(line));
-	parse(line, version, charsmax(version), flag, charsmax(flag), count, charsmax(count));
+	parse(line, version, charsmax(version), flag, charsmax(flag), count, charsmax(count), seats, charsmax(seats));
 	fgets(file, message, charsmax(message));
 	trim(message);
 	while (!ended && fgets(file, line, charsmax(line)))
@@ -321,6 +341,7 @@ bool:readList(const path[], Trie:list, version[MAX_VERSION], message[MAX_MESSAGE
 	fclose(file);
 
 	restricted = str_to_num(flag) != 0;
+	openSeats = str_to_num(seats);
 	return ended && version[0] && TrieGetSize(list) == str_to_num(count);
 }
 
@@ -328,11 +349,13 @@ public client_connect(id)
 {
 	g_given[id] = 0;
 	g_muted[id] = false;
+	g_leaving[id] = false;
+	g_settled[id] = false;
 }
 
 public client_authorized(id)
 {
-	refuseUnlisted(id);
+	checkClient(id);
 	muteAgain(id);
 }
 
@@ -346,7 +369,7 @@ public client_putinserver(id)
 	// The list can have changed while they were loading.
 	if (is_user_authorized(id))
 	{
-		refuseUnlisted(id);
+		checkClient(id);
 	}
 	else
 	{
@@ -376,6 +399,8 @@ validateLater(id)
 public client_disconnected(id)
 {
 	remove_task(TASK_VALIDATE + id);
+	g_leaving[id] = false;
+	g_settled[id] = false;
 }
 
 public checkValidated(task)
@@ -383,23 +408,127 @@ public checkValidated(task)
 	new id = task - TASK_VALIDATE;
 	if (is_user_connected(id) && !is_user_authorized(id))
 	{
-		refuseUnlisted(id);
+		checkClient(id);
 	}
 }
 
-refuseUnlisted(id)
+// Whether they may be here at all, and then whether there is a seat for them.
+checkClient(id)
 {
-	new value;
-	if (!g_restricted || is_user_bot(id) || is_user_hltv(id) || findPlayer(id, value))
+	if (!holdsSeat(id))
 	{
 		return;
 	}
 
+	new bool:arriving = !g_settled[id];
+	g_settled[id] = true;
+
+	new value;
+	if (!findPlayer(id, value) && g_restricted)
+	{
+		dismiss(id, g_message, "is not on the panel's list for this server");
+		return;
+	}
+	checkSeat(id, is_user_authorized(id) && value & PRIORITY, arriving);
+}
+
+bool:holdsSeat(id)
+{
+	return (is_user_connected(id) || is_user_connecting(id)) && !is_user_bot(id) && !is_user_hltv(id)
+		&& !g_leaving[id];
+}
+
+dismiss(id, const message[], const reason[])
+{
 	new name[MAX_NAME_LENGTH], auth[MAX_AUTHID_LENGTH];
 	get_user_name(id, name, charsmax(name));
 	get_user_authid(id, auth, charsmax(auth));
-	log_amx("^"%s<%s>^" is not on the panel's list for this server", name, auth);
-	server_cmd("kick #%d ^"%s^"", get_user_userid(id), g_message);
+	log_amx("^"%s<%s>^" %s", name, auth, reason);
+	g_leaving[id] = true;
+	server_cmd("kick #%d ^"%s^"", get_user_userid(id), message);
+}
+
+// Until Steam answers, nobody knows whether someone has priority, so they are
+// not asked to make room and only keep their place from whoever came later.
+bool:isSettled(id)
+{
+	return g_settled[id] || is_user_authorized(id);
+}
+
+// The engine has room for the reserved seats too, so over the open ones either
+// someone without priority makes room or the newcomer is refused. Who came first
+// is told by the user IDs, so nothing has to be kept over a map change.
+checkSeat(id, bool:priority, bool:arriving)
+{
+	if (!g_openSeats)
+	{
+		return;
+	}
+
+	new settled, before, waiting, victim, latest, value, userid = get_user_userid(id);
+	for (new other = 1; other <= MaxClients; other++)
+	{
+		if (other == id || !holdsSeat(other))
+		{
+			continue;
+		}
+
+		new bool:earlier = get_user_userid(other) < userid;
+		if (!isSettled(other))
+		{
+			waiting += earlier ? 1 : 0;
+			continue;
+		}
+		settled++;
+		before += earlier ? 1 : 0;
+
+		value = 0;
+		if (is_user_authorized(other) && findPlayer(other, value) && value & PRIORITY)
+		{
+			continue;
+		}
+		if (!victim || goesBefore(other, victim))
+		{
+			victim = other;
+		}
+		if (!earlier && (!latest || get_user_userid(other) > get_user_userid(latest)))
+		{
+			latest = other;
+		}
+	}
+
+	// Back from a map change after someone new took the seat: the new one leaves.
+	if (arriving && latest && (priority ? settled : settled + waiting) >= g_openSeats
+		&& (priority || before + waiting < g_openSeats))
+	{
+		dismiss(latest, FULL_MESSAGE, "came last and has no seat");
+	}
+	else if (!priority)
+	{
+		// A seat given away while they were waiting is gone, whoever has it.
+		if ((arriving ? settled + waiting : before) >= g_openSeats)
+		{
+			dismiss(id, FULL_MESSAGE, "has no seat on the full server");
+		}
+	}
+	else if (victim && settled >= g_openSeats)
+	{
+		client_print(0, print_chat, "%n made room for a Supporter", victim);
+		dismiss(victim, FREED_MESSAGE, "makes room for a Supporter");
+	}
+}
+
+// Someone loading or only watching makes room first, then whoever joined last.
+bool:goesBefore(id, other)
+{
+	new bool:watching = isWatching(id);
+	return watching == isWatching(other) ? get_user_userid(id) > get_user_userid(other) : watching;
+}
+
+bool:isWatching(id)
+{
+	new team = is_user_connected(id) ? get_user_team(id) : 0;
+	return team != 1 && team != 2;
 }
 
 bool:findPlayer(id, &value)
@@ -475,11 +604,11 @@ listedFlags(id)
 		return 0;
 	}
 
-	for (new level = value & 0xFF; level > 0; level--)
+	for (new level = LEVEL(value); level > 0; level--)
 	{
 		flags |= LEVEL_FLAGS[level];
 	}
-	return (value >> 8) >= STAFF_IMMUNITY ? flags | ADMIN_IMMUNITY : flags;
+	return IMMUNITY(value) >= STAFF_IMMUNITY ? flags | ADMIN_IMMUNITY : flags;
 }
 
 // The admin plugin knows which rights a player has without the list, so it sets
