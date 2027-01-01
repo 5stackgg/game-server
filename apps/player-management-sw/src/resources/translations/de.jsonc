@@ -6,5 +6,6 @@
   "sanction.reason": " [grey]Grund: {0}",
   "sanction.until": " [grey]Bis {0}",
   "sanction.permanent": " [grey]Dauerhaft",
-  "access.denied": "Dieser Server ist privat: du stehst nicht auf seiner Zugangsliste"
+  "access.denied": "Dieser Server ist privat: du stehst nicht auf seiner Zugangsliste",
+  "reserved.full": "Server voll. Reservierte Plätze sind für Supporter."
 }

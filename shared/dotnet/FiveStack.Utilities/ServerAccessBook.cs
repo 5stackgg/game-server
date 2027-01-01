@@ -26,6 +26,7 @@ public class ServerAccessBook
     private readonly Dictionary<string, int> _visits = new();
     private string? _message;
     private string? _error;
+    private ReservedSeatsConfig? _seats;
 
     public bool IsCurrent(string version)
     {
@@ -36,7 +37,12 @@ public class ServerAccessBook
     }
 
     // True when this changes what is enforced, so only a change is logged.
-    public bool Load(bool restricted, string version, IEnumerable<string> steamIds)
+    public bool Load(
+        bool restricted,
+        string version,
+        IEnumerable<string> steamIds,
+        ReservedSeatsConfig? seats = null
+    )
     {
         HashSet<string> allowed = restricted
             ? steamIds
@@ -53,6 +59,7 @@ public class ServerAccessBook
             _restricted = restricted;
             _version = version;
             _allowed = allowed;
+            _seats = seats;
             _error = null;
 
             return changed;
@@ -170,6 +177,15 @@ public class ServerAccessBook
             }
 
             return _allowed.Contains(steamId) ? eServerAccess.Allowed : eServerAccess.Denied;
+        }
+    }
+
+    // Null when the server keeps no reserved seats or no list has loaded.
+    public ReservedSeatsConfig? Seats()
+    {
+        lock (_lock)
+        {
+            return _seats;
         }
     }
 

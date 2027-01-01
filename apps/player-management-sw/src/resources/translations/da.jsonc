@@ -6,5 +6,6 @@
   "sanction.reason": " [grey]Årsag: {0}",
   "sanction.until": " [grey]Indtil {0}",
   "sanction.permanent": " [grey]Permanent",
-  "access.denied": "Denne server er privat: du er ikke på dens adgangsliste"
+  "access.denied": "Denne server er privat: du er ikke på dens adgangsliste",
+  "reserved.full": "Serveren er fuld. Reserverede pladser er til Supporters."
 }

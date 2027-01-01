@@ -6,5 +6,6 @@
   "sanction.reason": " [grey]Причина: {0}",
   "sanction.until": " [grey]До {0}",
   "sanction.permanent": " [grey]Навсегда",
-  "access.denied": "Это закрытый сервер: вас нет в его списке доступа"
+  "access.denied": "Это закрытый сервер: вас нет в его списке доступа",
+  "reserved.full": "Сервер заполнен. Зарезервированные места для Supporter."
 }

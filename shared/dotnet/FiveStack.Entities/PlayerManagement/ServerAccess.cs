@@ -9,6 +9,7 @@ public class ServerAccessSync
     public string version { get; set; } = "";
     public List<string> denied { get; set; } = new();
     public string? message { get; set; }
+    public int reserved_slots { get; set; }
 }
 
 public class ServerAccessList
@@ -16,4 +17,8 @@ public class ServerAccessList
     public bool restricted { get; set; }
     public string version { get; set; } = "";
     public List<string> steam_ids { get; set; } = new();
+    public int reserved_slots { get; set; }
+    public int max_players { get; set; }
+    public int? visible_max_players { get; set; }
+    public List<string> priority_steam_ids { get; set; } = new();
 }

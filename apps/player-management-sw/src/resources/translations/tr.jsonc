@@ -6,5 +6,6 @@
   "sanction.reason": " [grey]Sebep: {0}",
   "sanction.until": " [grey]Bitiş: {0}",
   "sanction.permanent": " [grey]Kalıcı",
-  "access.denied": "Bu sunucu özeldir: erişim listesinde değilsiniz"
+  "access.denied": "Bu sunucu özeldir: erişim listesinde değilsiniz",
+  "reserved.full": "Sunucu dolu. Ayrılmış yerler Supporter'lar içindir."
 }

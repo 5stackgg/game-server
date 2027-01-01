@@ -6,5 +6,6 @@
   "sanction.reason": " [grey]Anledning: {0}",
   "sanction.until": " [grey]Till {0}",
   "sanction.permanent": " [grey]Permanent",
-  "access.denied": "Den här servern är privat: du finns inte på dess åtkomstlista"
+  "access.denied": "Den här servern är privat: du finns inte på dess åtkomstlista",
+  "reserved.full": "Servern är full. Reserverade platser är för Supporters."
 }

@@ -6,5 +6,6 @@
   "sanction.reason": " [grey]理由: {0}",
   "sanction.until": " [grey]期限: {0}",
   "sanction.permanent": " [grey]無期限",
-  "access.denied": "このサーバーはプライベートです：アクセスリストに登録されていません"
+  "access.denied": "このサーバーはプライベートです：アクセスリストに登録されていません",
+  "reserved.full": "サーバーは満員です。予約席はSupporter専用です。"
 }

@@ -156,12 +156,14 @@ public partial class PlayerManagementPlugin
         {
             ulong steamId = ServerAccessBook.TicketSteamId(authTicket, authTicketLength);
             eServerAccess access = _access.Decide(steamId.ToString());
+            eSeatDecision seat =
+                access == eServerAccess.Denied ? eSeatDecision.Admit : SeatFor(steamId);
 
             // Without a password there is no clean refusal at the door (an
             // empty ticket loops, and OnClientConnected can't carry a reason),
             // so a refused player is let in and kicked with the reason by Enforce.
             bool refuse =
-                access == eServerAccess.Denied
+                (access == eServerAccess.Denied || seat == eSeatDecision.RefuseFull)
                 && ConnectRefusal.ByPassword(Core.ConVar.Find<string>("sv_password")?.Value);
 
             if (steamId != 0 && !refuse)
@@ -174,6 +176,7 @@ public partial class PlayerManagementPlugin
                         access == eServerAccess.Denied,
                         Humans().Any(player => SteamIdOf(player) == steamId)
                     );
+                    _seats.Connecting(steamId.ToString(), seat, DateTime.UtcNow);
                 }
                 catch (Exception error)
                 {
@@ -181,9 +184,20 @@ public partial class PlayerManagementPlugin
                 }
             }
 
+            if (seat != eSeatDecision.Admit)
+            {
+                _logger.LogInformation(
+                    "connect {steamId} '{name}': {seat} with the server full | refused at the door: {refused}",
+                    steamId,
+                    Marshal.PtrToStringUTF8(name) ?? "",
+                    seat,
+                    refuse
+                );
+            }
+
             if (access is eServerAccess.Unknown or eServerAccess.Open)
             {
-                return nint.Zero;
+                return refuse ? RefusedPasswordBuffer : nint.Zero;
             }
 
             nint password = access == eServerAccess.Allowed ? ServerPassword() : nint.Zero;
@@ -205,6 +219,20 @@ public partial class PlayerManagementPlugin
 
             return nint.Zero;
         }
+    }
+
+    // Everyone already holding or taking a seat, not counting an earlier
+    // session of the same player.
+    private eSeatDecision SeatFor(ulong steamId)
+    {
+        ReservedSeatsConfig? seats = _access.Seats();
+
+        if (seats == null)
+        {
+            return eSeatDecision.Admit;
+        }
+
+        return _seats.DecideFor(seats, steamId.ToString(), SeatClients(), DateTime.UtcNow);
     }
 
     // Read at connect time: the owner can change sv_password over RCON while

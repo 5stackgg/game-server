@@ -8,7 +8,7 @@
 #pragma semicolon 1
 #pragma newdecls required
 
-#define VERSION "1.0.0"
+#define VERSION "1.1.0"
 
 // A player is the two halves of STEAM_x:y:z, y and then z in base 36.
 #define MAX_ID 16
@@ -18,6 +18,16 @@
 
 // How long Steam may take to vouch for a player.
 #define VALIDATE_SECONDS 30.0
+
+// How long a seat waits for its player after a map change.
+#define RETURN_SECONDS 180.0
+
+// A listed player: the level, the immunity, and whether they have priority.
+#define LEVEL(%1) ((%1) & 0xFF)
+#define IMMUNITY(%1) (((%1) >> 8) & 0xFF)
+#define PRIORITY (1 << 16)
+
+#define FULL_MESSAGE "Server full. Reserved seats are for Supporters."
 
 public Plugin myinfo =
 {
@@ -36,6 +46,11 @@ char g_StagedVersion[MAX_VERSION];
 char g_Message[MAX_MESSAGE];
 char g_StagedMessage[MAX_MESSAGE];
 bool g_Restricted;
+// The seats everyone shares when some are reserved on top of them, else 0.
+int g_OpenSeats;
+// The user ID of who has a seat. A map change keeps the ID, and so the seat.
+int g_Seated[MAXPLAYERS + 1];
+float g_ReturnBy;
 
 // What a level may do, each on top of the one before. Never bans, cvars, RCON,
 // the server password or root.
@@ -84,7 +99,28 @@ public void OnPluginStart()
 		g_Message = "This server is still loading who may join. Try again in a minute.";
 	}
 
+	// Not fired by a map change, unlike OnClientDisconnect.
+	HookEvent("player_disconnect", Event_PlayerDisconnect, EventHookMode_Pre);
+
 	RequestFrame(AddSurfOverrides);
+}
+
+public void OnMapStart()
+{
+	g_ReturnBy = GetEngineTime() + RETURN_SECONDS;
+}
+
+public Action Event_PlayerDisconnect(Event event, const char[] name, bool dontBroadcast)
+{
+	int userid = event.GetInt("userid");
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (g_Seated[client] == userid)
+		{
+			g_Seated[client] = 0;
+		}
+	}
+	return Plugin_Continue;
 }
 
 public Action Command_Status(int args)
@@ -115,7 +151,7 @@ public Action Command_Add(int args)
 	}
 
 	char entry[MAX_ENTRY];
-	char parts[3][MAX_ID];
+	char parts[4][MAX_ID];
 	for (int i = 2; i <= args; i++)
 	{
 		GetCmdArg(i, entry, sizeof(entry));
@@ -124,7 +160,8 @@ public Action Command_Add(int args)
 		int immunity = count > 2 ? StringToInt(parts[2]) : 0;
 		if (parts[0][0] != '\0' && level >= 0 && level < sizeof(LEVEL_FLAGS))
 		{
-			g_Staged.SetValue(parts[0], level | (immunity << 8));
+			bool priority = count > 3 && StringToInt(parts[3]) != 0;
+			g_Staged.SetValue(parts[0], level | ((immunity & 0xFF) << 8) | (priority ? PRIORITY : 0));
 		}
 	}
 	return Plugin_Handled;
@@ -157,9 +194,11 @@ public Action Command_Message(int args)
 
 public Action Command_Commit(int args)
 {
-	char restricted[4], count[12];
+	char restricted[4], count[12], reserved[4], open[4];
 	GetCmdArg(2, restricted, sizeof(restricted));
 	GetCmdArg(3, count, sizeof(count));
+	GetCmdArg(4, reserved, sizeof(reserved));
+	GetCmdArg(5, open, sizeof(open));
 
 	if (!IsForStaged() || args < 3 || g_Staged.Size != StringToInt(count))
 	{
@@ -174,6 +213,7 @@ public Action Command_Commit(int args)
 	g_StagedVersion[0] = '\0';
 	g_Message = g_StagedMessage;
 	g_Restricted = StringToInt(restricted) != 0;
+	g_OpenSeats = StringToInt(reserved) > 0 ? StringToInt(open) : 0;
 
 	DumpAdminCache(AdminCache_Admins, true);
 	for (int client = 1; client <= MaxClients; client++)
@@ -184,7 +224,8 @@ public Action Command_Commit(int args)
 		}
 		if (IsClientAuthorized(client))
 		{
-			RefuseUnlisted(client);
+			g_Seated[client] = GetClientUserId(client);
+			CheckClient(client);
 		}
 		else if (IsClientInGame(client))
 		{
@@ -205,7 +246,7 @@ bool IsForStaged()
 
 public void OnClientAuthorized(int client, const char[] auth)
 {
-	RefuseUnlisted(client);
+	CheckClient(client);
 }
 
 // Someone Steam never vouches for is not authorized, so nothing above sees them.
@@ -213,6 +254,11 @@ public void OnClientPutInServer(int client)
 {
 	if (!IsFakeClient(client))
 	{
+		// Playing by now, so a slow answer from Steam does not cost them the seat.
+		if (HoldsSeat(client) && (!g_OpenSeats || TakenSeats() < g_OpenSeats))
+		{
+			g_Seated[client] = GetClientUserId(client);
+		}
 		ValidateLater(client);
 	}
 }
@@ -227,32 +273,85 @@ public Action Timer_Validate(Handle timer, int userid)
 	int client = GetClientOfUserId(userid);
 	if (client && !IsClientAuthorized(client))
 	{
-		RefuseUnlisted(client, false);
+		CheckClient(client, false);
 	}
 	return Plugin_Stop;
 }
 
-// The ID of someone Steam has not vouched for is only what they say it is.
-void RefuseUnlisted(int client, bool vouched = true)
+// Whether they may be here at all, and then whether there is a seat for them.
+void CheckClient(int client, bool vouched = true)
 {
-	if (!g_Restricted || IsFakeClient(client) || IsClientSourceTV(client) || IsClientInKickQueue(client))
+	if (!HoldsSeat(client))
 	{
 		return;
 	}
 
-	int account = vouched ? GetSteamAccountID(client, false) : 0;
-	char id[MAX_ID];
-	if (account)
+	int value;
+	if (!(vouched && FindClient(client, value)) && g_Restricted)
 	{
-		AccountToId(account, id, sizeof(id));
-		if (g_List.ContainsKey(id))
-		{
-			return;
-		}
+		LogMessage("%L is not on the panel's list for this server", client);
+		KickClient(client, "%s", g_Message);
+		return;
+	}
+	CheckSeat(client, (value & PRIORITY) != 0);
+}
+
+// The ID of someone Steam has not vouched for is only what they say it is.
+bool FindClient(int client, int &value)
+{
+	int account = IsClientAuthorized(client) ? GetSteamAccountID(client, false) : 0;
+	if (!account)
+	{
+		return false;
 	}
 
-	LogMessage("%L is not on the panel's list for this server", client);
-	KickClient(client, "%s", g_Message);
+	char id[MAX_ID];
+	AccountToId(account, id, sizeof(id));
+	return g_List.GetValue(id, value);
+}
+
+bool HoldsSeat(int client)
+{
+	return IsClientConnected(client) && !IsFakeClient(client) && !IsClientSourceTV(client)
+		&& !IsClientInKickQueue(client);
+}
+
+bool HasSeat(int client)
+{
+	return HoldsSeat(client) && g_Seated[client] == GetClientUserId(client);
+}
+
+// A seat also counts while its player is still loading the new map.
+int TakenSeats()
+{
+	bool returning = GetEngineTime() < g_ReturnBy;
+	int taken;
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (HasSeat(client) || (returning && g_Seated[client] && !IsClientConnected(client)))
+		{
+			taken++;
+		}
+	}
+	return taken;
+}
+
+// The engine has room for the reserved seats too, so once the open ones are
+// taken a newcomer needs priority. Nobody who has a seat is asked to leave it.
+void CheckSeat(int client, bool priority)
+{
+	if (HasSeat(client))
+	{
+		return;
+	}
+
+	if (g_OpenSeats && !priority && TakenSeats() >= g_OpenSeats)
+	{
+		LogMessage("%L has no seat on the full server", client);
+		KickClient(client, "%s", FULL_MESSAGE);
+		return;
+	}
+	g_Seated[client] = GetClientUserId(client);
 }
 
 public void OnRebuildAdminCache(AdminCachePart part)
@@ -276,7 +375,7 @@ void AddAdmins()
 		int value;
 		ids.GetKey(i, id, sizeof(id));
 		g_List.GetValue(id, value);
-		if (!value)
+		if (!(value & ~PRIORITY))
 		{
 			continue;
 		}
@@ -294,14 +393,14 @@ void AddAdmins()
 		}
 
 		int flags;
-		for (int level = value & 0xFF; level > 0; level--)
+		for (int level = LEVEL(value); level > 0; level--)
 		{
 			flags |= LEVEL_FLAGS[level];
 		}
 		admin.SetBitFlags(flags, true);
-		if (admin.ImmunityLevel < value >> 8)
+		if (admin.ImmunityLevel < IMMUNITY(value))
 		{
-			admin.ImmunityLevel = value >> 8;
+			admin.ImmunityLevel = IMMUNITY(value);
 		}
 	}
 	delete ids;
