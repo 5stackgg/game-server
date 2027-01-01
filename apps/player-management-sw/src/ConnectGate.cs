@@ -233,8 +233,17 @@ public partial class PlayerManagementPlugin
         }
 
         string id = steamId.ToString();
-        int occupied = SeatClients()
-            .Count(client => client.ClaimedSteamId != id && client.AuthorizedSteamId != id);
+        List<SeatClient> clients = SeatClients();
+
+        // Already in, and connecting again.
+        if (clients.Any(client => client.AuthorizedSteamId == id))
+        {
+            return eSeatDecision.Admit;
+        }
+
+        int occupied = clients.Count(client =>
+            client.ClaimedSteamId != id && client.AuthorizedSteamId != id
+        );
 
         return ReservedSeats.Decide(seats, id, occupied);
     }

@@ -8,7 +8,7 @@ namespace PlayerManagement;
 
 // Reserved seats. The launch sets -maxplayers to the public seats plus
 // the reserved ones and sv_visiblemaxplayers to the public seats; the connect
-// gate decides who may take a hidden seat and the tick frees one for them.
+// gate decides who may take a hidden seat and the tick turns away who may not.
 public partial class PlayerManagementPlugin
 {
     private readonly ReservedSeats _seats = new();
@@ -58,8 +58,7 @@ public partial class PlayerManagementPlugin
                     player.PlayerID,
                     claimed.ToString(),
                     player.IsAuthorized ? player.SteamID.ToString() : null,
-                    valid && state == PlayerConnectedState.Connected,
-                    valid ? controller.TeamNum : 0
+                    valid && state == PlayerConnectedState.Connected
                 )
             );
         }
@@ -92,21 +91,6 @@ public partial class PlayerManagementPlugin
                 name,
                 SteamIdOf(player)
             );
-
-            if (action.Action == eSeatAction.KickVictim)
-            {
-                player.Kick(
-                    LocalizerFor(player)["reserved.seat_freed"],
-                    ENetworkDisconnectionReason.NETWORK_DISCONNECT_KICKED
-                );
-
-                foreach (IPlayer human in Humans().Where(human => human.PlayerID != action.PlayerId))
-                {
-                    human.SendChat(LocalizerFor(human)["reserved.seat_freed_chat", name]);
-                }
-
-                continue;
-            }
 
             player.Kick(
                 LocalizerFor(player)["reserved.full"],

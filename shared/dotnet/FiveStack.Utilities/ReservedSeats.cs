@@ -40,10 +40,8 @@ public enum eSeatDecision
 
 public enum eSeatAction
 {
-    KickVictim,
     KickNewcomer,
     KickRefused,
-    KickOverCap,
 }
 
 // A client as the tick sees it. ClaimedSteamId is what the client said at
@@ -52,21 +50,18 @@ public sealed record SeatClient(
     int PlayerId,
     string ClaimedSteamId,
     string? AuthorizedSteamId,
-    bool InGame,
-    int Team
+    bool InGame
 );
 
 public sealed record SeatAction(eSeatAction Action, int PlayerId);
 
-// Who holds the seats. A Supporter joining a full server is let into a
-// hidden seat on the id they claim; once Steam confirms it, one player
-// without priority makes room. Nobody is kicked on an unconfirmed claim.
+// Who may take a seat. A Supporter joining a full server is let into a free
+// hidden seat on the id they claim, and leaves again if Steam does not confirm
+// it. Only a newcomer is ever refused: nobody already in makes room.
 public class ReservedSeats
 {
     public static readonly TimeSpan AuthWindow = TimeSpan.FromSeconds(30);
     public static readonly TimeSpan RefusedWindow = TimeSpan.FromSeconds(90);
-
-    private const int TeamSpectator = 1;
 
     private sealed class Pending
     {
@@ -81,7 +76,6 @@ public class ReservedSeats
     // Kicked and not gone yet: the engine can take a tick to drop them.
     private readonly HashSet<int> _kicked = new();
     private long _seq;
-    private int _owed;
 
     public static eSeatDecision Decide(
         ReservedSeatsConfig? seats,
@@ -142,7 +136,6 @@ public class ReservedSeats
             _pending.Clear();
             _seen.Clear();
             _kicked.Clear();
-            _owed = 0;
         }
     }
 
@@ -161,13 +154,11 @@ public class ReservedSeats
             if (seats == null)
             {
                 _pending.Clear();
-                _owed = 0;
                 return actions;
             }
 
             Dictionary<int, SeatClient> byId = clients.ToDictionary(client => client.PlayerId);
             HashSet<int> leaving = new(_kicked);
-            HashSet<int> waiting = new();
 
             foreach ((string steamId, Pending pending) in _pending.ToList())
             {
@@ -195,12 +186,8 @@ public class ReservedSeats
                             leaving.Add(client.PlayerId);
                         }
                     }
-                    else
-                    {
-                        // Bound, so it waits however long the map takes.
-                        waiting.Add(client.PlayerId);
-                    }
 
+                    // Still loading: bound, so it waits however long the map takes.
                     continue;
                 }
 
@@ -208,7 +195,6 @@ public class ReservedSeats
                 {
                     if (now <= pending.Deadline)
                     {
-                        waiting.Add(client.PlayerId);
                         continue;
                     }
 
@@ -236,83 +222,7 @@ public class ReservedSeats
                         actions.Add(new SeatAction(eSeatAction.KickNewcomer, client.PlayerId));
                         leaving.Add(client.PlayerId);
                     }
-
-                    continue;
                 }
-
-                _owed++;
-            }
-
-            int occupied = clients.Count(client =>
-                !leaving.Contains(client.PlayerId) && !waiting.Contains(client.PlayerId)
-            );
-            bool victimLoading = false;
-
-            while (_owed > 0 && occupied > seats.MaxPlayers)
-            {
-                SeatClient? victim = PickVictim(seats, clients, leaving.Concat(waiting).ToHashSet());
-
-                if (victim == null)
-                {
-                    break;
-                }
-
-                // A victim still loading is kicked once in, so it gets the reason.
-                if (!victim.InGame)
-                {
-                    victimLoading = true;
-                    break;
-                }
-
-                actions.Add(new SeatAction(eSeatAction.KickVictim, victim.PlayerId));
-                leaving.Add(victim.PlayerId);
-                occupied--;
-                _owed--;
-            }
-
-            if (victimLoading)
-            {
-                Remember(actions);
-                return actions;
-            }
-
-            if (occupied <= seats.MaxPlayers || _owed < 0)
-            {
-                _owed = 0;
-            }
-
-            // Every Supporter in a hidden seat with nobody left to move.
-            if (_owed > 0 && PickVictim(seats, clients, leaving) == null)
-            {
-                _owed = 0;
-            }
-
-            // Past the public seats only priority players may sit. Anyone else
-            // there came in by no tracked path (a reload, an unreadable
-            // ticket, a lost race), so the newest of them goes. Only clients
-            // Steam has confirmed count, so an unconfirmed claim moves nobody.
-            HashSet<int> skip = leaving.Concat(waiting).ToHashSet();
-            int confirmed = clients.Count(client =>
-                !skip.Contains(client.PlayerId) && client.AuthorizedSteamId != null
-            );
-
-            while (_owed == 0 && confirmed > seats.MaxPlayers)
-            {
-                SeatClient? extra = clients
-                    .Where(client => !skip.Contains(client.PlayerId))
-                    .Where(client => client.AuthorizedSteamId != null)
-                    .Where(client => !seats.HasPriority(client.AuthorizedSteamId))
-                    .OrderByDescending(client => _seen[client.PlayerId].Seq)
-                    .FirstOrDefault();
-
-                if (extra == null || !extra.InGame)
-                {
-                    break;
-                }
-
-                actions.Add(new SeatAction(eSeatAction.KickOverCap, extra.PlayerId));
-                skip.Add(extra.PlayerId);
-                confirmed--;
             }
 
             Remember(actions);
@@ -377,21 +287,5 @@ public class ReservedSeats
                 _kicked.Remove(client.PlayerId);
             }
         }
-    }
-
-    // Spectators and players on no team go first, newest join first; then
-    // the player who joined last. Priority players are never picked.
-    private SeatClient? PickVictim(
-        ReservedSeatsConfig seats,
-        IReadOnlyList<SeatClient> clients,
-        HashSet<int> excluded
-    )
-    {
-        return clients
-            .Where(client => !excluded.Contains(client.PlayerId))
-            .Where(client => !seats.HasPriority(client.AuthorizedSteamId ?? client.ClaimedSteamId))
-            .OrderByDescending(client => client.Team <= TeamSpectator)
-            .ThenByDescending(client => _seen[client.PlayerId].Seq)
-            .FirstOrDefault();
     }
 }

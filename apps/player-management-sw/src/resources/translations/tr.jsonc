@@ -7,7 +7,5 @@
   "sanction.until": " [grey]Bitiş: {0}",
   "sanction.permanent": " [grey]Kalıcı",
   "access.denied": "Bu sunucu özeldir: erişim listesinde değilsiniz",
-  "reserved.full": "Sunucu dolu. Ayrılmış yerler Supporter'lar içindir.",
-  "reserved.seat_freed": "Yer bir Supporter için boşaltıldı. Bir yer açıldığında yeniden katıl.",
-  "reserved.seat_freed_chat": " [grey]{0} bir Supporter için yer açtı"
+  "reserved.full": "Sunucu dolu. Ayrılmış yerler Supporter'lar içindir."
 }

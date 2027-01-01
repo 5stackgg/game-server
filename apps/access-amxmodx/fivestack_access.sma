@@ -39,7 +39,10 @@
 #define PRIORITY (1 << 16)
 
 #define FULL_MESSAGE "Server full. Reserved seats are for Supporters."
-#define FREED_MESSAGE "Seat freed for a Supporter. Rejoin when a seat opens."
+
+// The highest user ID given a seat. Kept as it is given: a map change
+// disconnects everyone before plugin_end, and then starts this plugin over.
+#define SEATED_INFO "fivestack_seated"
 
 #define TASK_VALIDATE 5100
 #define TASK_APPLY 5200
@@ -77,8 +80,10 @@ new bool:g_restricted;
 new g_openSeats;
 // Kicked, but still here until the server runs the command.
 new bool:g_leaving[PLAYERS];
-// Checked at least once since they connected.
-new bool:g_settled[PLAYERS];
+new bool:g_seated[PLAYERS];
+// Whoever has this user ID or a lower one was in before the map changed.
+new g_seatedBefore;
+new g_lastSeated;
 
 // The rights each player has from the list.
 new g_given[PLAYERS];
@@ -109,6 +114,10 @@ public plugin_init()
 	get_datadir(g_file, charsmax(g_file));
 	add(g_file, charsmax(g_file), "/5stack-access.txt");
 	loadList();
+
+	new seated[12];
+	get_localinfo(SEATED_INFO, seated, charsmax(seated));
+	g_seatedBefore = g_lastSeated = str_to_num(seated);
 
 	set_task(APPLY_SECONDS, "applyAll", TASK_APPLY, _, _, "b");
 }
@@ -216,7 +225,7 @@ public cmdCommit()
 		}
 		if (is_user_authorized(id))
 		{
-			g_settled[id] = true;
+			giveSeat(id);
 			checkClient(id);
 		}
 		else
@@ -350,7 +359,7 @@ public client_connect(id)
 	g_given[id] = 0;
 	g_muted[id] = false;
 	g_leaving[id] = false;
-	g_settled[id] = false;
+	g_seated[id] = false;
 }
 
 public client_authorized(id)
@@ -400,7 +409,7 @@ public client_disconnected(id)
 {
 	remove_task(TASK_VALIDATE + id);
 	g_leaving[id] = false;
-	g_settled[id] = false;
+	g_seated[id] = false;
 }
 
 public checkValidated(task)
@@ -420,16 +429,13 @@ checkClient(id)
 		return;
 	}
 
-	new bool:arriving = !g_settled[id];
-	g_settled[id] = true;
-
 	new value;
 	if (!findPlayer(id, value) && g_restricted)
 	{
 		dismiss(id, g_message, "is not on the panel's list for this server");
 		return;
 	}
-	checkSeat(id, is_user_authorized(id) && value & PRIORITY, arriving);
+	checkSeat(id, is_user_authorized(id) && value & PRIORITY);
 }
 
 bool:holdsSeat(id)
@@ -448,87 +454,47 @@ dismiss(id, const message[], const reason[])
 	server_cmd("kick #%d ^"%s^"", get_user_userid(id), message);
 }
 
-// Until Steam answers, nobody knows whether someone has priority, so they are
-// not asked to make room and only keep their place from whoever came later.
-bool:isSettled(id)
+bool:hasSeat(id)
 {
-	return g_settled[id] || is_user_authorized(id);
+	return holdsSeat(id) && (g_seated[id] || get_user_userid(id) <= g_seatedBefore);
 }
 
-// The engine has room for the reserved seats too, so over the open ones either
-// someone without priority makes room or the newcomer is refused. Who came first
-// is told by the user IDs, so nothing has to be kept over a map change.
-checkSeat(id, bool:priority, bool:arriving)
+// The engine has room for the reserved seats too, so once the open ones are
+// taken a newcomer needs priority. Nobody who has a seat is asked to leave it.
+checkSeat(id, bool:priority)
 {
-	if (!g_openSeats)
+	if (hasSeat(id))
 	{
 		return;
 	}
 
-	new settled, before, waiting, victim, latest, value, userid = get_user_userid(id);
+	new taken;
 	for (new other = 1; other <= MaxClients; other++)
 	{
-		if (other == id || !holdsSeat(other))
-		{
-			continue;
-		}
-
-		new bool:earlier = get_user_userid(other) < userid;
-		if (!isSettled(other))
-		{
-			waiting += earlier ? 1 : 0;
-			continue;
-		}
-		settled++;
-		before += earlier ? 1 : 0;
-
-		value = 0;
-		if (is_user_authorized(other) && findPlayer(other, value) && value & PRIORITY)
-		{
-			continue;
-		}
-		if (!victim || goesBefore(other, victim))
-		{
-			victim = other;
-		}
-		if (!earlier && (!latest || get_user_userid(other) > get_user_userid(latest)))
-		{
-			latest = other;
-		}
+		taken += hasSeat(other) ? 1 : 0;
 	}
 
-	// Back from a map change after someone new took the seat: the new one leaves.
-	if (arriving && latest && (priority ? settled : settled + waiting) >= g_openSeats
-		&& (priority || before + waiting < g_openSeats))
+	if (g_openSeats && !priority && taken >= g_openSeats)
 	{
-		dismiss(latest, FULL_MESSAGE, "came last and has no seat");
+		dismiss(id, FULL_MESSAGE, "has no seat on the full server");
+		return;
 	}
-	else if (!priority)
-	{
-		// A seat given away while they were waiting is gone, whoever has it.
-		if ((arriving ? settled + waiting : before) >= g_openSeats)
-		{
-			dismiss(id, FULL_MESSAGE, "has no seat on the full server");
-		}
-	}
-	else if (victim && settled >= g_openSeats)
-	{
-		client_print(0, print_chat, "%n made room for a Supporter", victim);
-		dismiss(victim, FREED_MESSAGE, "makes room for a Supporter");
-	}
+	giveSeat(id);
 }
 
-// Someone loading or only watching makes room first, then whoever joined last.
-bool:goesBefore(id, other)
+giveSeat(id)
 {
-	new bool:watching = isWatching(id);
-	return watching == isWatching(other) ? get_user_userid(id) > get_user_userid(other) : watching;
-}
+	g_seated[id] = true;
 
-bool:isWatching(id)
-{
-	new team = is_user_connected(id) ? get_user_team(id) : 0;
-	return team != 1 && team != 2;
+	new userid = get_user_userid(id);
+	if (userid > g_lastSeated && !is_user_bot(id) && !is_user_hltv(id))
+	{
+		g_lastSeated = userid;
+
+		new seated[12];
+		num_to_str(userid, seated, charsmax(seated));
+		set_localinfo(SEATED_INFO, seated);
+	}
 }
 
 bool:findPlayer(id, &value)

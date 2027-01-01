@@ -7,7 +7,5 @@
   "sanction.until": " [grey]До {0}",
   "sanction.permanent": " [grey]Назавжди",
   "access.denied": "Це приватний сервер: вас немає в його списку доступу",
-  "reserved.full": "Сервер заповнений. Зарезервовані місця для Supporter.",
-  "reserved.seat_freed": "Місце звільнено для Supporter. Заходьте знову, коли звільниться місце.",
-  "reserved.seat_freed_chat": " [grey]{0} звільнив місце для Supporter"
+  "reserved.full": "Сервер заповнений. Зарезервовані місця для Supporter."
 }

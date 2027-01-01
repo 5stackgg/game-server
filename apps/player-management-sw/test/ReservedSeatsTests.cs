@@ -12,14 +12,12 @@ public class ReservedSeatsTests
     private static ReservedSeatsConfig Seats(int max = 3, int reserved = 2) =>
         new(reserved, max, max, new HashSet<string> { Supporter, Staff });
 
-    // In game on a team unless told otherwise.
     private static SeatClient Client(
         int playerId,
         string steamId,
         bool authorized = true,
-        bool inGame = true,
-        int team = 2
-    ) => new(playerId, steamId, authorized ? steamId : null, inGame, team);
+        bool inGame = true
+    ) => new(playerId, steamId, authorized ? steamId : null, inGame);
 
     private static (ReservedSeats Seats, List<SeatClient> Clients) Full(
         ReservedSeatsConfig config,
@@ -50,7 +48,7 @@ public class ReservedSeatsTests
     }
 
     [Fact]
-    public void MakesRoomOnceSteamConfirmsTheSupporter()
+    public void ASupporterTakesAHiddenSeatAndNobodyLeaves()
     {
         var (seats, clients) = Full(Seats(), Client(1, "1"), Client(2, "2"), Client(3, "3"));
         seats.Connecting(Supporter, eSeatDecision.AdmitHidden, Start);
@@ -59,111 +57,37 @@ public class ReservedSeatsTests
         Assert.Empty(seats.Settle(Seats(), clients, Start.AddSeconds(1)));
 
         clients[3] = Client(4, Supporter);
-        List<SeatAction> actions = seats.Settle(Seats(), clients, Start.AddSeconds(2));
-
-        Assert.Equal([new SeatAction(eSeatAction.KickVictim, 3)], actions);
-        Assert.Empty(seats.Settle(Seats(), clients.Where(c => c.PlayerId != 3).ToList(), Start.AddSeconds(3)));
+        Assert.Empty(seats.Settle(Seats(), clients, Start.AddSeconds(2)));
+        Assert.Empty(seats.Settle(Seats(), clients, Start.AddMinutes(5)));
     }
 
     [Fact]
-    public void ASpectatorGoesBeforeAPlayer()
+    public void WhoeverIsInStaysWhenTheServerIsOverItsPublicSeats()
+    {
+        ReservedSeats seats = new();
+        List<SeatClient> clients = [Client(1, "1"), Client(2, "2"), Client(3, "3"), Client(4, "4"), Client(5, Staff)];
+
+        Assert.Empty(seats.Settle(Seats(), clients, Start));
+    }
+
+    [Fact]
+    public void OnlyTheRefusedNewcomerLeavesAServerWithASupporterInAHiddenSeat()
     {
         var (seats, clients) = Full(
             Seats(),
-            Client(1, "1", team: 1),
+            Client(1, "1"),
             Client(2, "2"),
-            Client(3, "3")
+            Client(3, "3"),
+            Client(4, Supporter)
         );
-        seats.Connecting(Supporter, eSeatDecision.AdmitHidden, Start);
-        clients.Add(Client(4, Supporter));
+        seats.Connecting("5", eSeatDecision.RefuseFull, Start);
+        clients.Add(Client(5, "5"));
 
         Assert.Equal(
-            [new SeatAction(eSeatAction.KickVictim, 1)],
+            [new SeatAction(eSeatAction.KickRefused, 5)],
             seats.Settle(Seats(), clients, Start.AddSeconds(1))
         );
-    }
-
-    [Fact]
-    public void TheNewestSpectatorGoesFirst()
-    {
-        ReservedSeats seats = new();
-        List<SeatClient> clients = [Client(1, "1", team: 0), Client(2, "2")];
-        seats.Settle(Seats(), clients, Start);
-        clients.Add(Client(3, "3", team: 1));
-        seats.Settle(Seats(), clients, Start.AddSeconds(1));
-
-        seats.Connecting(Supporter, eSeatDecision.AdmitHidden, Start);
-        clients.Add(Client(4, Supporter));
-
-        Assert.Equal(
-            [new SeatAction(eSeatAction.KickVictim, 3)],
-            seats.Settle(Seats(), clients, Start.AddSeconds(2))
-        );
-    }
-
-    [Fact]
-    public void AReconnectCountsAsANewJoin()
-    {
-        ReservedSeats seats = new();
-        List<SeatClient> clients = [Client(1, "1"), Client(2, "2"), Client(3, "3")];
-        seats.Settle(Seats(), clients, Start);
-
-        seats.Left(1);
-        seats.Settle(Seats(), clients.Skip(1).ToList(), Start.AddSeconds(1));
-        seats.Settle(Seats(), clients, Start.AddSeconds(2));
-
-        seats.Connecting(Supporter, eSeatDecision.AdmitHidden, Start.AddSeconds(2));
-        clients.Add(Client(4, Supporter));
-
-        Assert.Equal(
-            [new SeatAction(eSeatAction.KickVictim, 1)],
-            seats.Settle(Seats(), clients, Start.AddSeconds(3))
-        );
-    }
-
-    [Fact]
-    public void PriorityPlayersAreNeverMoved()
-    {
-        var (seats, clients) = Full(
-            Seats(max: 2),
-            Client(1, Staff, team: 1),
-            Client(2, "2")
-        );
-        seats.Connecting(Supporter, eSeatDecision.AdmitHidden, Start);
-        clients.Add(Client(3, Supporter));
-
-        Assert.Equal(
-            [new SeatAction(eSeatAction.KickVictim, 2)],
-            seats.Settle(Seats(max: 2), clients, Start.AddSeconds(1))
-        );
-    }
-
-    [Fact]
-    public void AServerFullOfPriorityPlayersKeepsEveryone()
-    {
-        var (seats, clients) = Full(Seats(max: 1), Client(1, Staff));
-        seats.Connecting(Supporter, eSeatDecision.AdmitHidden, Start);
-        clients.Add(Client(2, Supporter));
-
-        Assert.Empty(seats.Settle(Seats(max: 1), clients, Start.AddSeconds(1)));
-
-        // Nobody without priority sits past the public seats, however they got in.
-        clients.Add(Client(3, "3"));
-        Assert.Equal(
-            [new SeatAction(eSeatAction.KickOverCap, 3)],
-            seats.Settle(Seats(max: 1), clients, Start.AddSeconds(2))
-        );
-    }
-
-    [Fact]
-    public void NobodyIsMovedWhenASeatOpenedMeanwhile()
-    {
-        var (seats, clients) = Full(Seats(), Client(1, "1"), Client(2, "2"), Client(3, "3"));
-        seats.Connecting(Supporter, eSeatDecision.AdmitHidden, Start);
-        clients.RemoveAt(0);
-        clients.Add(Client(4, Supporter));
-
-        Assert.Empty(seats.Settle(Seats(), clients, Start.AddSeconds(1)));
+        Assert.Empty(seats.Settle(Seats(), clients, Start.AddSeconds(2)));
     }
 
     [Fact]
@@ -174,7 +98,7 @@ public class ReservedSeatsTests
         clients.Add(Client(4, Supporter, authorized: false));
         Assert.Empty(seats.Settle(Seats(), clients, Start.AddSeconds(1)));
 
-        clients[3] = new SeatClient(4, Supporter, "666", true, 0);
+        clients[3] = new SeatClient(4, Supporter, "666", true);
 
         Assert.Equal(
             [new SeatAction(eSeatAction.KickNewcomer, 4)],
@@ -205,32 +129,11 @@ public class ReservedSeatsTests
 
         Assert.Empty(seats.Settle(Seats(), clients, Start.AddSeconds(1)));
 
-        clients[3] = Client(4, "4", team: 0);
+        clients[3] = Client(4, "4");
 
         Assert.Equal(
             [new SeatAction(eSeatAction.KickRefused, 4)],
             seats.Settle(Seats(), clients, Start.AddSeconds(2))
-        );
-    }
-
-    [Fact]
-    public void AVictimStillLoadingIsMovedOnceIn()
-    {
-        ReservedSeats seats = new();
-        List<SeatClient> clients = [Client(1, "1"), Client(2, "2")];
-        seats.Settle(Seats(), clients, Start);
-        clients.Add(Client(3, "3", inGame: false, team: 0));
-        seats.Settle(Seats(), clients, Start.AddSeconds(1));
-
-        seats.Connecting(Supporter, eSeatDecision.AdmitHidden, Start);
-        clients.Add(Client(4, Supporter));
-        Assert.Empty(seats.Settle(Seats(), clients, Start.AddSeconds(2)));
-
-        clients[2] = Client(3, "3", team: 0);
-
-        Assert.Equal(
-            [new SeatAction(eSeatAction.KickVictim, 3)],
-            seats.Settle(Seats(), clients, Start.AddSeconds(3))
         );
     }
 
@@ -264,26 +167,11 @@ public class ReservedSeatsTests
         TimeSpan later = ReservedSeats.RefusedWindow + TimeSpan.FromMinutes(1);
         Assert.Empty(seats.Settle(Seats(), clients, Start + later));
 
-        clients[3] = Client(4, "4", team: 0);
+        clients[3] = Client(4, "4");
         Assert.Equal(
             [new SeatAction(eSeatAction.KickRefused, 4)],
             seats.Settle(Seats(), clients, Start + later + TimeSpan.FromSeconds(1))
         );
-    }
-
-    [Fact]
-    public void AnUntrackedPlayerPastThePublicSeatsGoesOnce()
-    {
-        ReservedSeats seats = new();
-        List<SeatClient> clients = [Client(1, "1"), Client(2, "2"), Client(3, Staff), Client(4, "4"), Client(5, "5")];
-
-        Assert.Equal(
-            [new SeatAction(eSeatAction.KickOverCap, 5), new SeatAction(eSeatAction.KickOverCap, 4)],
-            seats.Settle(Seats(), clients, Start)
-        );
-
-        // The engine has not dropped them yet; nobody else pays for it.
-        Assert.Empty(seats.Settle(Seats(), clients, Start.AddSeconds(1)));
     }
 
     [Fact]

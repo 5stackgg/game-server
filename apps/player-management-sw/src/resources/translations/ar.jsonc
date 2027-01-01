@@ -7,7 +7,5 @@
   "sanction.until": " [grey]حتى {0}",
   "sanction.permanent": " [grey]دائم",
   "access.denied": "هذا الخادم خاص: أنت لست في قائمة الوصول الخاصة به",
-  "reserved.full": "الخادم ممتلئ. المقاعد المحجوزة مخصصة لـ Supporter.",
-  "reserved.seat_freed": "تم إخلاء مقعد لـ Supporter. عُد عندما يتوفر مقعد.",
-  "reserved.seat_freed_chat": " [grey]أفسح {0} مكانًا لـ Supporter"
+  "reserved.full": "الخادم ممتلئ. المقاعد المحجوزة مخصصة لـ Supporter."
 }

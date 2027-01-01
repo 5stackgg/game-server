@@ -7,7 +7,5 @@
   "sanction.until": " [grey]截止：{0}",
   "sanction.permanent": " [grey]永久",
   "access.denied": "此服务器为私人服务器：你不在其访问名单中",
-  "reserved.full": "服务器已满。预留席位仅供 Supporter 使用。",
-  "reserved.seat_freed": "已为 Supporter 腾出席位。有空位时请重新加入。",
-  "reserved.seat_freed_chat": " [grey]{0} 为 Supporter 让出了席位"
+  "reserved.full": "服务器已满。预留席位仅供 Supporter 使用。"
 }

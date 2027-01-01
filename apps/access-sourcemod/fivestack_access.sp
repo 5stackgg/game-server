@@ -25,7 +25,6 @@
 #define PRIORITY (1 << 16)
 
 #define FULL_MESSAGE "Server full. Reserved seats are for Supporters."
-#define FREED_MESSAGE "Seat freed for a Supporter. Rejoin when a seat opens."
 
 public Plugin myinfo =
 {
@@ -46,8 +45,8 @@ char g_StagedMessage[MAX_MESSAGE];
 bool g_Restricted;
 // The seats everyone shares when some are reserved on top of them, else 0.
 int g_OpenSeats;
-// Checked at least once since they connected.
-bool g_Settled[MAXPLAYERS + 1];
+// The user ID of who has a seat. A map change keeps the ID, and so the seat.
+int g_Seated[MAXPLAYERS + 1];
 
 // What a level may do, each on top of the one before. Never bans, cvars, RCON,
 // the server password or root.
@@ -200,7 +199,7 @@ public Action Command_Commit(int args)
 		}
 		if (IsClientAuthorized(client))
 		{
-			g_Settled[client] = true;
+			g_Seated[client] = GetClientUserId(client);
 			CheckClient(client);
 		}
 		else if (IsClientInGame(client))
@@ -223,11 +222,6 @@ bool IsForStaged()
 public void OnClientAuthorized(int client, const char[] auth)
 {
 	CheckClient(client);
-}
-
-public void OnClientDisconnect(int client)
-{
-	g_Settled[client] = false;
 }
 
 // Someone Steam never vouches for is not authorized, so nothing above sees them.
@@ -262,9 +256,6 @@ void CheckClient(int client, bool vouched = true)
 		return;
 	}
 
-	bool arriving = !g_Settled[client];
-	g_Settled[client] = true;
-
 	int value;
 	if (!(vouched && FindClient(client, value)) && g_Restricted)
 	{
@@ -272,7 +263,7 @@ void CheckClient(int client, bool vouched = true)
 		KickClient(client, "%s", g_Message);
 		return;
 	}
-	CheckSeat(client, (value & PRIORITY) != 0, arriving);
+	CheckSeat(client, (value & PRIORITY) != 0);
 }
 
 // The ID of someone Steam has not vouched for is only what they say it is.
@@ -295,85 +286,33 @@ bool HoldsSeat(int client)
 		&& !IsClientInKickQueue(client);
 }
 
-// Until Steam answers, nobody knows whether someone has priority, so they are
-// not asked to make room and only keep their place from whoever came later.
-bool IsSettled(int client)
+bool HasSeat(int client)
 {
-	return g_Settled[client] || IsClientAuthorized(client);
+	return HoldsSeat(client) && g_Seated[client] == GetClientUserId(client);
 }
 
-// The engine has room for the reserved seats too, so over the open ones either
-// someone without priority makes room or the newcomer is refused. Who came first
-// is told by the user IDs, so nothing has to be kept over a map change.
-void CheckSeat(int client, bool priority, bool arriving)
+// The engine has room for the reserved seats too, so once the open ones are
+// taken a newcomer needs priority. Nobody who has a seat is asked to leave it.
+void CheckSeat(int client, bool priority)
 {
-	if (!g_OpenSeats)
+	if (HasSeat(client))
 	{
 		return;
 	}
 
-	int settled, before, waiting, victim, latest, userid = GetClientUserId(client);
+	int taken;
 	for (int other = 1; other <= MaxClients; other++)
 	{
-		if (other == client || !HoldsSeat(other))
-		{
-			continue;
-		}
-
-		bool earlier = GetClientUserId(other) < userid;
-		if (!IsSettled(other))
-		{
-			waiting += earlier ? 1 : 0;
-			continue;
-		}
-		settled++;
-		before += earlier ? 1 : 0;
-
-		int value;
-		if (FindClient(other, value) && value & PRIORITY)
-		{
-			continue;
-		}
-		if (!victim || GoesBefore(other, victim))
-		{
-			victim = other;
-		}
-		if (!earlier && (!latest || GetClientUserId(other) > GetClientUserId(latest)))
-		{
-			latest = other;
-		}
+		taken += HasSeat(other) ? 1 : 0;
 	}
 
-	// Back from a map change after someone new took the seat: the new one leaves.
-	if (arriving && latest && (priority ? settled : settled + waiting) >= g_OpenSeats
-		&& (priority || before + waiting < g_OpenSeats))
+	if (g_OpenSeats && !priority && taken >= g_OpenSeats)
 	{
-		LogMessage("%L came after %L and has no seat", latest, client);
-		KickClient(latest, "%s", FULL_MESSAGE);
+		LogMessage("%L has no seat on the full server", client);
+		KickClient(client, "%s", FULL_MESSAGE);
+		return;
 	}
-	else if (!priority)
-	{
-		// A seat given away while they were waiting is gone, whoever has it.
-		if ((arriving ? settled + waiting : before) >= g_OpenSeats)
-		{
-			LogMessage("%L has no seat on the full server", client);
-			KickClient(client, "%s", FULL_MESSAGE);
-		}
-	}
-	else if (victim && settled >= g_OpenSeats)
-	{
-		LogMessage("%L makes room for %L", victim, client);
-		PrintToChatAll("%N made room for a Supporter", victim);
-		KickClient(victim, "%s", FREED_MESSAGE);
-	}
-}
-
-// Someone loading or only watching makes room first, then whoever joined last.
-bool GoesBefore(int client, int other)
-{
-	bool watching = !IsClientInGame(client) || GetClientTeam(client) <= 1;
-	bool otherWatching = !IsClientInGame(other) || GetClientTeam(other) <= 1;
-	return watching == otherWatching ? GetClientUserId(client) > GetClientUserId(other) : watching;
+	g_Seated[client] = GetClientUserId(client);
 }
 
 public void OnRebuildAdminCache(AdminCachePart part)

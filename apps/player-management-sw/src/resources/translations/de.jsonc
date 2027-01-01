@@ -7,7 +7,5 @@
   "sanction.until": " [grey]Bis {0}",
   "sanction.permanent": " [grey]Dauerhaft",
   "access.denied": "Dieser Server ist privat: du stehst nicht auf seiner Zugangsliste",
-  "reserved.full": "Server voll. Reservierte Plätze sind für Supporter.",
-  "reserved.seat_freed": "Platz für einen Supporter freigegeben. Tritt wieder bei, wenn ein Platz frei wird.",
-  "reserved.seat_freed_chat": " [grey]{0} hat Platz für einen Supporter gemacht"
+  "reserved.full": "Server voll. Reservierte Plätze sind für Supporter."
 }

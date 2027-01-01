@@ -7,7 +7,5 @@
   "sanction.until": " [grey]Indtil {0}",
   "sanction.permanent": " [grey]Permanent",
   "access.denied": "Denne server er privat: du er ikke på dens adgangsliste",
-  "reserved.full": "Serveren er fuld. Reserverede pladser er til Supporters.",
-  "reserved.seat_freed": "Pladsen blev frigjort til en Supporter. Deltag igen, når en plads bliver ledig.",
-  "reserved.seat_freed_chat": " [grey]{0} gav plads til en Supporter"
+  "reserved.full": "Serveren er fuld. Reserverede pladser er til Supporters."
 }
