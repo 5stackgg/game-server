@@ -65,7 +65,9 @@ public class ReservedSeats
     public static readonly TimeSpan ReturnWindow = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan JustIn = TimeSpan.FromSeconds(5);
     // Right after a map loads, someone listed can still be about to reconnect.
-    private static readonly TimeSpan Settling = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan Settling = TimeSpan.FromMinutes(1);
+    // An empty server stops ticking, so what it saw last can be hours old.
+    private static readonly TimeSpan Stale = TimeSpan.FromMinutes(1);
 
     private sealed class Pending
     {
@@ -142,7 +144,7 @@ public class ReservedSeats
 
             foreach ((string steamId, DateTime at) in _lastIn)
             {
-                if (_lastSettle - at <= JustIn)
+                if (now - _lastSettle <= Stale && _lastSettle - at <= JustIn)
                 {
                     _returning.Add(steamId);
                 }
@@ -319,8 +321,12 @@ public class ReservedSeats
 
         foreach (SeatClient client in clients)
         {
+            // Steam can be slow to confirm someone who is already playing.
+            string? steamId =
+                client.AuthorizedSteamId ?? (client.InGame ? client.ClaimedSteamId : null);
+
             if (
-                client.AuthorizedSteamId == null
+                steamId == null
                 || _kicked.Contains(client.PlayerId)
                 || _pending.Values.Any(pending => pending.PlayerId == client.PlayerId)
             )
@@ -328,11 +334,11 @@ public class ReservedSeats
                 continue;
             }
 
-            _lastIn[client.AuthorizedSteamId] = now;
+            _lastIn[steamId] = now;
 
             if (client.InGame && now > _returnBy - ReturnWindow + Settling)
             {
-                _returning.Remove(client.AuthorizedSteamId);
+                _returning.Remove(steamId);
             }
         }
     }

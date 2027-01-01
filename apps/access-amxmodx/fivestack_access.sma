@@ -424,7 +424,7 @@ public client_disconnected(id, bool:drop)
 {
 	remove_task(TASK_VALIDATE + id);
 	// A map change disconnects everyone too, but drops nobody.
-	if (drop && hasSeat(id))
+	if (drop && (hasSeat(id) || g_leaving[id]))
 	{
 		if (g_returning > 0 && get_user_userid(id) <= g_seatedBefore)
 		{

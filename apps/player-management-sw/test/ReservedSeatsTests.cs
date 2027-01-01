@@ -165,6 +165,37 @@ public class ReservedSeatsTests
     }
 
     [Fact]
+    public void APlayerSteamHasNotConfirmedYetKeepsTheirSeatToo()
+    {
+        var (seats, _) = Full(
+            Seats(),
+            Client(1, "1"),
+            Client(2, "2"),
+            Client(3, "3", authorized: false),
+            Client(4, Supporter)
+        );
+        seats.MapLoaded(Start.AddSeconds(5));
+
+        List<SeatClient> back = [Client(1, "1"), Client(2, "2"), Client(4, Supporter)];
+        Assert.Equal(
+            eSeatDecision.Admit,
+            seats.DecideFor(Seats(), "3", back, Start.AddSeconds(25))
+        );
+    }
+
+    [Fact]
+    public void AServerThatSleptKeepsNoSeats()
+    {
+        var (seats, _) = Full(Seats(), Client(1, "1"), Client(2, "2"), Client(3, "3"));
+        seats.MapLoaded(Start.AddHours(1));
+
+        Assert.Equal(
+            eSeatDecision.Admit,
+            seats.DecideFor(Seats(), "5", [], Start.AddHours(1).AddSeconds(5))
+        );
+    }
+
+    [Fact]
     public void WhoeverLeftBeforeTheMapChangedHasNoSeatToComeBackTo()
     {
         ReservedSeats seats = new();
