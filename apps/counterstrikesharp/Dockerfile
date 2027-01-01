@@ -95,9 +95,20 @@ RUN cd /tmp/sourcemod/addons/sourcemod/scripting && \
 	test -s /opt/teams-sourcemod/fivestack_teams.smx && \
 	test -s /opt/access-sourcemod/fivestack_access.smx
 
+# CS 1.6: AMX Mod X's Ham Sandwich with a crash fix that is not released yet.
+FROM sniper AS hamsandwich-build
+
+RUN apt-get update && \
+	apt-get install -y --no-install-recommends ca-certificates git g++-multilib && \
+	rm -rf /var/lib/apt/lists/*
+
+COPY shared/amxmodx /src
+RUN /src/build-hamsandwich.sh /out/hamsandwich_amxx_i386.so
+
 # What only CS 1.6 servers need. Its sites are nothing CS2 depends on, so the
 # release workflow builds this stage first, and takes cs16-previous when it
-# can't. It only downloads: a wrong checksum below still fails the release.
+# can't. It only downloads, and takes the module above: a wrong checksum below
+# still fails the release.
 FROM sniper AS cs16-archives
 
 RUN apt-get update && \
@@ -109,6 +120,7 @@ ENV REHLDS_URL=https://github.com/rehlds/ReHLDS/releases/download/3.15.0.896/reh
 ENV REGAMEDLL_URL=https://github.com/rehlds/ReGameDLL_CS/releases/download/5.30.0.814/regamedll-bin-5.30.0.814.zip
 ENV METAMOD_R_URL=https://github.com/rehlds/Metamod-R/releases/download/1.3.0.149/metamod-bin-1.3.0.149.zip
 ENV REAPI_URL=https://github.com/rehlds/ReAPI/releases/download/5.29.0.358/reapi-bin-5.29.0.358.zip
+# Changing this also changes the commit in shared/amxmodx/build-hamsandwich.sh.
 ENV AMXMODX_URL=https://www.amxmodx.org/amxxdrop/1.9/amxmodx-1.9.0-git5303
 
 WORKDIR /tmp/cs16
@@ -119,6 +131,8 @@ RUN wget -nv --timeout=30 --tries=3 $REHLDS_URL -O rehlds.zip && \
 	wget -nv --timeout=30 --tries=3 $REAPI_URL -O reapi.zip && \
 	wget -nv --timeout=30 --tries=3 ${AMXMODX_URL}-base-linux.tar.gz -O amxmodx.tar.gz && \
 	wget -nv --timeout=30 --tries=3 ${AMXMODX_URL}-cstrike-linux.tar.gz -O amxmodx-cstrike.tar.gz
+
+COPY --from=hamsandwich-build /out/hamsandwich_amxx_i386.so ./
 
 FROM cs16-archives AS cs16-downloads
 
@@ -139,6 +153,7 @@ RUN mkdir -p /opt/cs16-rehlds /opt/cs16-regamedll /opt/cs16-addons && \
 	tar -xz -C /opt/cs16-addons -f amxmodx-cstrike.tar.gz && \
 	unzip -qo metamod.zip 'addons/*' -d /opt/cs16-addons && \
 	unzip -qo reapi.zip 'addons/*' -d /opt/cs16-addons && \
+	cp hamsandwich_amxx_i386.so /opt/cs16-addons/addons/amxmodx/modules/ && \
 	echo "linux addons/amxmodx/dlls/amxmodx_mm_i386.so" > /opt/cs16-addons/addons/metamod/plugins.ini && \
 	sed -i -E '/^amx_(scrollmsg|imessage) /d' /opt/cs16-addons/addons/amxmodx/configs/amxx.cfg
 

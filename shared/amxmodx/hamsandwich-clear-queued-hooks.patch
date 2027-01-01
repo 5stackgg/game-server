@@ -1,0 +1,44 @@
+diff --git a/modules/hamsandwich/amxx_api.cpp b/modules/hamsandwich/amxx_api.cpp
+index 0cd66d3af3..2d4a3b5d8c 100644
+--- a/modules/hamsandwich/amxx_api.cpp
++++ b/modules/hamsandwich/amxx_api.cpp
+@@ -117,6 +117,9 @@ void OnPluginsUnloaded(void)
+ 		}
+ 		hooks[i].clear();
+ 	}
++
++	// Specialbot registrations queued before the first bot hold Forwards freed right here; drop them.
++	SpecialbotHandler.Clear();
+ }
+ 
+ void OnPluginsLoaded(void)
+diff --git a/modules/hamsandwich/hook_specialbot.cpp b/modules/hamsandwich/hook_specialbot.cpp
+index 9f9469e343..665d0ddb35 100644
+--- a/modules/hamsandwich/hook_specialbot.cpp
++++ b/modules/hamsandwich/hook_specialbot.cpp
+@@ -40,6 +40,13 @@ CHamSpecialBotHandler::CHamSpecialBotHandler()
+ 	m_specialbot_vtable = NULL;
+ }
+ 
++void CHamSpecialBotHandler::Clear()
++{
++	for (size_t i = 0; i < m_RHP_list.length(); ++i)
++		delete m_RHP_list.at(i);
++	m_RHP_list.clear();
++}
++
+ void CHamSpecialBotHandler::CheckClientKeyValue(int &clientIndex, char *infobuffer, const char *key, const char *value)
+ {
+ 	if(m_specialbot_vtable != NULL)
+diff --git a/modules/hamsandwich/hook_specialbot.h b/modules/hamsandwich/hook_specialbot.h
+index 6f47c4a4b5..b85989ae2b 100644
+--- a/modules/hamsandwich/hook_specialbot.h
++++ b/modules/hamsandwich/hook_specialbot.h
+@@ -39,6 +39,7 @@ class CHamSpecialBotHandler
+ 	CHamSpecialBotHandler();
+ 	void CheckClientKeyValue(int &clientIndex, char *infobuffer, const char *key, const char *value);
+ 	void RegisterHamSpecialBot(AMX *amx, int &func, const char *function, int &post, Forward *pfwd);
++	void Clear();
+ 
+ private:
+ 	void RegisterChecked(AMX *amx, int &func, const char *function, int &post, Forward *pfwd);
