@@ -90,6 +90,94 @@ public class ReservedSeatsTests
         Assert.Empty(seats.Settle(Seats(), clients, Start.AddSeconds(2)));
     }
 
+    private static readonly string[] Regulars = ["1", "2", "3"];
+
+    // Three players and a Supporter in a hidden seat, and then a new map.
+    private static ReservedSeats AfterAMapChange()
+    {
+        var (seats, _) = Full(
+            Seats(),
+            Client(1, "1"),
+            Client(2, "2"),
+            Client(3, "3"),
+            Client(4, Supporter)
+        );
+        seats.MapLoaded(Start.AddSeconds(20));
+        return seats;
+    }
+
+    [Fact]
+    public void EveryoneInKeepsTheirSeatOverAMapChange()
+    {
+        ReservedSeats seats = AfterAMapChange();
+        List<SeatClient> back = [Client(4, Supporter)];
+
+        foreach (string steamId in Regulars)
+        {
+            DateTime now = Start.AddSeconds(25);
+            Assert.Equal(eSeatDecision.Admit, seats.DecideFor(Seats(), steamId, back, now));
+            back.Add(Client(int.Parse(steamId), steamId));
+            Assert.Empty(seats.Settle(Seats(), back, now));
+        }
+    }
+
+    [Fact]
+    public void ANewcomerDoesNotGetASeatSomeoneIsComingBackTo()
+    {
+        ReservedSeats seats = AfterAMapChange();
+        List<SeatClient> back = [Client(1, "1")];
+        DateTime now = Start.AddSeconds(25);
+
+        eSeatDecision decision = seats.DecideFor(Seats(), "5", back, now);
+        Assert.Equal(eSeatDecision.RefuseFull, decision);
+
+        seats.Connecting("5", decision, now);
+        back.Add(Client(5, "5"));
+        Assert.Equal(
+            [new SeatAction(eSeatAction.KickRefused, 5)],
+            seats.Settle(Seats(), back, now.AddSeconds(1))
+        );
+    }
+
+    [Fact]
+    public void SomeoneListedRightAfterTheMapLoadedCanStillReconnect()
+    {
+        ReservedSeats seats = AfterAMapChange();
+        seats.Settle(Seats(), [Client(3, "3")], Start.AddSeconds(21));
+
+        List<SeatClient> back = [Client(1, "1"), Client(2, "2"), Client(4, Supporter)];
+        Assert.Equal(
+            eSeatDecision.Admit,
+            seats.DecideFor(Seats(), "3", back, Start.AddSeconds(25))
+        );
+    }
+
+    [Fact]
+    public void ASeatNobodyCameBackToIsFreeAgain()
+    {
+        ReservedSeats seats = AfterAMapChange();
+        DateTime later = Start.AddSeconds(21) + ReservedSeats.ReturnWindow;
+
+        Assert.Equal(
+            eSeatDecision.Admit,
+            seats.DecideFor(Seats(), "5", [Client(1, "1")], later)
+        );
+    }
+
+    [Fact]
+    public void WhoeverLeftBeforeTheMapChangedHasNoSeatToComeBackTo()
+    {
+        ReservedSeats seats = new();
+        seats.Settle(Seats(), [Client(1, "1"), Client(2, "2"), Client(3, "3")], Start);
+        seats.Settle(Seats(), [Client(1, "1"), Client(2, "2")], Start.AddSeconds(30));
+        seats.MapLoaded(Start.AddSeconds(40));
+
+        Assert.Equal(
+            eSeatDecision.Admit,
+            seats.DecideFor(Seats(), "5", [Client(1, "1")], Start.AddSeconds(41))
+        );
+    }
+
     [Fact]
     public void AClaimSteamDoesNotConfirmKicksTheNewcomer()
     {

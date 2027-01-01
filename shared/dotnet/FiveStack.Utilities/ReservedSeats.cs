@@ -62,6 +62,10 @@ public class ReservedSeats
 {
     public static readonly TimeSpan AuthWindow = TimeSpan.FromSeconds(30);
     public static readonly TimeSpan RefusedWindow = TimeSpan.FromSeconds(90);
+    public static readonly TimeSpan ReturnWindow = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan JustIn = TimeSpan.FromSeconds(5);
+    // Right after a map loads, someone listed can still be about to reconnect.
+    private static readonly TimeSpan Settling = TimeSpan.FromSeconds(15);
 
     private sealed class Pending
     {
@@ -75,6 +79,12 @@ public class ReservedSeats
     private readonly Dictionary<int, (string ClaimedSteamId, long Seq)> _seen = new();
     // Kicked and not gone yet: the engine can take a tick to drop them.
     private readonly HashSet<int> _kicked = new();
+    // When Steam's confirmed players were last in, and who of them is still to
+    // come back after a map change, which puts everyone through a new connect.
+    private readonly Dictionary<string, DateTime> _lastIn = new();
+    private readonly HashSet<string> _returning = new();
+    private DateTime _returnBy = DateTime.MinValue + ReturnWindow;
+    private DateTime _lastSettle;
     private long _seq;
 
     public static eSeatDecision Decide(
@@ -89,6 +99,68 @@ public class ReservedSeats
         }
 
         return seats.HasPriority(steamId) ? eSeatDecision.AdmitHidden : eSeatDecision.RefuseFull;
+    }
+
+    // The decision for a connect: whoever is in, or was in until the map changed,
+    // keeps their seat, and it stays taken until they are back.
+    public eSeatDecision DecideFor(
+        ReservedSeatsConfig? seats,
+        string steamId,
+        IReadOnlyList<SeatClient> clients,
+        DateTime now
+    )
+    {
+        lock (_lock)
+        {
+            if (
+                clients.Any(client => client.AuthorizedSteamId == steamId)
+                || (now <= _returnBy && _returning.Contains(steamId))
+            )
+            {
+                return eSeatDecision.Admit;
+            }
+
+            List<SeatClient> others = clients
+                .Where(client =>
+                    client.ClaimedSteamId != steamId && client.AuthorizedSteamId != steamId
+                )
+                .ToList();
+
+            return Decide(seats, steamId, others.Count + StillReturning(others, now));
+        }
+    }
+
+    public void MapLoaded(DateTime now)
+    {
+        lock (_lock)
+        {
+            // Whoever had not come back from the change before this one stays.
+            if (now > _returnBy)
+            {
+                _returning.Clear();
+            }
+
+            foreach ((string steamId, DateTime at) in _lastIn)
+            {
+                if (_lastSettle - at <= JustIn)
+                {
+                    _returning.Add(steamId);
+                }
+            }
+
+            _returnBy = now + ReturnWindow;
+        }
+    }
+
+    private int StillReturning(IReadOnlyList<SeatClient> clients, DateTime now)
+    {
+        return now > _returnBy
+            ? 0
+            : _returning.Count(steamId =>
+                !clients.Any(client =>
+                    client.ClaimedSteamId == steamId || client.AuthorizedSteamId == steamId
+                )
+            );
     }
 
     // A refused player only lands here when there was no password to refuse
@@ -136,6 +208,8 @@ public class ReservedSeats
             _pending.Clear();
             _seen.Clear();
             _kicked.Clear();
+            _lastIn.Clear();
+            _returning.Clear();
         }
     }
 
@@ -157,6 +231,7 @@ public class ReservedSeats
                 return actions;
             }
 
+            int returning = StillReturning(clients, now);
             Dictionary<int, SeatClient> byId = clients.ToDictionary(client => client.PlayerId);
             HashSet<int> leaving = new(_kicked);
 
@@ -180,7 +255,7 @@ public class ReservedSeats
                     {
                         _pending.Remove(steamId);
 
-                        if (clients.Count - leaving.Count > seats.MaxPlayers)
+                        if (clients.Count + returning - leaving.Count > seats.MaxPlayers)
                         {
                             actions.Add(new SeatAction(eSeatAction.KickRefused, client.PlayerId));
                             leaving.Add(client.PlayerId);
@@ -200,7 +275,7 @@ public class ReservedSeats
 
                     _pending.Remove(steamId);
 
-                    if (clients.Count - leaving.Count > seats.MaxPlayers)
+                    if (clients.Count + returning - leaving.Count > seats.MaxPlayers)
                     {
                         actions.Add(new SeatAction(eSeatAction.KickNewcomer, client.PlayerId));
                         leaving.Add(client.PlayerId);
@@ -217,7 +292,7 @@ public class ReservedSeats
                     || !seats.HasPriority(client.AuthorizedSteamId)
                 )
                 {
-                    if (clients.Count - leaving.Count > seats.MaxPlayers)
+                    if (clients.Count + returning - leaving.Count > seats.MaxPlayers)
                     {
                         actions.Add(new SeatAction(eSeatAction.KickNewcomer, client.PlayerId));
                         leaving.Add(client.PlayerId);
@@ -226,9 +301,40 @@ public class ReservedSeats
             }
 
             Remember(actions);
+            Note(clients, now);
         }
 
         return actions;
+    }
+
+    // Someone refused and not gone yet has no seat to come back to.
+    private void Note(IReadOnlyList<SeatClient> clients, DateTime now)
+    {
+        _lastSettle = now;
+
+        foreach (string gone in _lastIn.Keys.Where(id => now - _lastIn[id] > JustIn).ToList())
+        {
+            _lastIn.Remove(gone);
+        }
+
+        foreach (SeatClient client in clients)
+        {
+            if (
+                client.AuthorizedSteamId == null
+                || _kicked.Contains(client.PlayerId)
+                || _pending.Values.Any(pending => pending.PlayerId == client.PlayerId)
+            )
+            {
+                continue;
+            }
+
+            _lastIn[client.AuthorizedSteamId] = now;
+
+            if (client.InGame && now > _returnBy - ReturnWindow + Settling)
+            {
+                _returning.Remove(client.AuthorizedSteamId);
+            }
+        }
     }
 
     private void Remember(List<SeatAction> actions)

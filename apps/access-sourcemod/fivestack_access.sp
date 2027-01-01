@@ -19,6 +19,9 @@
 // How long Steam may take to vouch for a player.
 #define VALIDATE_SECONDS 30.0
 
+// How long a seat waits for its player after a map change.
+#define RETURN_SECONDS 180.0
+
 // A listed player: the level, the immunity, and whether they have priority.
 #define LEVEL(%1) ((%1) & 0xFF)
 #define IMMUNITY(%1) (((%1) >> 8) & 0xFF)
@@ -47,6 +50,7 @@ bool g_Restricted;
 int g_OpenSeats;
 // The user ID of who has a seat. A map change keeps the ID, and so the seat.
 int g_Seated[MAXPLAYERS + 1];
+float g_ReturnBy;
 
 // What a level may do, each on top of the one before. Never bans, cvars, RCON,
 // the server password or root.
@@ -95,7 +99,28 @@ public void OnPluginStart()
 		g_Message = "This server is still loading who may join. Try again in a minute.";
 	}
 
+	// Not fired by a map change, unlike OnClientDisconnect.
+	HookEvent("player_disconnect", Event_PlayerDisconnect, EventHookMode_Pre);
+
 	RequestFrame(AddSurfOverrides);
+}
+
+public void OnMapStart()
+{
+	g_ReturnBy = GetEngineTime() + RETURN_SECONDS;
+}
+
+public Action Event_PlayerDisconnect(Event event, const char[] name, bool dontBroadcast)
+{
+	int userid = event.GetInt("userid");
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (g_Seated[client] == userid)
+		{
+			g_Seated[client] = 0;
+		}
+	}
+	return Plugin_Continue;
 }
 
 public Action Command_Status(int args)
@@ -229,6 +254,11 @@ public void OnClientPutInServer(int client)
 {
 	if (!IsFakeClient(client))
 	{
+		// Playing by now, so a slow answer from Steam does not cost them the seat.
+		if (HoldsSeat(client) && (!g_OpenSeats || TakenSeats() < g_OpenSeats))
+		{
+			g_Seated[client] = GetClientUserId(client);
+		}
 		ValidateLater(client);
 	}
 }
@@ -291,6 +321,21 @@ bool HasSeat(int client)
 	return HoldsSeat(client) && g_Seated[client] == GetClientUserId(client);
 }
 
+// A seat also counts while its player is still loading the new map.
+int TakenSeats()
+{
+	bool returning = GetEngineTime() < g_ReturnBy;
+	int taken;
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (HasSeat(client) || (returning && g_Seated[client] && !IsClientConnected(client)))
+		{
+			taken++;
+		}
+	}
+	return taken;
+}
+
 // The engine has room for the reserved seats too, so once the open ones are
 // taken a newcomer needs priority. Nobody who has a seat is asked to leave it.
 void CheckSeat(int client, bool priority)
@@ -300,13 +345,7 @@ void CheckSeat(int client, bool priority)
 		return;
 	}
 
-	int taken;
-	for (int other = 1; other <= MaxClients; other++)
-	{
-		taken += HasSeat(other) ? 1 : 0;
-	}
-
-	if (g_OpenSeats && !priority && taken >= g_OpenSeats)
+	if (g_OpenSeats && !priority && TakenSeats() >= g_OpenSeats)
 	{
 		LogMessage("%L has no seat on the full server", client);
 		KickClient(client, "%s", FULL_MESSAGE);

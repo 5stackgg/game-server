@@ -40,12 +40,17 @@
 
 #define FULL_MESSAGE "Server full. Reserved seats are for Supporters."
 
-// The highest user ID given a seat. Kept as it is given: a map change
-// disconnects everyone before plugin_end, and then starts this plugin over.
+// The highest user ID given a seat, and how many are taken. Kept on every
+// change: a map change disconnects everyone before plugin_end, and then starts
+// this plugin over.
 #define SEATED_INFO "fivestack_seated"
 
 #define TASK_VALIDATE 5100
 #define TASK_APPLY 5200
+#define TASK_RETURN 5300
+
+// How long a seat waits for its player after a map change.
+#define RETURN_SECONDS 180.0
 
 // What a level may do, each on top of the one before. Never bans, cvars, RCON
 // or the server password. The menu rights include a menu that restarts the round.
@@ -84,6 +89,8 @@ new bool:g_seated[PLAYERS];
 // Whoever has this user ID or a lower one was in before the map changed.
 new g_seatedBefore;
 new g_lastSeated;
+// How many of them have yet to come back, while their seats wait.
+new g_returning;
 
 // The rights each player has from the list.
 new g_given[PLAYERS];
@@ -115,9 +122,12 @@ public plugin_init()
 	add(g_file, charsmax(g_file), "/5stack-access.txt");
 	loadList();
 
-	new seated[12];
-	get_localinfo(SEATED_INFO, seated, charsmax(seated));
-	g_seatedBefore = g_lastSeated = str_to_num(seated);
+	new info[24], last[12], taken[4];
+	get_localinfo(SEATED_INFO, info, charsmax(info));
+	parse(info, last, charsmax(last), taken, charsmax(taken));
+	g_seatedBefore = g_lastSeated = str_to_num(last);
+	g_returning = str_to_num(taken);
+	set_task(RETURN_SECONDS, "stopWaiting", TASK_RETURN);
 
 	set_task(APPLY_SECONDS, "applyAll", TASK_APPLY, _, _, "b");
 }
@@ -382,6 +392,11 @@ public client_putinserver(id)
 	}
 	else
 	{
+		// Playing by now, so a slow answer from Steam does not cost them the seat.
+		if (!hasSeat(id) && (!g_openSeats || takenSeats() < g_openSeats))
+		{
+			giveSeat(id);
+		}
 		validateLater(id);
 	}
 }
@@ -405,9 +420,19 @@ validateLater(id)
 	}
 }
 
-public client_disconnected(id)
+public client_disconnected(id, bool:drop)
 {
 	remove_task(TASK_VALIDATE + id);
+	// A map change disconnects everyone too, but drops nobody.
+	if (drop && hasSeat(id))
+	{
+		if (g_returning > 0 && get_user_userid(id) <= g_seatedBefore)
+		{
+			g_returning--;
+		}
+		g_leaving[id] = true;
+		saveSeats();
+	}
 	g_leaving[id] = false;
 	g_seated[id] = false;
 }
@@ -459,6 +484,41 @@ bool:hasSeat(id)
 	return holdsSeat(id) && (g_seated[id] || get_user_userid(id) <= g_seatedBefore);
 }
 
+// A seat also counts while its player is still loading the new map.
+takenSeats()
+{
+	new back, others;
+	for (new id = 1; id <= MaxClients; id++)
+	{
+		if (!hasSeat(id))
+		{
+			continue;
+		}
+		if (get_user_userid(id) <= g_seatedBefore)
+		{
+			back++;
+		}
+		else
+		{
+			others++;
+		}
+	}
+	return others + max(back, g_returning);
+}
+
+public stopWaiting()
+{
+	g_returning = 0;
+	saveSeats();
+}
+
+saveSeats()
+{
+	new info[24];
+	formatex(info, charsmax(info), "%d %d", g_lastSeated, takenSeats());
+	set_localinfo(SEATED_INFO, info);
+}
+
 // The engine has room for the reserved seats too, so once the open ones are
 // taken a newcomer needs priority. Nobody who has a seat is asked to leave it.
 checkSeat(id, bool:priority)
@@ -468,13 +528,7 @@ checkSeat(id, bool:priority)
 		return;
 	}
 
-	new taken;
-	for (new other = 1; other <= MaxClients; other++)
-	{
-		taken += hasSeat(other) ? 1 : 0;
-	}
-
-	if (g_openSeats && !priority && taken >= g_openSeats)
+	if (g_openSeats && !priority && takenSeats() >= g_openSeats)
 	{
 		dismiss(id, FULL_MESSAGE, "has no seat on the full server");
 		return;
@@ -484,17 +538,13 @@ checkSeat(id, bool:priority)
 
 giveSeat(id)
 {
-	g_seated[id] = true;
-
-	new userid = get_user_userid(id);
-	if (userid > g_lastSeated && !is_user_bot(id) && !is_user_hltv(id))
+	if (is_user_bot(id) || is_user_hltv(id))
 	{
-		g_lastSeated = userid;
-
-		new seated[12];
-		num_to_str(userid, seated, charsmax(seated));
-		set_localinfo(SEATED_INFO, seated);
+		return;
 	}
+	g_seated[id] = true;
+	g_lastSeated = max(g_lastSeated, get_user_userid(id));
+	saveSeats();
 }
 
 bool:findPlayer(id, &value)

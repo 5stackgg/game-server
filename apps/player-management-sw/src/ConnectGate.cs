@@ -232,20 +232,7 @@ public partial class PlayerManagementPlugin
             return eSeatDecision.Admit;
         }
 
-        string id = steamId.ToString();
-        List<SeatClient> clients = SeatClients();
-
-        // Already in, and connecting again.
-        if (clients.Any(client => client.AuthorizedSteamId == id))
-        {
-            return eSeatDecision.Admit;
-        }
-
-        int occupied = clients.Count(client =>
-            client.ClaimedSteamId != id && client.AuthorizedSteamId != id
-        );
-
-        return ReservedSeats.Decide(seats, id, occupied);
+        return _seats.DecideFor(seats, steamId.ToString(), SeatClients(), DateTime.UtcNow);
     }
 
     // Read at connect time: the owner can change sv_password over RCON while

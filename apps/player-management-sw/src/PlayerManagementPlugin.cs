@@ -174,6 +174,7 @@ public partial class PlayerManagementPlugin : BasePlugin
         {
             _gameRules = null;
             _roster.MapStarted(DateTimeOffset.UtcNow, @event.MapName);
+            _seats.MapLoaded(DateTime.UtcNow);
             ApplyVisibleMaxPlayers(_access.Seats());
         };
         Core.Event.OnMapLoad += _mapLoadHandler;
