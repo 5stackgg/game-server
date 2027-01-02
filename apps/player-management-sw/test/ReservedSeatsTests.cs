@@ -256,6 +256,22 @@ public class ReservedSeatsTests
         );
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARefusedPlayerWhoConnectsAgainHasNoSeat(bool isKicked)
+    {
+        var (seats, clients) = Full(Seats(), Client(1, "1"), Client(2, "2"), Client(3, "3"));
+        seats.Connecting("4", eSeatDecision.RefuseFull, Start);
+        clients.Add(Client(4, "4", inGame: isKicked));
+        seats.Settle(Seats(), clients, Start.AddSeconds(1));
+
+        Assert.Equal(
+            eSeatDecision.RefuseFull,
+            seats.DecideFor(Seats(), "4", clients, Start.AddSeconds(2))
+        );
+    }
+
     [Fact]
     public void ALeftSupporterTakesItsClaimWithIt()
     {

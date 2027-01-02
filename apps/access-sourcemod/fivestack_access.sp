@@ -224,7 +224,10 @@ public Action Command_Commit(int args)
 		}
 		if (IsClientAuthorized(client))
 		{
-			g_Seated[client] = GetClientUserId(client);
+			if (HoldsSeat(client))
+			{
+				g_Seated[client] = GetClientUserId(client);
+			}
 			CheckClient(client);
 		}
 		else if (IsClientInGame(client))

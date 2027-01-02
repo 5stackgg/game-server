@@ -115,7 +115,7 @@ public class ReservedSeats
         lock (_lock)
         {
             if (
-                clients.Any(client => client.AuthorizedSteamId == steamId)
+                clients.Any(client => client.AuthorizedSteamId == steamId && !IsRefused(client))
                 || (now <= _returnBy && _returning.Contains(steamId))
             )
             {
@@ -131,6 +131,14 @@ public class ReservedSeats
             return Decide(seats, steamId, others.Count + StillReturning(others, now));
         }
     }
+
+    private bool IsRefused(SeatClient client) =>
+        _kicked.Contains(client.PlayerId)
+        || (
+            client.AuthorizedSteamId != null
+            && _pending.TryGetValue(client.AuthorizedSteamId, out Pending? pending)
+            && pending.Decision == eSeatDecision.RefuseFull
+        );
 
     public void MapLoaded(DateTime now)
     {
